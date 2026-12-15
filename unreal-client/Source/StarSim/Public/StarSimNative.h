@@ -1,0 +1,50 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/**
+ * Dynamic C-ABI loader for our deterministic 60Hz Rust simulation (`sim_abi.dll`).
+ * Exposes zero-allocation flat state buffers and RTS command ingestion to UE5.
+ */
+class STARSIM_API FStarSimNative
+{
+public:
+	static constexpr int32 UnitStride = 20;
+	static constexpr int32 ProjStride = 10;
+	static constexpr int32 EventStride = 8;
+	static constexpr int32 ZoneStride = 6;
+	static constexpr int32 LinkStride = 7;
+
+	static bool Load();
+	static void Unload();
+	static bool IsLoaded();
+
+	static void InitMatchup(uint32 PlayerFaction, uint32 EnemyFaction, uint32 Seed);
+	static void Step();
+	static float GetTerrainHeight(float X, float Y);
+	static void SetTuning(uint32 ParamId, float Value);
+
+	static uint32* GetInputScratchPtr();
+	static void CmdMove(uint32 Team, uint32 Count, float X, float Y);
+	static void CmdAttackMove(uint32 Team, uint32 Count, float X, float Y);
+	static void CmdAttackTarget(uint32 Team, uint32 Count, uint32 TargetId);
+	static void CmdStop(uint32 Team, uint32 Count);
+	static void CmdHold(uint32 Team, uint32 Count);
+	static void CmdPatrol(uint32 Team, uint32 Count, float X, float Y);
+	static void CmdAbility(uint32 Team, uint32 Count, float X, float Y);
+
+	static const float* GetUnitsPtr();
+	static uint32 GetUnitsCount();
+	static const float* GetProjectilesPtr();
+	static uint32 GetProjectilesCount();
+	static const float* GetEventsPtr();
+	static uint32 GetEventsCount();
+	static const float* GetZonesPtr();
+	static uint32 GetZonesCount();
+	static const float* GetLinksPtr();
+	static uint32 GetLinksCount();
+	static const uint32* GetStatsPtr();
+
+private:
+	static void* DllHandle;
+};

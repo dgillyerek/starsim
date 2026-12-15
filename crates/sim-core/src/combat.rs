@@ -1,0 +1,1005 @@
+use crate::fixed::Fx;
+use crate::spatial::SpatialGrid;
+use crate::steering::MoveIntent;
+use crate::terrain::{steer_waypoint_for_cliffs, terrain_height};
+use crate::types::{
+    AttackPhase, DT, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent, SimEventKind,
+    TuningParams, Unit, UnitKind, ZoneKind,
+};
+
+pub fn step_combat_and_orders(
+    tick: u32,
+    units: &mut Vec<Unit>,
+    projectiles: &mut Vec<Projectile>,
+    zones: &mut Vec<GroundZone>,
+    mesh_links: &mut Vec<MeshLink>,
+    next_unit_id: &mut u32,
+    next_proj_id: &mut u32,
+    grid: &SpatialGrid,
+    tuning: &TuningParams,
+    events: &mut Vec<SimEvent>,
+    intents: &mut Vec<MoveIntent>,
+    scratch_neighbors: &mut Vec<usize>,
+    kill_counts: &mut [u32; 2],
+) {
+    let n = units.len();
+
+    // 0. Update GroundZones & per-unit aura flags (BioBloom, PhalanxAura, RelayAura)
+    zones.retain_mut(|z| {
+        if z.ticks_left <= 1 {
+            false
+        } else {
+            z.ticks_left -= 1;
+            true
+        }
+    });
+
+    for u in units.iter_mut() {
+        u.in_bloom = false;
+        u.in_enemy_bloom = false;
+        u.in_phalanx_aura = false;
+        u.in_relay_aura = false;
+    }
+
+    for z in zones.iter() {
+        for u in units.iter_mut() {
+            if !u.alive {
+                continue;
+            }
+            let dx = u.x.sub(z.x);
+            let dy = u.y.sub(z.y);
+            if Fx::within_dist(dx, dy, z.radius) {
+                match z.kind {
+                    ZoneKind::BioBloom => {
+                        if u.team == z.team && u.faction == Faction::Xenovir {
+                            u.in_bloom = true;
+                        } else if u.team != z.team {
+                            u.in_enemy_bloom = true;
+                        }
+                    }
+                    ZoneKind::PhalanxAura => {
+                        if u.team == z.team {
+                            u.in_phalanx_aura = true;
+                        }
+                    }
+                    ZoneKind::RelayAura => {
+                        if u.team == z.team && u.faction == Faction::Axiom {
+                            u.in_relay_aura = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 0b. Refresh Axiom Mesh-Links every 6 ticks
+    if tick % 6 == 1 {
+        mesh_links.clear();
+        let link_range = Fx::from_ratio(58, 10);
+        for i in 0..n {
+            if !units[i].alive {
+                continue;
+            }
+            if units[i].faction != Faction::Axiom {
+                units[i].mesh_links = 0;
+                continue;
+            }
+            let mut count: u8 = 0;
+            let mut emitted_for_i: u8 = 0;
+            for j in 0..n {
+                if i == j || !units[j].alive || units[j].team != units[i].team || units[j].faction != Faction::Axiom {
+                    continue;
+                }
+                let dx = units[j].x.sub(units[i].x);
+                let dy = units[j].y.sub(units[i].y);
+                if Fx::within_dist(dx, dy, link_range) {
+                    count = count.saturating_add(1);
+                    if i < j && emitted_for_i < 2 && mesh_links.len() < 120 {
+                        emitted_for_clamping(mesh_links, &units[i], &units[j]);
+                        emitted_for_i += 1;
+                    }
+                }
+            }
+            units[i].mesh_links = count.min(6);
+        }
+    }
+
+    // 1. Tick unit timers, shield/bloom regen, orders, and target acquisition
+    let mut chosen_targets: Vec<Option<usize>> = vec![None; n];
+    let mut mites_to_spawn: Vec<(u8, Fx, Fx, i32)> = Vec::new();
+    let mut team_mites = [0usize; 2];
+    for u in units.iter() {
+        if u.alive && u.kind == UnitKind::RazorMite {
+            team_mites[u.team as usize] += 1;
+        }
+    }
+
+    for i in 0..n {
+        if !units[i].alive {
+            intents[i] = empty_intent();
+            continue;
+        }
+
+        if units[i].weapon_cooldown > 0 {
+            units[i].weapon_cooldown -= 1;
+        }
+        if units[i].buff_ticks > 0 {
+            units[i].buff_ticks -= 1;
+        }
+        if units[i].emp_silenced_ticks > 0 {
+            units[i].emp_silenced_ticks -= 1;
+        }
+        if units[i].ability_cooldown > 0 {
+            units[i].ability_cooldown -= 1;
+        }
+        if units[i].pounce_ticks > 0 {
+            units[i].pounce_ticks -= 1;
+        }
+
+        // Refresh passive/active aura zones periodically
+        if tick % 12 == 0 {
+            if units[i].kind == UnitKind::Aegis && units[i].buff_ticks > 0 {
+                zones.push(GroundZone {
+                    kind: ZoneKind::PhalanxAura,
+                    team: units[i].team,
+                    x: units[i].x,
+                    y: units[i].y,
+                    z: units[i].z,
+                    radius: Fx::from_int(3),
+                    ticks_left: 16,
+                });
+            }
+            if units[i].kind == UnitKind::Tessera && units[i].form_mode == 1 {
+                zones.push(GroundZone {
+                    kind: ZoneKind::RelayAura,
+                    team: units[i].team,
+                    x: units[i].x,
+                    y: units[i].y,
+                    z: units[i].z,
+                    radius: Fx::from_ratio(42, 10),
+                    ticks_left: 16,
+                });
+            }
+        }
+
+        // Shield regen (boosted by RelayAura and Axiom Mesh-Links!)
+        let max_shield = units[i].kind.stats().max_shield;
+        if max_shield.0 > 0 {
+            if units[i].shield_regen_delay > 0 {
+                units[i].shield_regen_delay -= 1;
+            } else if units[i].shield < max_shield {
+                let rate = if units[i].in_relay_aura { 6 } else { 2 };
+                units[i].shield = units[i].shield.add(Fx::from_ratio(rate, 60)).min(max_shield);
+            }
+        }
+
+        // Xenovir BioBloom healing & Enemy Corrosive Bloom DoT
+        if units[i].in_bloom {
+            let max_hp = units[i].kind.stats().max_hp;
+            units[i].hp = units[i].hp.add(Fx::from_ratio(3, 60)).min(max_hp);
+        }
+        if units[i].in_enemy_bloom && tick % 15 == 0 {
+            // 4 DPS -> 1 damage every 15 ticks
+            units[i].hp = units[i].hp.sub(Fx::ONE).max(Fx::ONE);
+        }
+
+        let ux = units[i].x;
+        let uy = units[i].y;
+        let uz = units[i].z;
+        let uteam = units[i].team;
+        let stats = units[i].kind.stats();
+        let can_fly_cliffs = units[i].kind.hovers() || units[i].pounce_ticks > 0;
+
+        // NaniteWeaver auto-fabrication of Razor-Mites when enemies are nearby
+        if units[i].kind == UnitKind::NaniteWeaver && units[i].emp_silenced_ticks == 0 {
+            if units[i].spawn_timer > 0 {
+                units[i].spawn_timer -= 1;
+            } else if team_mites[uteam as usize] < 24 {
+                if find_best_enemy(
+                    ux,
+                    uy,
+                    uteam,
+                    Fx::from_int(15),
+                    Fx::ZERO,
+                    units,
+                    grid,
+                    scratch_neighbors,
+                )
+                .is_some()
+                {
+                    units[i].spawn_timer = 210; // 3.5s
+                    team_mites[uteam as usize] += 1;
+                    mites_to_spawn.push((uteam, ux, uy, units[i].facing));
+                }
+            }
+        }
+
+        let base_range = if units[i].kind == UnitKind::Tessera && units[i].form_mode == 1 {
+            Fx::from_ratio(85, 10)
+        } else {
+            stats.range
+        };
+
+        match units[i].order {
+            Order::Move { x, y } => {
+                let dx = x.sub(ux);
+                let dy = y.sub(uy);
+                if Fx::within_dist(dx, dy, Fx::from_ratio(40, 100)) {
+                    units[i].order = Order::Idle;
+                    units[i].leash_x = ux;
+                    units[i].leash_y = uy;
+                    intents[i].active = false;
+                } else {
+                    let (wx, wy) = if can_fly_cliffs {
+                        (x, y)
+                    } else {
+                        steer_waypoint_for_cliffs(ux, uy, x, y)
+                    };
+                    let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                    intents[i] = MoveIntent {
+                        active: true,
+                        dir_x: nx,
+                        dir_y: ny,
+                        target_x: wx,
+                        target_y: wy,
+                        is_attacking_move: false,
+                    };
+                }
+            }
+            Order::Idle => {
+                let target_idx = find_best_enemy(
+                    ux,
+                    uy,
+                    uteam,
+                    stats.aggro_range,
+                    stats.min_range,
+                    units,
+                    grid,
+                    scratch_neighbors,
+                );
+                chosen_targets[i] = target_idx;
+                if let Some(ti) = target_idx {
+                    let tx = units[ti].x;
+                    let ty = units[ti].y;
+                    let tz = units[ti].z;
+                    let eff_range = compute_eff_range(
+                        base_range,
+                        stats.radius,
+                        units[ti].kind.stats().radius,
+                        uz,
+                        tz,
+                    );
+                    let dx = tx.sub(ux);
+                    let dy = ty.sub(uy);
+                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                        intents[i].active = false;
+                    } else {
+                        let (wx, wy) = if can_fly_cliffs {
+                            (tx, ty)
+                        } else {
+                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                        };
+                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                        intents[i] = MoveIntent {
+                            active: true,
+                            dir_x: nx,
+                            dir_y: ny,
+                            target_x: wx,
+                            target_y: wy,
+                            is_attacking_move: true,
+                        };
+                    }
+                } else {
+                    intents[i].active = false;
+                }
+            }
+            Order::HoldPosition => {
+                let target_idx = find_best_enemy(
+                    ux,
+                    uy,
+                    uteam,
+                    base_range.add(Fx::from_int(3)),
+                    stats.min_range,
+                    units,
+                    grid,
+                    scratch_neighbors,
+                );
+                if let Some(ti) = target_idx {
+                    let eff_range = compute_eff_range(
+                        base_range,
+                        stats.radius,
+                        units[ti].kind.stats().radius,
+                        uz,
+                        units[ti].z,
+                    );
+                    let dx = units[ti].x.sub(ux);
+                    let dy = units[ti].y.sub(uy);
+                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                        chosen_targets[i] = Some(ti);
+                    }
+                }
+                intents[i].active = false;
+            }
+            Order::AttackMove { x, y } => {
+                let target_idx = find_best_enemy(
+                    ux,
+                    uy,
+                    uteam,
+                    stats.aggro_range,
+                    stats.min_range,
+                    units,
+                    grid,
+                    scratch_neighbors,
+                );
+                chosen_targets[i] = target_idx;
+                if let Some(ti) = target_idx {
+                    let tx = units[ti].x;
+                    let ty = units[ti].y;
+                    let eff_range = compute_eff_range(
+                        base_range,
+                        stats.radius,
+                        units[ti].kind.stats().radius,
+                        uz,
+                        units[ti].z,
+                    );
+                    let dx = tx.sub(ux);
+                    let dy = ty.sub(uy);
+                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                        intents[i].active = false;
+                    } else {
+                        let (wx, wy) = if can_fly_cliffs {
+                            (tx, ty)
+                        } else {
+                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                        };
+                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                        intents[i] = MoveIntent {
+                            active: true,
+                            dir_x: nx,
+                            dir_y: ny,
+                            target_x: wx,
+                            target_y: wy,
+                            is_attacking_move: true,
+                        };
+                    }
+                } else {
+                    let dx = x.sub(ux);
+                    let dy = y.sub(uy);
+                    if Fx::within_dist(dx, dy, Fx::from_ratio(50, 100)) {
+                        units[i].order = Order::Idle;
+                        intents[i].active = false;
+                    } else {
+                        let (wx, wy) = if can_fly_cliffs {
+                            (x, y)
+                        } else {
+                            steer_waypoint_for_cliffs(ux, uy, x, y)
+                        };
+                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                        intents[i] = MoveIntent {
+                            active: true,
+                            dir_x: nx,
+                            dir_y: ny,
+                            target_x: wx,
+                            target_y: wy,
+                            is_attacking_move: true,
+                        };
+                    }
+                }
+            }
+            Order::AttackTarget { target_id } => {
+                if let Some(ti) = find_unit_idx_by_id(units, target_id) {
+                    if units[ti].alive && units[ti].team != uteam {
+                        chosen_targets[i] = Some(ti);
+                        let tx = units[ti].x;
+                        let ty = units[ti].y;
+                        let eff_range = compute_eff_range(
+                            base_range,
+                            stats.radius,
+                            units[ti].kind.stats().radius,
+                            uz,
+                            units[ti].z,
+                        );
+                        let dx = tx.sub(ux);
+                        let dy = ty.sub(uy);
+                        if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                            intents[i].active = false;
+                        } else {
+                            let (wx, wy) = if can_fly_cliffs {
+                                (tx, ty)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: true,
+                            };
+                        }
+                    } else {
+                        units[i].order = Order::Idle;
+                        intents[i].active = false;
+                    }
+                } else {
+                    units[i].order = Order::Idle;
+                    intents[i].active = false;
+                }
+            }
+            Order::Patrol { ax, ay, bx, by, to_b } => {
+                let target_idx = find_best_enemy(
+                    ux,
+                    uy,
+                    uteam,
+                    stats.aggro_range,
+                    stats.min_range,
+                    units,
+                    grid,
+                    scratch_neighbors,
+                );
+                chosen_targets[i] = target_idx;
+                if let Some(ti) = target_idx {
+                    let tx = units[ti].x;
+                    let ty = units[ti].y;
+                    let eff_range = compute_eff_range(
+                        base_range,
+                        stats.radius,
+                        units[ti].kind.stats().radius,
+                        uz,
+                        units[ti].z,
+                    );
+                    let dx = tx.sub(ux);
+                    let dy = ty.sub(uy);
+                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                        intents[i].active = false;
+                    } else {
+                        let (wx, wy) = if can_fly_cliffs {
+                            (tx, ty)
+                        } else {
+                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                        };
+                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                        intents[i] = MoveIntent {
+                            active: true,
+                            dir_x: nx,
+                            dir_y: ny,
+                            target_x: wx,
+                            target_y: wy,
+                            is_attacking_move: true,
+                        };
+                    }
+                } else {
+                    let (dest_x, dest_y) = if to_b { (bx, by) } else { (ax, ay) };
+                    if Fx::within_dist(dest_x.sub(ux), dest_y.sub(uy), Fx::from_ratio(5, 10)) {
+                        units[i].order = Order::Patrol {
+                            ax,
+                            ay,
+                            bx,
+                            by,
+                            to_b: !to_b,
+                        };
+                    }
+                    let (wx, wy) = if can_fly_cliffs {
+                        (dest_x, dest_y)
+                    } else {
+                        steer_waypoint_for_cliffs(ux, uy, dest_x, dest_y)
+                    };
+                    let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                    intents[i] = MoveIntent {
+                        active: true,
+                        dir_x: nx,
+                        dir_y: ny,
+                        target_x: wx,
+                        target_y: wy,
+                        is_attacking_move: true,
+                    };
+                }
+            }
+        }
+    }
+
+    // 2. Step Attack State Machine (Windup -> Damage Point -> Backswing)
+    let mut pending_hits: Vec<(usize, Fx)> = Vec::new();
+
+    for i in 0..n {
+        if !units[i].alive {
+            continue;
+        }
+        let stats = units[i].kind.stats();
+        let base_range = if units[i].kind == UnitKind::Tessera && units[i].form_mode == 1 {
+            Fx::from_ratio(85, 10)
+        } else {
+            stats.range
+        };
+
+        match units[i].attack_phase {
+            AttackPhase::Backswing { ticks_left } => {
+                if ticks_left <= 1 {
+                    units[i].attack_phase = AttackPhase::Ready;
+                } else {
+                    units[i].attack_phase = AttackPhase::Backswing {
+                        ticks_left: ticks_left - 1,
+                    };
+                }
+            }
+            AttackPhase::Windup { ticks_left, target_id } => {
+                if matches!(units[i].order, Order::Move { .. }) {
+                    units[i].attack_phase = AttackPhase::Ready;
+                    continue;
+                }
+                let target_idx = find_unit_idx_by_id(units, target_id);
+                let valid = if let Some(ti) = target_idx {
+                    if units[ti].alive {
+                        let dx = units[ti].x.sub(units[i].x);
+                        let dy = units[ti].y.sub(units[i].y);
+                        let eff_r = compute_eff_range(
+                            base_range,
+                            stats.radius,
+                            units[ti].kind.stats().radius,
+                            units[i].z,
+                            units[ti].z,
+                        )
+                        .add(Fx::from_ratio(4, 10));
+                        Fx::within_dist(dx, dy, eff_r)
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+
+                if !valid {
+                    units[i].attack_phase = AttackPhase::Ready;
+                    continue;
+                }
+
+                let ti = target_idx.unwrap();
+                units[i].facing = Fx::angle_from_vec(units[ti].x.sub(units[i].x), units[ti].y.sub(units[i].y));
+
+                if ticks_left <= 1 {
+                    fire_weapon(
+                        i,
+                        ti,
+                        units,
+                        projectiles,
+                        next_proj_id,
+                        events,
+                        &mut pending_hits,
+                    );
+                    units[i].weapon_cooldown = units[i].effective_cooldown();
+                    units[i].attack_phase = if stats.backswing > 0 {
+                        AttackPhase::Backswing {
+                            ticks_left: stats.backswing,
+                        }
+                    } else {
+                        AttackPhase::Ready
+                    };
+                } else {
+                    units[i].attack_phase = AttackPhase::Windup {
+                        ticks_left: ticks_left - 1,
+                        target_id,
+                    };
+                }
+            }
+            AttackPhase::Ready => {
+                if units[i].weapon_cooldown == 0 {
+                    if let Some(ti) = chosen_targets[i] {
+                        if units[ti].alive {
+                            let dx = units[ti].x.sub(units[i].x);
+                            let dy = units[ti].y.sub(units[i].y);
+                            let eff_r = compute_eff_range(
+                                base_range,
+                                stats.radius,
+                                units[ti].kind.stats().radius,
+                                units[i].z,
+                                units[ti].z,
+                            );
+                            if Fx::within_dist(dx, dy, eff_r)
+                                && is_above_min_range(dx, dy, stats.min_range)
+                            {
+                                units[i].facing = Fx::angle_from_vec(dx, dy);
+                                let scaled_dp = Fx::from_int(stats.damage_point as i32)
+                                    .mul(tuning.damage_point_scale)
+                                    .to_int_trunc()
+                                    .max(1) as u16;
+                                units[i].attack_phase = AttackPhase::Windup {
+                                    ticks_left: scaled_dp,
+                                    target_id: units[ti].id,
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Step Projectiles
+    for p in projectiles.iter_mut() {
+        if !p.alive {
+            continue;
+        }
+        p.prev_x = p.x;
+        p.prev_y = p.y;
+        p.prev_z = p.z;
+
+        if let Some(ti) = find_unit_idx_by_id(units, p.target_id) {
+            if units[ti].alive {
+                p.target_x = units[ti].x;
+                p.target_y = units[ti].y;
+            }
+        }
+
+        let dx = p.target_x.sub(p.x);
+        let dy = p.target_y.sub(p.y);
+        let dist = Fx::len(dx, dy);
+        let step_dist = p.speed.mul(DT);
+
+        if dist <= step_dist || dist.0 <= 64 {
+            p.x = p.target_x;
+            p.y = p.target_y;
+            p.z = terrain_height(p.x, p.y).add(Fx::from_ratio(45, 100));
+            p.alive = false;
+
+            if p.splash_radius.0 > 0 {
+                events.push(SimEvent {
+                    kind: SimEventKind::SplashExplosion,
+                    team: p.team,
+                    x: p.x,
+                    y: p.y,
+                    tx: p.x,
+                    ty: p.y,
+                    radius: p.splash_radius,
+                    value: p.damage,
+                });
+                grid.query_radius(p.x, p.y, p.splash_radius.add(Fx::ONE), scratch_neighbors);
+                for &ti in scratch_neighbors.iter() {
+                    if !units[ti].alive || units[ti].team == p.team {
+                        continue;
+                    }
+                    let udx = units[ti].x.sub(p.x);
+                    let udy = units[ti].y.sub(p.y);
+                    let eff_sr = p.splash_radius.add(units[ti].kind.stats().radius);
+                    if Fx::within_dist(udx, udy, eff_sr) {
+                        pending_hits.push((ti, p.damage));
+                    }
+                }
+                if p.spawn_bloom && zones.len() < 48 {
+                    zones.push(GroundZone {
+                        kind: ZoneKind::BioBloom,
+                        team: p.team,
+                        x: p.x,
+                        y: p.y,
+                        z: terrain_height(p.x, p.y),
+                        radius: p.bloom_radius,
+                        ticks_left: 270, // 4.5s Bio-Bloom pool
+                    });
+                }
+            } else {
+                if let Some(ti) = find_unit_idx_by_id(units, p.target_id) {
+                    if units[ti].alive {
+                        pending_hits.push((ti, p.damage));
+                    }
+                }
+                events.push(SimEvent {
+                    kind: SimEventKind::HitImpact,
+                    team: p.team,
+                    x: p.x,
+                    y: p.y,
+                    tx: p.x,
+                    ty: p.y,
+                    radius: Fx::from_ratio(35, 100),
+                    value: p.damage,
+                });
+            }
+        } else {
+            let (nx, ny) = Fx::normalize(dx, dy);
+            p.x = p.x.add(nx.mul(step_dist));
+            p.y = p.y.add(ny.mul(step_dist));
+            p.z = terrain_height(p.x, p.y).add(Fx::from_ratio(55, 100));
+        }
+    }
+    projectiles.retain(|p| p.alive);
+
+    // 4. Apply Damage
+    for (ti, dmg) in pending_hits {
+        apply_damage(ti, dmg, units, events, kill_counts);
+    }
+
+    // 5. Spawn fabricated Razor-Mites
+    for (team, wx, wy, facing) in mites_to_spawn {
+        let off_x = wx.add(Fx::from_ratio(if team == 0 { 9 } else { -9 }, 10));
+        let gz = terrain_height(off_x, wy);
+        let id = *next_unit_id;
+        *next_unit_id = next_unit_id.wrapping_add(1);
+        units.push(Unit::new(id, team, UnitKind::RazorMite, off_x, wy, gz, facing));
+        intents.push(empty_intent());
+        events.push(SimEvent {
+            kind: SimEventKind::PounceOrShift,
+            team,
+            x: off_x,
+            y: wy,
+            tx: off_x,
+            ty: wy,
+            radius: Fx::from_ratio(4, 10),
+            value: Fx::from_int(UnitKind::RazorMite as i32),
+        });
+    }
+}
+
+fn emitted_for_clamping(links: &mut Vec<MeshLink>, a: &Unit, b: &Unit) {
+    links.push(MeshLink {
+        team: a.team,
+        x0: a.x,
+        y0: a.y,
+        z0: a.z,
+        x1: b.x,
+        y1: b.y,
+        z1: b.z,
+    });
+}
+
+fn fire_weapon(
+    attacker_idx: usize,
+    target_idx: usize,
+    units: &[Unit],
+    projectiles: &mut Vec<Projectile>,
+    next_proj_id: &mut u32,
+    events: &mut Vec<SimEvent>,
+    pending_hits: &mut Vec<(usize, Fx)>,
+) {
+    let att = &units[attacker_idx];
+    let tgt = &units[target_idx];
+    let stats = att.kind.stats();
+
+    let mut dmg = stats.damage;
+    if att.kind == UnitKind::VectorDrone && att.mesh_links >= 3 {
+        dmg = dmg.add(Fx::from_int(3)); // Axiom Harmonic Link bonus
+    }
+    if att.kind == UnitKind::Tessera && att.form_mode == 1 {
+        dmg = dmg.add(Fx::from_int(4)); // Relay Disruptor Lance bonus
+    }
+
+    // Special Weapon: Vanguard Valkyrie piercing hyper-velocity rail slug!
+    if att.kind == UnitKind::Valkyrie {
+        let beam_len = Fx::from_ratio(115, 10);
+        let (dx, dy) = Fx::normalize(tgt.x.sub(att.x), tgt.y.sub(att.y));
+        let end_x = att.x.add(dx.mul(beam_len));
+        let end_y = att.y.add(dy.mul(beam_len));
+        let half_width = Fx::from_ratio(88, 100);
+
+        events.push(SimEvent {
+            kind: SimEventKind::RailBeam,
+            team: att.team,
+            x: att.x,
+            y: att.y,
+            tx: end_x,
+            ty: end_y,
+            radius: att.z.add(Fx::from_ratio(6, 10)),
+            value: dmg,
+        });
+
+        for (ei, e) in units.iter().enumerate() {
+            if !e.alive || e.team == att.team {
+                continue;
+            }
+            if point_within_segment(e.x, e.y, att.x, att.y, end_x, end_y, half_width.add(e.kind.stats().radius)) {
+                pending_hits.push((ei, dmg));
+                events.push(SimEvent {
+                    kind: SimEventKind::HitImpact,
+                    team: att.team,
+                    x: e.x,
+                    y: e.y,
+                    tx: att.x,
+                    ty: att.y,
+                    radius: Fx::from_ratio(35, 100),
+                    value: dmg,
+                });
+            }
+        }
+        return;
+    }
+
+    events.push(SimEvent {
+        kind: SimEventKind::ShotFired,
+        team: att.team,
+        x: att.x,
+        y: att.y,
+        tx: tgt.x,
+        ty: tgt.y,
+        radius: Fx::from_int(att.kind as i32),
+        value: dmg,
+    });
+
+    if stats.projectile_speed.0 == 0 {
+        pending_hits.push((target_idx, dmg));
+        events.push(SimEvent {
+            kind: SimEventKind::HitImpact,
+            team: att.team,
+            x: tgt.x,
+            y: tgt.y,
+            tx: att.x,
+            ty: att.y,
+            radius: Fx::from_ratio(25, 100),
+            value: dmg,
+        });
+    } else {
+        let pid = *next_proj_id;
+        *next_proj_id = next_proj_id.wrapping_add(1);
+        let is_vesper = att.kind == UnitKind::VesperSlinger;
+        projectiles.push(Projectile {
+            id: pid,
+            team: att.team,
+            kind: att.kind,
+            target_id: tgt.id,
+            x: att.x,
+            y: att.y,
+            z: att.z.add(Fx::from_ratio(4, 10)),
+            prev_x: att.x,
+            prev_y: att.y,
+            prev_z: att.z.add(Fx::from_ratio(4, 10)),
+            target_x: tgt.x,
+            target_y: tgt.y,
+            speed: stats.projectile_speed,
+            damage: dmg,
+            splash_radius: stats.splash_radius,
+            radius: if is_vesper {
+                Fx::from_ratio(22, 100)
+            } else {
+                Fx::from_ratio(16, 100)
+            },
+            spawn_bloom: is_vesper,
+            bloom_radius: Fx::from_ratio(24, 10),
+            alive: true,
+        });
+    }
+}
+
+pub fn apply_damage(
+    unit_idx: usize,
+    raw_damage: Fx,
+    units: &mut [Unit],
+    events: &mut Vec<SimEvent>,
+    kill_counts: &mut [u32; 2],
+) {
+    let u = &mut units[unit_idx];
+    if !u.alive {
+        return;
+    }
+
+    // Phalanx damage reduction (Aegis active or nearby Aegis Phalanx aura)
+    let mut mod_dmg = raw_damage;
+    if u.kind == UnitKind::Aegis && u.buff_ticks > 0 {
+        mod_dmg = mod_dmg.mul(Fx::from_ratio(55, 100));
+    } else if u.in_phalanx_aura {
+        mod_dmg = mod_dmg.mul(Fx::from_ratio(72, 100));
+    }
+
+    let mut rem = mod_dmg;
+    if u.shield.0 > 0 {
+        u.shield_regen_delay = 240; // 4s regen delay
+        if u.shield >= rem {
+            u.shield = u.shield.sub(rem);
+            return;
+        } else {
+            rem = rem.sub(u.shield);
+            u.shield = Fx::ZERO;
+        }
+    }
+
+    let armor = u.kind.stats().armor;
+    let dmg = rem.sub(armor).max(Fx::HALF);
+    u.hp = u.hp.sub(dmg);
+
+    if u.hp.0 <= 0 {
+        u.hp = Fx::ZERO;
+        u.alive = false;
+        let killer_team = if u.team == 0 { 1 } else { 0 };
+        kill_counts[killer_team] += 1;
+        events.push(SimEvent {
+            kind: SimEventKind::UnitDied,
+            team: u.team,
+            x: u.x,
+            y: u.y,
+            tx: u.z,
+            ty: Fx::ZERO,
+            radius: u.kind.stats().radius,
+            value: Fx::from_int(u.kind as i32),
+        });
+    }
+}
+
+#[inline]
+fn compute_eff_range(base: Fx, r_self: Fx, r_target: Fx, z_self: Fx, z_target: Fx) -> Fx {
+    let mut r = base.add(r_self).add(r_target);
+    // High ground range edge (+1.25 when shooting downhill from plateau into basin)
+    if z_self > z_target.add(Fx::ONE) {
+        r = r.add(Fx::from_ratio(125, 100));
+    }
+    r
+}
+
+#[inline]
+fn is_above_min_range(dx: Fx, dy: Fx, min_range: Fx) -> bool {
+    if min_range.0 <= 0 {
+        return true;
+    }
+    !Fx::within_dist(dx, dy, min_range)
+}
+
+/// Deterministic point-to-segment distance check without floats.
+fn point_within_segment(px: Fx, py: Fx, ax: Fx, ay: Fx, bx: Fx, by: Fx, max_dist: Fx) -> bool {
+    let abx = bx.sub(ax);
+    let aby = by.sub(ay);
+    let len_sq = Fx::dist_sq_i64(abx, aby);
+    if len_sq == 0 {
+        return Fx::within_dist(px.sub(ax), py.sub(ay), max_dist);
+    }
+    let apx = px.sub(ax);
+    let apy = py.sub(ay);
+    let dot = (apx.0 as i64) * (abx.0 as i64) + (apy.0 as i64) * (aby.0 as i64);
+    // Clamp t in [0, 1024]
+    let t_q10 = ((dot << 10) / len_sq).clamp(0, 1024);
+    let proj_x = ax.add(Fx(((abx.0 as i64 * t_q10) >> 10) as i32));
+    let proj_y = ay.add(Fx(((aby.0 as i64 * t_q10) >> 10) as i32));
+    Fx::within_dist(px.sub(proj_x), py.sub(proj_y), max_dist)
+}
+
+fn find_best_enemy(
+    ux: Fx,
+    uy: Fx,
+    uteam: u8,
+    scan_radius: Fx,
+    min_range: Fx,
+    units: &[Unit],
+    grid: &SpatialGrid,
+    scratch: &mut Vec<usize>,
+) -> Option<usize> {
+    grid.query_radius(ux, uy, scan_radius.add(Fx::ONE), scratch);
+    let mut best_idx: Option<usize> = None;
+    let mut best_score = i64::MAX;
+
+    for &j in scratch.iter() {
+        let e = &units[j];
+        if !e.alive || e.team == uteam {
+            continue;
+        }
+        let dx = e.x.sub(ux);
+        let dy = e.y.sub(uy);
+        let eff_scan = scan_radius.add(e.kind.stats().radius);
+        if !Fx::within_dist(dx, dy, eff_scan) {
+            continue;
+        }
+        if !is_above_min_range(dx, dy, min_range) {
+            continue;
+        }
+        let d2 = Fx::dist_sq_i64(dx, dy);
+        if d2 < best_score {
+            best_score = d2;
+            best_idx = Some(j);
+        }
+    }
+    best_idx
+}
+
+#[inline]
+pub fn find_unit_idx_by_id(units: &[Unit], id: u32) -> Option<usize> {
+    if let Ok(idx) = units.binary_search_by_key(&id, |u| u.id) {
+        return Some(idx);
+    }
+    units.iter().position(|u| u.id == id)
+}
+
+#[inline]
+pub fn empty_intent() -> MoveIntent {
+    MoveIntent {
+        active: false,
+        dir_x: Fx::ZERO,
+        dir_y: Fx::ZERO,
+        target_x: Fx::ZERO,
+        target_y: Fx::ZERO,
+        is_attacking_move: false,
+    }
+}

@@ -1,0 +1,37 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Node / Web client
+node_modules/
+web-client/dist/
+*.local
+
+# Unreal Engine 5.9 generated & intermediate files
+unreal-client/Binaries/
+unreal-client/DerivedDataCache/
+unreal-client/Intermediate/
+unreal-client/Saved/
+unreal-client/.vs/
+unreal-client/.vsconfig
+unreal-client/*.sln
+*.pdb
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# Unity generated files
+unity-client/Library/
+unity-client/Temp/
+unity-client/Obj/
+unity-client/Build/
+unity-client/Builds/
+unity-client/Logs/
+unity-client/UserSettings/
+
+# Blender backups & OS junk
+*.blend1
+.DS_Store
+Thumbs.db

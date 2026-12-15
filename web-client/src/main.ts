@@ -1,0 +1,220 @@
+import './style.css';
+import { SoundEngine } from './audio';
+import { HudController } from './hud';
+import { RtsInput } from './input';
+import { TacticalMinimap } from './minimap';
+import { RtsRenderer } from './renderer';
+import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
+
+const TICK_SEC = 1 / 60;
+
+async function bootstrap(): Promise<void> {
+  const canvas = document.getElementById('viewport') as HTMLCanvasElement;
+  const hpLayer = document.getElementById('hp-layer') as HTMLDivElement;
+  const selBox = document.getElementById('selection-box') as HTMLDivElement;
+  const hudRoot = document.getElementById('hud') as HTMLDivElement;
+
+  const sim = await SimBridge.load('/sim_core.wasm');
+  const renderer = new RtsRenderer(canvas, hpLayer);
+  await renderer.loadAssets();
+  const audio = new SoundEngine();
+
+  let playerFaction: number = Faction.Vanguard;
+  let enemyFaction: number = Faction.Xenovir;
+  let paused = false;
+  let simSpeed = 1.0;
+  let alwaysShowHp = false;
+  let accumulator = 0;
+  let lastSimMs = 0;
+  let fpsCounter = 0;
+  let fpsDisplay = 60;
+  let fpsTimer = performance.now();
+
+  const loadMatchup = (pf: number, ef: number) => {
+    playerFaction = pf;
+    enemyFaction = ef;
+    sim.initMatchup(pf, ef, 1337);
+    const obs = sim.getObstaclesView();
+    renderer.setObstacles(obs.data, obs.count);
+    renderer.clearTransientState();
+    renderer.centerCamera(0, 0);
+    accumulator = 0;
+
+    const units = sim.getUnitsView();
+    const projs = sim.getProjectilesView();
+    const zones = sim.getZonesView();
+    const links = sim.getLinksView();
+    renderer.renderFrame(
+      units.data,
+      units.count,
+      projs.data,
+      projs.count,
+      zones.data,
+      zones.count,
+      links.data,
+      links.count,
+      input.selectedIds,
+      1,
+      0,
+      0,
+    );
+    input.selectAllPlayerUnits();
+  };
+
+  const togglePause = () => {
+    paused = !paused;
+    hud.setPaused(paused);
+  };
+
+  const toggleHp = () => {
+    alwaysShowHp = !alwaysShowHp;
+    renderer.setAlwaysShowHp(alwaysShowHp);
+    hud.setAlwaysHp(alwaysShowHp);
+  };
+
+  const input = new RtsInput(
+    canvas,
+    selBox,
+    sim,
+    renderer,
+    audio,
+    () => loadMatchup(playerFaction, enemyFaction),
+    togglePause,
+    toggleHp,
+  );
+
+  const hud = new HudController(hudRoot, {
+    onMatchupChange: (pf, ef) => loadMatchup(pf, ef),
+    onRestart: () => loadMatchup(playerFaction, enemyFaction),
+    onTogglePause: togglePause,
+    onSpeedChange: (spd) => {
+      simSpeed = spd;
+    },
+    onToggleMute: () => {
+      audio.setMuted(!audio.isMuted());
+      hud.setMuted(audio.isMuted());
+    },
+    onToggleHp: toggleHp,
+    onToggleShowcaseCam: () => input.toggleShowcaseOnSelection(),
+    onToggleEdgePan: (en) => {
+      input.edgePanEnabled = en;
+    },
+    onTuningChange: (paramId, val) => {
+      sim.setTuning(paramId, val);
+    },
+    onSelectAll: () => input.selectAllPlayerUnits(),
+    onTriggerAbility: () => input.triggerSelectedAbility(),
+    onCommandMode: (mode) => input.enterCommandMode(mode),
+    onStopCommand: () => input.issueStop(),
+    onHoldCommand: () => input.issueHold(),
+  });
+
+  const minimap = new TacticalMinimap(hud.minimapCanvas, {
+    onCameraPan: (wx, wy) => renderer.centerCamera(wx, wy),
+    onMoveCommand: (wx, wy) => input.issueMoveToWorld(wx, wy),
+    onAttackMoveCommand: (wx, wy) => input.issueAttackMoveToWorld(wx, wy),
+    onPatrolCommand: (wx, wy) => input.issuePatrolToWorld(wx, wy),
+    getCursorMode: () => input.cursorMode,
+    clearCursorMode: () => input.enterCommandMode('normal'),
+  });
+
+  window.addEventListener('resize', () => {
+    renderer.resize(window.innerWidth, window.innerHeight);
+  });
+
+  loadMatchup(playerFaction, enemyFaction);
+
+  let prevTime = performance.now();
+  const loop = (now: number) => {
+    requestAnimationFrame(loop);
+    const frameDt = Math.min((now - prevTime) / 1000, 0.1);
+    prevTime = now;
+
+    input.updateCameraPan(frameDt);
+
+    if (!paused) {
+      accumulator += frameDt * simSpeed;
+      let steps = 0;
+      const t0 = performance.now();
+      while (accumulator >= TICK_SEC && steps < 4) {
+        sim.step();
+        const ev = sim.getEventsView();
+        renderer.ingestSimEvents(ev.data, ev.count, (x, y) => sim.getTerrainHeight(x, y));
+        for (let i = 0; i < ev.count; i++) {
+          const off = i * EVENT_STRIDE;
+          const evKind = Math.round(ev.data[off]);
+          audio.playSimEvent(evKind, ev.data[off + 6]);
+          if (
+            evKind === SimEventKind.SplashExplosion ||
+            evKind === SimEventKind.EmpPulse ||
+            evKind === SimEventKind.BioNova
+          ) {
+            minimap.addPing(ev.data[off + 2], ev.data[off + 3], '#ffae38');
+          }
+        }
+        accumulator -= TICK_SEC;
+        steps++;
+      }
+      if (steps > 0) {
+        lastSimMs = performance.now() - t0;
+      }
+    }
+
+    const alpha = paused ? 1.0 : Math.min(1.0, accumulator / TICK_SEC);
+    const units = sim.getUnitsView();
+    const projs = sim.getProjectilesView();
+    const zones = sim.getZonesView();
+    const links = sim.getLinksView();
+
+    renderer.renderFrame(
+      units.data,
+      units.count,
+      projs.data,
+      projs.count,
+      zones.data,
+      zones.count,
+      links.data,
+      links.count,
+      input.selectedIds,
+      alpha,
+      frameDt,
+      now / 1000,
+    );
+    input.pruneDeadSelections();
+
+    minimap.render(
+      renderer.lastRenderedUnits,
+      renderer.lastObstacles,
+      renderer.lastZones,
+      input.selectedIds,
+      renderer.getViewportGroundBounds(),
+      frameDt,
+    );
+
+    fpsCounter++;
+    if (now - fpsTimer >= 250) {
+      fpsDisplay = Math.round((fpsCounter * 1000) / (now - fpsTimer));
+      fpsCounter = 0;
+      fpsTimer = now;
+      hud.update(
+        sim.getStats(),
+        fpsDisplay,
+        lastSimMs,
+        input.getApm(),
+        input.selectedIds,
+        renderer.lastRenderedUnits,
+        input.cursorMode,
+      );
+    }
+  };
+
+  requestAnimationFrame(loop);
+}
+
+bootstrap().catch((err) => {
+  const hud = document.getElementById('hud');
+  if (hud) {
+    hud.innerHTML = `<div style="padding:24px;color:#ff6b78;font-family:monospace">Failed to initialize StarSim: ${String(err)}</div>`;
+  }
+  console.error(err);
+});

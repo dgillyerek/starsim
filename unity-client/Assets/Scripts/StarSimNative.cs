@@ -1,0 +1,87 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace StarSim
+{
+    /// Native P/Invoke bridge to the deterministic 60Hz Rust simulation (`sim_abi.dll`).
+    /// Drop `sim_abi.dll` into `Assets/Plugins/x86_64/` inside Unity.
+    public static class StarSimNative
+    {
+        private const string DllName = "sim_abi";
+
+        public const int UnitStride = 20;
+        public const int ProjStride = 10;
+        public const int EventStride = 8;
+        public const int ZoneStride = 6;
+        public const int LinkStride = 7;
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_init_matchup(uint playerFaction, uint enemyFaction, uint seed);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_step();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float sim_get_terrain_height(float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_set_tuning(uint paramId, float value);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_input_scratch_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_move(uint team, uint count, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_attack_move(uint team, uint count, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_attack_target(uint team, uint count, uint targetId);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_stop(uint team, uint count);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_hold(uint team, uint count);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_patrol(uint team, uint count, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_ability(uint team, uint count, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_units_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_units_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_projectiles_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_projectiles_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_events_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_events_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_zones_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_zones_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_links_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_links_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_stats_ptr();
+    }
+}
