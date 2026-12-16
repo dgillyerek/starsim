@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -160,7 +159,10 @@ export class RtsRenderer {
   private modelAnimations = new Map<number, THREE.AnimationClip[]>();
   private levelGroup = new THREE.Group();
   private relayFloatNode?: THREE.Object3D;
-  private basinMistMesh?: THREE.Mesh;
+  private relayArcsNode?: THREE.Object3D;
+  private relayLight?: THREE.PointLight;
+  private skyDome?: THREE.Mesh;
+  private basinMistMeshes: THREE.Mesh[] = [];
   private terrainRaycastMeshes: THREE.Object3D[] = [];
   private unitVisuals = new Map<number, UnitVisual>();
   private projVisuals = new Map<number, ProjVisual>();
@@ -210,12 +212,12 @@ export class RtsRenderer {
   constructor(canvas: HTMLCanvasElement, hpLayer: HTMLElement) {
     this.hpLayer = hpLayer;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x090d16);
-    this.scene.fog = new THREE.Fog(0x090d16, 62, 118);
+    this.scene.background = new THREE.Color(0x141926);
+    this.scene.fog = new THREE.Fog(0x192030, 56, 145);
 
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 220);
+    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 300);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -227,24 +229,26 @@ export class RtsRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
 
-    // Real HDR IBL environment reflections for metallic/obsidian/chitin PBR shading
+    // Moody twilight PMREM environment (avoids bright studio plastic reflections)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envScene = this.createTwilightEnvScene();
+    const envTex = pmrem.fromScene(envScene, 0.06).texture;
     this.scene.environment = envTex;
     this.scene.environmentIntensity = 0.65;
     pmrem.dispose();
 
     this.microWearMap = this.createMicroWearTexture();
 
-    // Selective HDR Bloom pipeline
+    // Selective HDR Bloom pipeline (only intense core/arcs/VFX bloom, matte surfaces stay crisp)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.38, 0.84);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 0.94);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
+    this.setupSkyDome();
     this.setupLighting();
     this.setupPooledLights();
     this.setupMeshLinkLines();
@@ -256,12 +260,150 @@ export class RtsRenderer {
     this.updateCameraTransform();
   }
 
-  private createTerrainPbrSet(baseHex: string, seamHex: string, highlightHex: string, isGrate: boolean, isCliff: boolean): {
+  private createTwilightEnvScene(): THREE.Scene {
+    const env = new THREE.Scene();
+    env.background = new THREE.Color(0x1b2236);
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x26314c, side: THREE.BackSide }),
+    );
+    env.add(skyDome);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 36),
+      new THREE.MeshBasicMaterial({ color: 0x0c0e14 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -4;
+    env.add(floor);
+
+    const duskCard = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 8),
+      new THREE.MeshBasicMaterial({ color: 0xa8bce0, side: THREE.DoubleSide }),
+    );
+    duskCard.position.set(12, 12, 8);
+    duskCard.lookAt(0, 0, 0);
+    env.add(duskCard);
+
+    const cyanAccent = new THREE.Mesh(
+      new THREE.SphereGeometry(2.5, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0x165e7a }),
+    );
+    cyanAccent.position.set(0, -1, 0);
+    env.add(cyanAccent);
+    return env;
+  }
+
+  private setupSkyDome(): void {
+    const w = 1024;
+    const h = 512;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d')!;
+
+    // Twilight indigo zenith -> violet-slate mid-sky -> dusty horizon
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#12182b');
+    grad.addColorStop(0.32, '#1f2740');
+    grad.addColorStop(0.48, '#323c58');
+    grad.addColorStop(0.56, '#3d4760');
+    grad.addColorStop(0.75, '#191e2b');
+    grad.addColorStop(1.0, '#0d1018');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Faint stars in upper twilight sky
+    for (let i = 0; i < 220; i++) {
+      const sx = ((i * 397 + 53) % w);
+      const sy = ((i * 193 + 17) % (h * 0.42));
+      const a = 0.12 + ((i * 31) % 10) * 0.035;
+      ctx.fillStyle = `rgba(210, 225, 255, ${a.toFixed(2)})`;
+      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
+    }
+
+    // Sweeping faint planetary ring arc matching Sector 09 key art
+    ctx.save();
+    ctx.translate(w * 0.54, h * 0.14);
+    ctx.rotate(-0.34);
+    for (const [rw, rh, alpha, lw] of [
+      [340, 95, 0.12, 16],
+      [318, 86, 0.08, 6],
+      [365, 104, 0.07, 8],
+    ] as const) {
+      ctx.strokeStyle = `rgba(170, 192, 230, ${alpha})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rw, rh, 0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Distant hazy mountain range silhouettes along the horizon
+    ctx.fillStyle = '#202638';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.56);
+    for (let x = 0; x <= w; x += 16) {
+      const ridge =
+        Math.sin(x * 0.015) * 14 +
+        Math.cos(x * 0.043 + 1.2) * 8 +
+        Math.sin(x * 0.09) * 4;
+      ctx.lineTo(x, h * 0.51 - Math.abs(ridge));
+    }
+    ctx.lineTo(w, h * 0.62);
+    ctx.lineTo(0, h * 0.62);
+    ctx.closePath();
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(185, 32, 20), mat);
+    this.scene.add(this.skyDome);
+  }
+
+  private fbmPixel(x: number, y: number, seed: number): number {
+    const hash = (ix: number, iy: number) => {
+      const n = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453;
+      return n - Math.floor(n);
+    };
+    const vnoise = (px: number, py: number) => {
+      const ix = Math.floor(px);
+      const iy = Math.floor(py);
+      const fx = px - ix;
+      const fy = py - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash(ix, iy);
+      const b = hash(ix + 1, iy);
+      const c = hash(ix, iy + 1);
+      const d = hash(ix + 1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    };
+    let val = 0;
+    let amp = 0.5;
+    let freq = 1;
+    for (let o = 0; o < 4; o++) {
+      val += amp * vnoise(x * freq, y * freq);
+      freq *= 2.04;
+      amp *= 0.5;
+    }
+    return val;
+  }
+
+  private createSurfacePbrSet(
+    variant: 'basin' | 'plateau' | 'ramp' | 'cliff' | 'dirt' | 'concrete' | 'stencil',
+  ): {
     map: THREE.CanvasTexture;
     bump: THREE.CanvasTexture;
     rough: THREE.CanvasTexture;
   } {
-    const size = 1024;
+    const size = 512;
     const cCanvas = document.createElement('canvas');
     const bCanvas = document.createElement('canvas');
     const rCanvas = document.createElement('canvas');
@@ -271,95 +413,87 @@ export class RtsRenderer {
     const b = bCanvas.getContext('2d')!;
     const r = rCanvas.getContext('2d')!;
 
-    c.fillStyle = baseHex;
-    c.fillRect(0, 0, size, size);
-    b.fillStyle = '#808080';
-    b.fillRect(0, 0, size, size);
-    r.fillStyle = isCliff ? '#d8d8d8' : '#a8a8a8';
-    r.fillRect(0, 0, size, size);
+    const cImg = c.createImageData(size, size);
+    const bImg = b.createImageData(size, size);
+    const rImg = r.createImageData(size, size);
 
-    // Micro weathering & mineral fractures
-    for (let i = 0; i < 6500; i++) {
-      const rx = (i * 197 + 31) % size;
-      const ry = (i * 353 + 79) % size;
-      const sz = isCliff ? (i % 5) + 2 : (i % 3) + 1;
-      c.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.09)';
-      c.fillRect(rx, ry, sz, sz);
-      b.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)';
-      b.fillRect(rx, ry, sz, sz);
-      r.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
-      r.fillRect(rx, ry, sz, sz);
+    const palette = {
+      basin: { rgb: [78, 88, 104], grim: [36, 40, 48], rBase: 192, seed: 1.1, freq: 0.026 },
+      plateau: { rgb: [100, 106, 116], grim: [68, 66, 64], rBase: 214, seed: 2.3, freq: 0.022 },
+      ramp: { rgb: [82, 88, 98], grim: [30, 33, 38], rBase: 148, seed: 3.7, freq: 0.032 },
+      cliff: { rgb: [58, 60, 68], grim: [86, 74, 64], rBase: 230, seed: 5.1, freq: 0.030 },
+      dirt: { rgb: [82, 74, 68], grim: [104, 94, 84], rBase: 238, seed: 7.4, freq: 0.028 },
+      concrete: { rgb: [98, 102, 108], grim: [58, 56, 54], rBase: 222, seed: 9.2, freq: 0.024 },
+      stencil: { rgb: [152, 158, 166], grim: [90, 94, 100], rBase: 224, seed: 11.5, freq: 0.045 },
+    }[variant];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const idx = (y * size + x) * 4;
+        const nMacro = this.fbmPixel(x * palette.freq, y * palette.freq, palette.seed);
+        const nFine = this.fbmPixel(x * palette.freq * 3.8, y * palette.freq * 3.8, palette.seed + 4.2);
+        let shade = nMacro * 0.65 + nFine * 0.35;
+
+        if (variant === 'cliff') {
+          const strata = Math.sin(y * 0.09 + nMacro * 5.2) * 0.5 + 0.5;
+          shade = shade * 0.62 + strata * 0.38;
+        }
+
+        const grimeMix = Math.max(0, Math.min(1, (0.55 - shade) * 1.8));
+        const cr = palette.rgb[0] * (0.72 + shade * 0.52) * (1 - grimeMix) + palette.grim[0] * grimeMix;
+        const cg = palette.rgb[1] * (0.72 + shade * 0.52) * (1 - grimeMix) + palette.grim[1] * grimeMix;
+        const cb = palette.rgb[2] * (0.72 + shade * 0.52) * (1 - grimeMix) + palette.grim[2] * grimeMix;
+
+        cImg.data[idx] = Math.max(0, Math.min(255, cr));
+        cImg.data[idx + 1] = Math.max(0, Math.min(255, cg));
+        cImg.data[idx + 2] = Math.max(0, Math.min(255, cb));
+        cImg.data[idx + 3] = 255;
+
+        const bv = Math.max(0, Math.min(255, 80 + shade * 120));
+        bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+        bImg.data[idx + 3] = 255;
+
+        const rv = Math.max(85, Math.min(252, palette.rBase + (0.5 - shade) * 48));
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+        rImg.data[idx + 3] = 255;
+      }
     }
 
-    if (isCliff) {
-      // Jagged basalt strata seams
-      b.strokeStyle = '#202020';
-      c.strokeStyle = 'rgba(0,0,0,0.35)';
-      for (let i = 0; i < 28; i++) {
-        const y = (i * 37) % size;
-        b.lineWidth = 3 + (i % 3);
-        c.lineWidth = 2;
-        b.beginPath();
-        c.beginPath();
-        b.moveTo(0, y);
-        c.moveTo(0, y);
-        for (let x = 64; x <= size; x += 64) {
-          const j = Math.sin(x * 0.03 + i) * 14;
-          b.lineTo(x, y + j);
-          c.lineTo(x, y + j);
-        }
-        b.stroke();
-        c.stroke();
-      }
-    } else if (isGrate) {
-      // Industrial diamond/slotted ramp treads
-      for (let y = 0; y < size; y += 32) {
-        c.fillStyle = 'rgba(255,255,255,0.05)';
-        c.fillRect(0, y, size, 10);
-        b.fillStyle = '#c8c8c8';
-        b.fillRect(0, y, size, 10);
-        r.fillStyle = '#707070';
-        r.fillRect(0, y, size, 10);
-      }
-      for (let x = 0; x < size; x += 128) {
-        c.fillStyle = seamHex;
-        c.fillRect(x, 0, 6, size);
-      }
-    } else {
-      // Armor deck plating tiles + bevels + rivets
-      const step = size / 4;
-      for (let gx = 0; gx < 4; gx++) {
-        for (let gy = 0; gy < 4; gy++) {
-          const px = gx * step;
-          const py = gy * step;
-          c.fillStyle = (gx + gy) % 2 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.05)';
-          c.fillRect(px + 6, py + 6, step - 12, step - 12);
+    c.putImageData(cImg, 0, 0);
+    b.putImageData(bImg, 0, 0);
+    r.putImageData(rImg, 0, 0);
 
-          c.strokeStyle = seamHex;
-          c.lineWidth = 5;
-          c.strokeRect(px + 2, py + 2, step - 4, step - 4);
-          b.strokeStyle = '#262626';
-          b.lineWidth = 6;
-          b.strokeRect(px + 2, py + 2, step - 4, step - 4);
-
-          c.strokeStyle = highlightHex;
-          c.lineWidth = 1.5;
-          c.strokeRect(px + 8, py + 8, step - 16, step - 16);
-          b.strokeStyle = '#b4b4b4';
-          b.lineWidth = 2;
-          b.strokeRect(px + 8, py + 8, step - 16, step - 16);
-
-          c.fillStyle = highlightHex;
-          b.fillStyle = '#dcdcdc';
-          for (const [ox, oy] of [
-            [18, 18],
-            [step - 18, 18],
-            [18, step - 18],
-            [step - 18, step - 18],
-          ]) {
-            c.fillRect(px + ox - 2, py + oy - 2, 4, 4);
-            b.fillRect(px + ox - 2, py + oy - 2, 4, 4);
-          }
+    // Structural panel seams, grates, or expansion joints
+    if (variant === 'ramp') {
+      for (let y = 0; y < size; y += 18) {
+        c.fillStyle = 'rgba(18, 20, 24, 0.72)';
+        c.fillRect(0, y, size, 6);
+        b.fillStyle = '#383838';
+        b.fillRect(0, y, size, 6);
+        c.fillStyle = 'rgba(140, 154, 175, 0.18)';
+        c.fillRect(0, y + 6, size, 3);
+        b.fillStyle = '#d4d4d4';
+        b.fillRect(0, y + 6, size, 3);
+        r.fillStyle = '#7c7c7c';
+        r.fillRect(0, y + 6, size, 3);
+      }
+      for (let x = 0; x < size; x += 64) {
+        c.fillStyle = 'rgba(14, 16, 20, 0.68)';
+        c.fillRect(x, 0, 4, size);
+      }
+    } else if (variant === 'basin' || variant === 'plateau' || variant === 'concrete') {
+      const step = variant === 'basin' ? 128 : 170;
+      for (let gx = 0; gx < size; gx += step) {
+        for (let gy = 0; gy < size; gy += step) {
+          c.strokeStyle = 'rgba(14, 16, 20, 0.55)';
+          c.lineWidth = 3;
+          c.strokeRect(gx + 1, gy + 1, step - 2, step - 2);
+          b.strokeStyle = '#343434';
+          b.lineWidth = 4;
+          b.strokeRect(gx + 1, gy + 1, step - 2, step - 2);
+          c.strokeStyle = 'rgba(170, 182, 200, 0.09)';
+          c.lineWidth = 1;
+          c.strokeRect(gx + 4, gy + 4, step - 8, step - 8);
         }
       }
     }
@@ -402,10 +536,13 @@ export class RtsRenderer {
   async loadAssets(): Promise<void> {
     const loader = new GLTFLoader();
 
-    const basinSet = this.createTerrainPbrSet('#161e2e', '#0a0e16', 'rgba(110,150,210,0.10)', false, false);
-    const plateauSet = this.createTerrainPbrSet('#1e283b', '#0d121c', 'rgba(140,180,240,0.14)', false, false);
-    const rampSet = this.createTerrainPbrSet('#252f42', '#0e131c', 'rgba(220,170,80,0.18)', true, false);
-    const cliffSet = this.createTerrainPbrSet('#121722', '#07090e', 'rgba(90,110,145,0.08)', false, true);
+    const basinSet = this.createSurfacePbrSet('basin');
+    const plateauSet = this.createSurfacePbrSet('plateau');
+    const rampSet = this.createSurfacePbrSet('ramp');
+    const cliffSet = this.createSurfacePbrSet('cliff');
+    const dirtSet = this.createSurfacePbrSet('dirt');
+    const concreteSet = this.createSurfacePbrSet('concrete');
+    const stencilSet = this.createSurfacePbrSet('stencil');
 
     const loadLevel = loader.loadAsync('/assets/levels/sector09.glb').then((gltf) => {
       const root = gltf.scene;
@@ -413,49 +550,100 @@ export class RtsRenderer {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.receiveShadow = true;
-          mesh.castShadow = !mesh.name.includes('Terrain');
-          if (mesh.name.includes('Terrain') || mesh.name.includes('Pad')) {
+          mesh.castShadow = !mesh.name.includes('Terrain') && !mesh.name.includes('PadStencil');
+          if (mesh.name.includes('Terrain')) {
             this.terrainRaycastMeshes.push(mesh);
           }
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const mat of mats) {
             if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
             if (mat.name === 'BasinDeck') {
+              mat.color.setHex(0xffffff);
               mat.map = basinSet.map;
               mat.bumpMap = basinSet.bump;
               mat.roughnessMap = basinSet.rough;
-              mat.bumpScale = 0.08;
+              mat.bumpScale = 0.14;
+              mat.envMapIntensity = 0.72;
               mat.needsUpdate = true;
             } else if (mat.name === 'PlateauPlate') {
+              mat.color.setHex(0xffffff);
               mat.map = plateauSet.map;
               mat.bumpMap = plateauSet.bump;
               mat.roughnessMap = plateauSet.rough;
-              mat.bumpScale = 0.08;
+              mat.bumpScale = 0.14;
+              mat.envMapIntensity = 0.55;
               mat.needsUpdate = true;
             } else if (mat.name === 'RampGrate') {
+              mat.color.setHex(0xffffff);
               mat.map = rampSet.map;
               mat.bumpMap = rampSet.bump;
               mat.roughnessMap = rampSet.rough;
-              mat.bumpScale = 0.10;
+              mat.bumpScale = 0.18;
+              mat.envMapIntensity = 0.85;
               mat.needsUpdate = true;
             } else if (mat.name === 'BasaltCliff') {
+              mat.color.setHex(0xffffff);
               mat.map = cliffSet.map;
               mat.bumpMap = cliffSet.bump;
               mat.roughnessMap = cliffSet.rough;
-              mat.bumpScale = 0.16;
+              mat.bumpScale = 0.32;
+              mat.envMapIntensity = 0.45;
               mat.needsUpdate = true;
+            } else if (mat.name === 'DirtGround') {
+              mat.color.setHex(0xffffff);
+              mat.map = dirtSet.map;
+              mat.bumpMap = dirtSet.bump;
+              mat.roughnessMap = dirtSet.rough;
+              mat.bumpScale = 0.22;
+              mat.envMapIntensity = 0.35;
+              mat.needsUpdate = true;
+            } else if (mat.name === 'StructConcrete') {
+              mat.color.setHex(0xffffff);
+              mat.map = concreteSet.map;
+              mat.bumpMap = concreteSet.bump;
+              mat.roughnessMap = concreteSet.rough;
+              mat.bumpScale = 0.14;
+              mat.envMapIntensity = 0.50;
+              mat.needsUpdate = true;
+            } else if (mat.name === 'StructBasalt') {
+              mat.color.setHex(0xffffff);
+              mat.map = cliffSet.map;
+              mat.bumpMap = cliffSet.bump;
+              mat.roughnessMap = cliffSet.rough;
+              mat.bumpScale = 0.32;
+              mat.roughness = 0.92;
+              mat.envMapIntensity = 0.45;
+              mat.needsUpdate = true;
+            } else if (mat.name === 'PadStencil') {
+              mat.color.setHex(0xffffff);
+              mat.map = stencilSet.map;
+              mat.bumpMap = stencilSet.bump;
+              mat.roughnessMap = stencilSet.rough;
+              mat.bumpScale = 0.05;
+              mat.roughness = 0.88;
+              mat.metalness = 0.04;
+              mat.emissiveIntensity = 0;
+              mat.envMapIntensity = 0.40;
+              mat.needsUpdate = true;
+            } else if (mat.name === 'GlowCyan') {
+              mat.emissiveIntensity = 1.35;
+              mat.toneMapped = false;
+            } else if (mat.name === 'RelayArc') {
+              mat.emissiveIntensity = 2.1;
+              mat.toneMapped = false;
+            } else if (mat.name === 'GlowAmber') {
+              mat.emissiveIntensity = 1.35;
+              mat.toneMapped = false;
             } else if (mat.name.startsWith('Struct')) {
               mat.bumpMap = this.microWearMap;
-              mat.bumpScale = 0.03;
-              mat.envMapIntensity = 1.25;
-              if (mat.name === 'StructBasalt') {
-                mat.roughness = 0.72;
-              }
+              mat.bumpScale = 0.035;
+              mat.envMapIntensity = 0.90;
             }
           }
         }
       });
       this.relayFloatNode = root.getObjectByName('RelayCore_Float');
+      this.relayArcsNode = root.getObjectByName('RelayCore_Arcs');
       this.levelGroup.add(root);
       this.renderer.shadowMap.needsUpdate = true;
     });
@@ -484,27 +672,45 @@ export class RtsRenderer {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xbcd6ff, 0x1b2334, 1.05);
+    const hemi = new THREE.HemisphereLight(0x9bb4de, 0x28262e, 1.05);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff0d6, 2.05);
-    sun.position.set(24, 44, 18);
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.15);
+    sun.position.set(26, 42, 22);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
     sun.shadow.mapSize.height = 2048;
     sun.shadow.camera.near = 8;
-    sun.shadow.camera.far = 110;
-    const d = 42;
+    sun.shadow.camera.far = 125;
+    const d = 44;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.04;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x63b5ff, 0.85);
-    rim.position.set(-30, 20, -24);
+    const rim = new THREE.DirectionalLight(0x6e92cc, 0.72);
+    rim.position.set(-32, 18, -26);
     this.scene.add(rim);
+
+    // Central Orbital Relay Core cyan glow
+    this.relayLight = new THREE.PointLight(0x28d6ff, 9.0, 24, 1.6);
+    this.relayLight.position.set(0, 3.2, 0);
+    this.scene.add(this.relayLight);
+
+    // 4 subtle warm tungsten ramp pools + 2 parapet midpoint pools (zero lights on starting pads)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const rampLight = new THREE.PointLight(0xff9638, 3.0, 11, 1.8);
+        rampLight.position.set(sx * 16.8, 2.3, sz * 8.0);
+        this.scene.add(rampLight);
+      }
+      const parapetLight = new THREE.PointLight(0xffa042, 2.4, 9.5, 1.8);
+      parapetLight.position.set(sx * 19.2, 3.6, 0);
+      this.scene.add(parapetLight);
+    }
   }
 
   private setupPooledLights(): void {
@@ -560,29 +766,55 @@ export class RtsRenderer {
   }
 
   private setupBasinMist(): void {
+    const size = 512;
     const cv = document.createElement('canvas');
-    cv.width = cv.height = 256;
+    cv.width = cv.height = size;
     const ctx = cv.getContext('2d')!;
-    const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 126);
-    grad.addColorStop(0.0, 'rgba(56, 175, 255, 0.24)');
-    grad.addColorStop(0.5, 'rgba(32, 96, 168, 0.14)');
-    grad.addColorStop(1.0, 'rgba(12, 20, 36, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 256, 256);
+    const img = ctx.createImageData(size, size);
+    const half = size * 0.5;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x - half) / half;
+        const dy = (y - half) / half;
+        const r = Math.hypot(dx, dy);
+        // Annular chasm mist concentrated around the octagonal platform edge
+        const ringMask =
+          Math.max(0, 1 - Math.abs(r - 0.66) / 0.30) *
+          (r < 0.96 ? 1 : 0);
+        const wisp = this.fbmPixel(x * 0.018, y * 0.018, 17.3);
+        const alpha = Math.max(0, Math.min(1, ringMask * (wisp * 1.15 - 0.12)));
+        const idx = (y * size + x) * 4;
+        img.data[idx] = 115;
+        img.data[idx + 1] = 145;
+        img.data[idx + 2] = 178;
+        img.data[idx + 3] = Math.round(alpha * 115);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
 
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(30, 34), mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(0, 0.26, 0);
-    this.scene.add(mesh);
-    this.basinMistMesh = mesh;
+    const layers = [
+      { y: 0.12, scale: 34, opacity: 0.42, rot: 0.0 },
+      { y: 0.28, scale: 38, opacity: 0.32, rot: 1.4 },
+      { y: 0.46, scale: 42, opacity: 0.22, rot: 2.8 },
+    ];
+    for (const l of layers) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: l.opacity,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(l.scale, l.scale), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = l.rot;
+      mesh.position.set(0, l.y, 0);
+      this.scene.add(mesh);
+      this.basinMistMeshes.push(mesh);
+    }
   }
 
   private triggerLight(
@@ -678,6 +910,9 @@ export class RtsRenderer {
       this.camTarget.z + Math.cos(this.camYaw) * horiz + sz,
     );
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    if (this.skyDome) {
+      this.skyDome.position.set(this.camTarget.x, 0, this.camTarget.z);
+    }
   }
 
   getViewportGroundBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
@@ -1377,16 +1612,26 @@ export class RtsRenderer {
     // Update Axiom Mesh-Link Tethers
     this.updateMeshLinkLines(linkData, linkCount);
 
-    // Gentle atmospheric dust drift & floating Relay Core crystal crown
+    // Gentle atmospheric dust drift & floating Relay Core crystal crown + lightning arcs
     if (this.dustPoints) {
       this.dustPoints.rotation.y = elapsedSec * 0.015;
     }
+    const relayHover = 2.75 + Math.sin(elapsedSec * 2.1) * 0.14;
     if (this.relayFloatNode) {
-      this.relayFloatNode.position.y = 2.55 + Math.sin(elapsedSec * 2.1) * 0.16;
-      this.relayFloatNode.rotation.y = elapsedSec * 0.35;
+      this.relayFloatNode.position.y = relayHover;
+      this.relayFloatNode.rotation.y = elapsedSec * 0.32;
     }
-    if (this.basinMistMesh) {
-      this.basinMistMesh.rotation.z = elapsedSec * 0.025;
+    if (this.relayArcsNode) {
+      this.relayArcsNode.position.y = relayHover;
+      this.relayArcsNode.rotation.y = elapsedSec * 1.85;
+      const arcPulse = 0.96 + Math.sin(elapsedSec * 28.0) * 0.045;
+      this.relayArcsNode.scale.setScalar(arcPulse);
+    }
+    if (this.relayLight) {
+      this.relayLight.intensity = 9.0 + Math.sin(elapsedSec * 5.5) * 1.2;
+    }
+    for (let i = 0; i < this.basinMistMeshes.length; i++) {
+      this.basinMistMeshes[i].rotation.z += dt * (i % 2 === 0 ? 1 : -1) * 0.018 * (i + 1);
     }
 
     this.stepVfx(dt);

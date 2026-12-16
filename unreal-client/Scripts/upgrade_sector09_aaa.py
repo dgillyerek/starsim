@@ -422,13 +422,17 @@ def main():
     mat_lookup = {
         "BasaltCliff": m_basalt,
         "StructBasalt": m_basalt,
+        "DirtGround": m_basalt,
         "BasinDeck": m_deck,
         "PlateauPlate": m_deck,
         "RampGrate": m_deck,
+        "StructConcrete": m_deck,
+        "PadStencil": m_deck,
         "StructSteel": m_deck,
         "StructObsidian": m_obsidian,
         "StructTrim": m_obsidian,
         "GlowCyan": m_cyan,
+        "RelayArc": m_cyan,
         "GlowAmber": m_amber,
     }
 
