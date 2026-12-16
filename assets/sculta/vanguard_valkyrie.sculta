@@ -1,0 +1,147 @@
+# Vanguard Coalition — Valkyrie Heavy Railgun Mech (UnitKind 2, Pass 2)
+# Reference: assets/concept/units/vanguard_valkyrie.png
+# +X forward, +Y left, -Y right, +Z up, base at z=0.0
+
+# 1. ARMORED 3-TOE MECH FEET & ANKLE PISTONS (z=0.00..0.16)
+_toe_center = extrude2d([(0.02, -0.042), (0.25, -0.030), (0.27, 0.0), (0.25, 0.030), (0.02, 0.042)], 0.0, 0.068) | bevel(top_rim, 0.01, segs=2)
+_toe_l = extrude2d([(0.00, -0.030), (0.20, -0.022), (0.22, 0.0), (0.20, 0.022), (0.00, 0.030)], 0.0, 0.056) | bevel(top_rim, 0.008, segs=2) | rot(0, 0, 24) | move(-0.01, 0.068, 0.0)
+_toe_r = _toe_l | mirror(y)
+_heel = extrude2d([(-0.17, -0.052), (0.03, -0.066), (0.03, 0.066), (-0.17, 0.052)], 0.0, 0.064) | bevel(top_rim, 0.01, segs=2)
+_ankle_block = box(0.14, 0.12, 0.095) | bevel(all, 0.012, segs=2) | move(0.01, 0.0, 0.082)
+_ankle_drum = cyl(0.058, 0.175, segs=22, axis=y) | bevel(all, 0.006) | move(0.01, 0.0, 0.115)
+_foot_l = _toe_center | add(_toe_l) | add(_toe_r) | add(_heel) | add(_ankle_block) | add(_ankle_drum) | move(0.0, 0.275, 0.0)
+feet = _foot_l | add(_foot_l | mirror(y)) | mat("VanSteel", color=(0.16, 0.18, 0.22), metallic=0.86, roughness=0.32)
+
+_ankle_cap_l = extrude2d([(-0.04, -0.066), (0.11, -0.054), (0.13, 0.0), (0.11, 0.054), (-0.04, 0.066)], 0.0, 0.065) | bevel(all, 0.01, segs=2) | rot(0, 14, 0) | move(0.02, 0.275, 0.105)
+ankle_guards = _ankle_cap_l | add(_ankle_cap_l | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+# 2. REVERSE-ANGLE LOWER LEGS / SHINS & TWIN HYDRAULICS (z=0.13..0.60)
+_shin_frame_l = box(0.08, 0.095, 0.43) | bevel(all, 0.008) | rot(0, -13, 0) | move(-0.005, 0.275, 0.34)
+_shin_piston_l = cyl(0.020, 0.38, segs=14, axis=z) | rot(0, -10, 0) | move(-0.075, 0.245, 0.32)
+_shin_piston2_l = cyl(0.020, 0.38, segs=14, axis=z) | rot(0, -10, 0) | move(-0.075, 0.305, 0.32)
+_knee_drum_l = cyl(0.068, 0.175, segs=24, axis=y) | bevel(all, 0.006) | move(0.065, 0.275, 0.565)
+_knee_cap_l = cyl(0.042, 0.195, segs=18, axis=y) | move(0.065, 0.275, 0.565)
+_shin_mech_l = _shin_frame_l | add(_shin_piston_l) | add(_shin_piston2_l) | add(_knee_drum_l)
+shin_frames = _shin_mech_l | add(_shin_mech_l | mirror(y)) | mat("VanSteel", color=(0.16, 0.18, 0.22), metallic=0.86, roughness=0.32)
+knee_cores = _knee_cap_l | add(_knee_cap_l | mirror(y)) | mat("VanDark", color=(0.06, 0.07, 0.09), metallic=0.45, roughness=0.55)
+
+_shin_armor_l = loft([
+  (0.00, [(0.088, 0.0), (0.045, 0.068), (-0.052, 0.062), (-0.070, 0.0), (-0.052, -0.062), (0.045, -0.068)]),
+  (0.19, [(0.105, 0.0), (0.055, 0.076), (-0.048, 0.068), (-0.065, 0.0), (-0.048, -0.068), (0.055, -0.076)]),
+  (0.36, [(0.115, 0.0), (0.065, 0.084), (-0.055, 0.072), (-0.075, 0.0), (-0.055, -0.072), (0.065, -0.084)])
+]) | bevel(sharp, 0.01, segs=2) | rot(0, -13, 0) | move(0.025, 0.275, 0.16)
+_knee_shield_l = extrude2d([(-0.04, -0.060), (0.068, -0.046), (0.086, 0.0), (0.068, 0.046), (-0.04, 0.060)], 0.0, 0.135) | bevel(all, 0.011, segs=2) | rot(0, 14, 0) | move(0.105, 0.275, 0.505)
+shin_armor = _shin_armor_l | add(_knee_shield_l) | add((_shin_armor_l | add(_knee_shield_l)) | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+# 3. UPPER LEGS / THIGHS & OUTER HIP ROTOR DRUMS (z=0.54..0.93)
+_thigh_frame_l = box(0.11, 0.095, 0.34) | bevel(all, 0.008) | rot(0, 14, 0) | move(0.025, 0.275, 0.72)
+_hip_drum_l = cyl(0.098, 0.065, segs=24, axis=y) | bevel(all, 0.008) | move(-0.01, 0.365, 0.855)
+_hip_rim_l = pipe(0.095, 0.065, 0.022) | rot(90, 0, 0) | move(-0.01, 0.395, 0.855)
+_hip_core_l = cyl(0.056, 0.085, segs=20, axis=y) | move(-0.01, 0.375, 0.855)
+_thigh_mech_l = _thigh_frame_l | add(_hip_drum_l) | add(_hip_rim_l) | add(_hip_core_l)
+thigh_frames = _thigh_mech_l | add(_thigh_mech_l | mirror(y)) | mat("VanSteel", color=(0.16, 0.18, 0.22), metallic=0.86, roughness=0.32)
+
+_thigh_armor_l = loft([
+  (0.00, [(0.105, 0.0), (0.065, 0.086), (-0.065, 0.080), (-0.095, 0.0), (-0.065, -0.080), (0.065, -0.086)]),
+  (0.18, [(0.125, 0.0), (0.075, 0.096), (-0.075, 0.088), (-0.105, 0.0), (-0.075, -0.088), (0.075, -0.096)]),
+  (0.34, [(0.115, 0.0), (0.068, 0.090), (-0.075, 0.084), (-0.105, 0.0), (-0.075, -0.084), (0.068, -0.090)])
+]) | bevel(sharp, 0.012, segs=2) | rot(0, 14, 0) | move(0.045, 0.275, 0.56)
+thigh_armor = _thigh_armor_l | add(_thigh_armor_l | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+# 4. PELVIS & MECHANICAL WAIST (z=0.78..1.04)
+pelvis_armor = loft([
+  (0.00, [(0.12, 0.0), (0.08, 0.085), (-0.08, 0.085), (-0.11, 0.0), (-0.08, -0.085), (0.08, -0.085)]),
+  (0.11, [(0.17, 0.0), (0.11, 0.145), (-0.10, 0.145), (-0.14, 0.0), (-0.10, -0.145), (0.11, -0.145)]),
+  (0.20, [(0.15, 0.0), (0.09, 0.135), (-0.09, 0.135), (-0.13, 0.0), (-0.09, -0.135), (0.09, -0.135)])
+]) | bevel(sharp, 0.012, segs=2) | move(-0.01, 0.0, 0.79) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+_hip_axle = cyl(0.065, 0.58, segs=20, axis=y) | move(-0.01, 0.0, 0.855)
+_waist_col = cyl(0.11, 0.18, segs=16, axis=z) | move(-0.02, 0.0, 1.00)
+_waist_piston = cyl(0.024, 0.16, segs=12, axis=z) | rot(0, 12, 0) | move(0.065, 0.10, 0.99)
+_waist_plate = box(0.22, 0.24, 0.06) | bevel(all, 0.008) | move(-0.01, 0.0, 0.965)
+waist_mech = _hip_axle | add(_waist_col) | add(_waist_piston) | add(_waist_piston | mirror(y)) | add(_waist_plate) | mat("VanDark", color=(0.06, 0.07, 0.09), metallic=0.45, roughness=0.55)
+
+# 5. FORWARD-CANTILEVERED COCKPIT TORSO & PANEL SEAMS (z=0.98..1.52)
+_hull_raw = loft([
+  (0.00, [(0.25, 0.0), (0.15, 0.20), (-0.17, 0.21), (-0.25, 0.0), (-0.17, -0.21), (0.15, -0.20)]),
+  (0.15, [(0.42, 0.0), (0.28, 0.25), (-0.20, 0.26), (-0.28, 0.0), (-0.20, -0.26), (0.28, -0.25)]),
+  (0.27, [(0.45, 0.0), (0.31, 0.22), (-0.18, 0.24), (-0.26, 0.0), (-0.18, -0.24), (0.31, -0.22)]),
+  (0.40, [(0.26, 0.0), (0.14, 0.16), (-0.14, 0.19), (-0.22, 0.0), (-0.14, -0.19), (0.14, -0.16)]),
+  (0.47, [(0.11, 0.0), (0.04, 0.11), (-0.11, 0.13), (-0.17, 0.0), (-0.11, -0.13), (0.04, -0.11)])
+]) | bevel(sharp, 0.014, segs=2) | move(0.0, 0.0, 1.00)
+_visor_cut = box(0.19, 0.30, 0.044) | bevel(all, 0.006) | move(0.40, 0.0, 1.255)
+_cheek_vent_l = box(0.085, 0.095, 0.125) | move(0.28, 0.20, 1.15)
+_panel_seam_f = box(0.012, 0.34, 0.016) | rot(0, 28, 0) | move(0.22, 0.0, 1.38)
+_panel_seam_m = box(0.012, 0.28, 0.016) | rot(0, 18, 0) | move(0.06, 0.0, 1.455)
+cockpit_hull = _hull_raw | cut(_visor_cut) | cut(_cheek_vent_l) | cut(_cheek_vent_l | mirror(y)) | cut(_panel_seam_f) | cut(_panel_seam_m) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+# Stepped upper cockpit hatch cowl & armored chin prow
+_top_hatch = loft([
+  (0.00, [(0.11, 0.0), (0.04, 0.105), (-0.11, 0.115), (-0.16, 0.0), (-0.11, -0.115), (0.04, -0.105)]),
+  (0.055, [(0.07, 0.0), (0.02, 0.082), (-0.09, 0.092), (-0.13, 0.0), (-0.09, -0.092), (0.02, -0.082)])
+]) | bevel(sharp, 0.008, segs=2) | move(-0.02, 0.0, 1.455)
+_chin_prow = box(0.12, 0.17, 0.075) | bevel(all, 0.012, segs=2) | rot(0, 18, 0) | move(0.27, 0.0, 1.07)
+cockpit_cowls = _top_hatch | add(_chin_prow) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+# Recessed glowing amber visor + inner louvers + rear thrusters + antenna
+visor = extrude2d([(0.31, -0.128), (0.41, -0.075), (0.42, 0.0), (0.41, 0.075), (0.31, 0.128)], -0.016, 0.016) | bevel(all, 0.004) | move(0.0, 0.0, 1.255) | mat("VanVisor", color=(1.0, 0.56, 0.08), metallic=0.1, roughness=0.12, emissive=(1.0, 0.52, 0.05))
+
+_intake_louvers_l = [box(0.075, 0.078, 0.014) | move(0.27, 0.19, 1.10 + k * 0.026) for k in range(4)]
+_thruster_l = cone(0.062, 0.042, 0.13, segs=20) | rot(0, 122, 0) | move(-0.24, 0.12, 1.09)
+_shoulder_socket_l = cyl(0.115, 0.11, segs=24, axis=y) | move(0.02, 0.27, 1.25)
+_shoulder_ring_l = pipe(0.115, 0.085, 0.03) | rot(90, 0, 0) | move(0.02, 0.32, 1.25)
+_antenna = cyl(0.006, 0.14, segs=8, axis=z) | rot(0, -14, 0) | move(0.02, 0.055, 1.56)
+torso_core = box(0.34, 0.36, 0.32) | bevel(all, 0.02) | move(-0.02, 0.0, 1.16) | add(_intake_louvers_l) | add([l | mirror(y) for l in _intake_louvers_l]) | add(_thruster_l) | add(_thruster_l | mirror(y)) | add(_shoulder_socket_l) | add(_shoulder_socket_l | mirror(y)) | add(_shoulder_ring_l) | add(_shoulder_ring_l | mirror(y)) | add(_antenna) | mat("VanDark", color=(0.06, 0.07, 0.09), metallic=0.45, roughness=0.55)
+
+# 6. TWIN SWEPT-BACK DORSAL FIN STABILIZERS & SLATTED INTAKES (z=1.34..1.75)
+_fin_body_l = extrude2d([(-0.065, -0.034), (0.065, -0.034), (0.052, 0.034), (-0.052, 0.034)], 0.0, 0.34) | bevel(all, 0.008, segs=2) | rot(0, -36, 0) | move(-0.08, 0.165, 1.40)
+_fin_tip_l = extrude2d([(-0.058, -0.035), (0.058, -0.035), (0.046, 0.035), (-0.046, 0.035)], 0.0, 0.065) | bevel(all, 0.007, segs=2) | rot(0, -36, 0) | move(-0.28, 0.165, 1.675)
+_fin_cowl_l = box(0.11, 0.088, 0.095) | bevel(all, 0.008) | rot(0, -16, 0) | move(-0.03, 0.165, 1.425)
+_fin_slats_l = [box(0.025, 0.094, 0.012) | move(0.02, 0.165, 1.39 + k * 0.024) for k in range(3)]
+dorsal_fins = _fin_body_l | add(_fin_cowl_l) | add((_fin_body_l | add(_fin_cowl_l)) | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+dorsal_fin_tips = _fin_tip_l | add(_fin_tip_l | mirror(y)) | mat("VanCobalt", color=(0.14, 0.34, 0.64), metallic=0.25, roughness=0.35)
+dorsal_intakes = _fin_slats_l | add([s | mirror(y) for s in _fin_slats_l]) | mat("VanDark", color=(0.06, 0.07, 0.09), metallic=0.45, roughness=0.55)
+
+# 7. TWIN SHOULDER-MOUNTED SPLIT-BARREL RAILGUNS & POWER CABLES (y=±0.42, z=1.39)
+_rg_yoke_l = box(0.14, 0.15, 0.11) | bevel(all, 0.01) | move(-0.06, 0.28, 1.38)
+_rg_shroud_l = loft([
+  (-0.26, [(0.082, 0.0), (0.04, 0.085), (-0.05, 0.085), (-0.082, 0.0), (-0.05, -0.085), (0.04, -0.085)]),
+  (0.06, [(0.096, 0.0), (0.05, 0.094), (-0.06, 0.094), (-0.096, 0.0), (-0.06, -0.094), (0.05, -0.094)])
+]) | bevel(sharp, 0.012, segs=2) | rot(0, 90, 0) | move(0.0, 0.42, 1.40)
+railgun_shrouds = _rg_shroud_l | add(_rg_shroud_l | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+
+_rg_beacon_l = box(0.036, 0.036, 0.026) | bevel(all, 0.004) | move(0.01, 0.42, 1.495)
+railgun_beacons = _rg_beacon_l | add(_rg_beacon_l | mirror(y)) | mat("VanVisor", color=(1.0, 0.56, 0.08), metallic=0.1, roughness=0.12, emissive=(1.0, 0.52, 0.05))
+
+_rail_top_l = extrude2d([(0.02, -0.028), (0.65, -0.022), (0.68, 0.0), (0.65, 0.022), (0.02, 0.028)], 0.0, 0.045) | bevel(all, 0.006, segs=2) | move(0.0, 0.42, 1.425)
+_rail_bot_l = _rail_top_l | move(0.0, 0.0, -0.092)
+_rail_core_l = cyl(0.022, 0.56, segs=16, axis=x) | move(0.32, 0.42, 1.40)
+_coil_rings_l = [cyl(0.035, 0.022, segs=16, axis=x) | bevel(all, 0.003) | move(0.14 + k * 0.075, 0.42, 1.40) for k in range(5)]
+_side_cap_l = box(0.19, 0.052, 0.11) | bevel(all, 0.008) | move(-0.10, 0.51, 1.40)
+_rg_cable_l = tube(bezier([(-0.18, 0.24, 1.33), (-0.25, 0.36, 1.32), (-0.22, 0.42, 1.38)]), r=0.016, segs=10)
+_rg_left = _rg_yoke_l | add(_rail_top_l) | add(_rail_bot_l) | add(_rail_core_l) | add(_coil_rings_l) | add(_side_cap_l) | add(_rg_cable_l)
+railgun_barrels = _rg_left | add(_rg_left | mirror(y)) | mat("VanSteel", color=(0.16, 0.18, 0.22), metallic=0.86, roughness=0.32)
+
+# 8. WIDE HEROIC ARMS, COBALT PAULDRONS, BENT FOREARMS & ARMORED FISTS (y=±0.46..0.55)
+_sh_drum_l = cyl(0.078, 0.13, segs=20, axis=y) | bevel(all, 0.008) | move(0.02, 0.37, 1.24)
+_pauldron_l = loft([
+  (0.00, [(0.145, 0.0), (0.08, 0.098), (-0.08, 0.098), (-0.135, 0.0), (-0.08, -0.098), (0.08, -0.098)]),
+  (0.125, [(0.125, 0.0), (0.06, 0.088), (-0.06, 0.088), (-0.115, 0.0), (-0.06, -0.088), (0.06, -0.088)])
+]) | bevel(sharp, 0.012, segs=2) | rot(-16, 0, 0) | move(0.02, 0.45, 1.175)
+_pauldron_stripe_l = extrude2d([(-0.075, -0.025), (0.085, -0.025), (0.075, 0.025), (-0.065, 0.025)], 0.0, 0.024) | bevel(all, 0.004) | rot(74, 0, 0) | move(0.02, 0.528, 1.225)
+
+_bicep_l = box(0.115, 0.11, 0.175) | bevel(all, 0.012, segs=2) | rot(-6, 6, 0) | move(0.00, 0.475, 1.065)
+_elbow_l = cyl(0.056, 0.125, segs=18, axis=y) | bevel(all, 0.006) | move(-0.01, 0.48, 0.955)
+_forearm_l = loft([
+  (0.00, [(0.082, 0.0), (0.052, 0.068), (-0.062, 0.068), (-0.082, 0.0), (-0.062, -0.068), (0.052, -0.068)]),
+  (0.22, [(0.092, 0.0), (0.060, 0.074), (-0.062, 0.074), (-0.092, 0.0), (-0.062, -0.074), (0.060, -0.074)])
+]) | bevel(sharp, 0.012, segs=2) | rot(0, 22, 0) | move(0.055, 0.485, 0.745)
+
+# Armored mech fist (angled slightly forward clear of thighs)
+_palm_l = box(0.096, 0.086, 0.092) | bevel(all, 0.01, segs=2) | rot(0, 12, 0) | move(0.12, 0.485, 0.675)
+_thumb_l = box(0.045, 0.032, 0.065) | bevel(all, 0.006) | rot(20, 22, 0) | move(0.16, 0.445, 0.665)
+_fingers_l = [box(0.042, 0.020, 0.056) | bevel(all, 0.005) | rot(0, -32, 0) | move(0.145, 0.453 + k * 0.021, 0.63) for k in range(4)]
+
+arms_armor = _pauldron_l | add(_bicep_l) | add(_forearm_l) | add((_pauldron_l | add(_bicep_l) | add(_forearm_l)) | mirror(y)) | mat("VanCeramic", color=(0.76, 0.78, 0.80), metallic=0.14, roughness=0.38)
+arms_stripes = _pauldron_stripe_l | add(_pauldron_stripe_l | mirror(y)) | mat("VanCobalt", color=(0.14, 0.34, 0.64), metallic=0.25, roughness=0.35)
+arms_joints_fists = _sh_drum_l | add(_elbow_l) | add(_palm_l) | add(_thumb_l) | add(_fingers_l) | add((_sh_drum_l | add(_elbow_l) | add(_palm_l) | add(_thumb_l) | add(_fingers_l)) | mirror(y)) | mat("VanSteel", color=(0.16, 0.18, 0.22), metallic=0.86, roughness=0.32)

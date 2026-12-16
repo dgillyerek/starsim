@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -73,6 +74,13 @@ interface UnitVisual {
   team: number;
   kind: number;
   recoil: number;
+  mixer?: THREE.AnimationMixer;
+  actions?: {
+    idle?: THREE.AnimationAction;
+    walk?: THREE.AnimationAction;
+    attack?: THREE.AnimationAction;
+  };
+  activeActionName?: string;
 }
 
 interface ProjVisual {
@@ -149,6 +157,7 @@ export class RtsRenderer {
   private microWearMap: THREE.CanvasTexture;
 
   private modelPrefabs = new Map<number, THREE.Group>();
+  private modelAnimations = new Map<number, THREE.AnimationClip[]>();
   private levelGroup = new THREE.Group();
   private relayFloatNode?: THREE.Object3D;
   private basinMistMesh?: THREE.Mesh;
@@ -468,6 +477,7 @@ export class RtsRenderer {
         }
       });
       this.modelPrefabs.set(Number(k), gltf.scene);
+      this.modelAnimations.set(Number(k), gltf.animations || []);
     });
 
     await Promise.all([loadLevel, ...loadModels]);
@@ -932,7 +942,7 @@ export class RtsRenderer {
   private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
     const root = new THREE.Group();
     const prefab = this.modelPrefabs.get(kind);
-    const modelRoot = prefab ? prefab.clone(true) : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
+    const modelRoot = prefab ? SkeletonUtils.clone(prefab) : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
     root.add(modelRoot);
 
     // Subtle grounding shadow disc
@@ -1002,6 +1012,9 @@ export class RtsRenderer {
     const flashTargets: THREE.Mesh[] = [];
     const flashRestoreMats: (THREE.Material | THREE.Material[])[] = [];
     modelRoot.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        obj.frustumCulled = false;
+      }
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
         if (!m.name.includes('ShieldPane')) {
@@ -1010,6 +1023,29 @@ export class RtsRenderer {
         }
       }
     });
+
+    let mixer: THREE.AnimationMixer | undefined;
+    let actions: UnitVisual['actions'] | undefined;
+    let activeActionName: string | undefined;
+    const clips = this.modelAnimations.get(kind);
+    if (clips && clips.length > 0) {
+      mixer = new THREE.AnimationMixer(modelRoot);
+      const findClip = (needle: string) =>
+        clips.find((c) => c.name.toLowerCase().includes(needle));
+      const idleClip = findClip('idle') ?? clips[0];
+      const walkClip = findClip('walk');
+      const attackClip = findClip('attack');
+      actions = {
+        idle: idleClip ? mixer.clipAction(idleClip) : undefined,
+        walk: walkClip ? mixer.clipAction(walkClip) : undefined,
+        attack: attackClip ? mixer.clipAction(attackClip) : undefined,
+      };
+      if (actions.idle) {
+        actions.idle.play();
+        actions.idle.time = Math.random() * idleClip.duration;
+        activeActionName = 'idle';
+      }
+    }
 
     this.scene.add(root);
     return {
@@ -1038,6 +1074,9 @@ export class RtsRenderer {
       team,
       kind,
       recoil: 0,
+      mixer,
+      actions,
+      activeActionName,
     };
   }
 
@@ -1205,13 +1244,36 @@ export class RtsRenderer {
         vis.weapon.position.x = (kind === UnitKind.Valkyrie ? 0.35 : 0.24) - vis.recoil;
       }
 
+      if (vis.mixer && vis.actions) {
+        const nextName: 'attack' | 'walk' | 'idle' =
+          isFiring && vis.actions.attack
+            ? 'attack'
+            : isMoving && vis.actions.walk
+              ? 'walk'
+              : 'idle';
+        if (nextName !== vis.activeActionName) {
+          const prevAction = vis.activeActionName
+            ? vis.actions[vis.activeActionName as 'idle' | 'walk' | 'attack']
+            : undefined;
+          const nextAction = vis.actions[nextName];
+          if (nextAction) {
+            nextAction.reset().play();
+            if (prevAction && prevAction !== nextAction) {
+              prevAction.crossFadeTo(nextAction, 0.14, true);
+            }
+            vis.activeActionName = nextName;
+          }
+        }
+        vis.mixer.update(dt);
+      }
+
       const hoverBob =
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||
         kind === UnitKind.NaniteWeaver ||
         kind === UnitKind.VesperSlinger
           ? Math.sin(elapsedSec * 4.2 + id) * 0.09
-          : isMoving
+          : !vis.mixer && isMoving
             ? Math.abs(Math.sin(animPhase * 1.5)) * 0.055
             : 0;
       vis.modelRoot.position.y = hoverBob;

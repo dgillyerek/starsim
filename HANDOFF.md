@@ -52,21 +52,25 @@
 
 ## 3. Repository Layout
 
+- `STORY.md` — World Bible & narrative design for Vanguard, Axiom, and Xenovir
 - `crates/sim-core/src/` — `lib.rs`, `fixed.rs`, `types.rs`, `terrain.rs`, `spatial.rs`, `steering.rs`, `combat.rs`, `scenarios.rs`
 - `crates/sim-abi/src/lib.rs` — Flat C-ABI (`sim_init`, `sim_step`, `sim_cmd_*`, `sim_get_units_ptr`, etc.)
 - `unreal-client/` — Unreal Engine 5.9 project (`StarSim.uproject`)
-  - `Source/StarSim/Public/` & `Private/` — `StarSimManager`, `StarSimNative`, `StarSimPlayerController`, `StarSimCameraPawn`, `StarSimGameMode`, `StarSimHUD`
+  - `Source/StarSim/Public/` & `Private/` — `StarSimManager` (with HDR 3D/Niagara VFX + `USkeletalMeshComponent` animation playback), `StarSimNative`, `StarSimPlayerController`, `StarSimCameraPawn`, `StarSimGameMode`, `StarSimHUD`
   - `Config/DefaultEngine.ini` — DX12 / SM6, Lumen software RT, Nanite, VSM, startup map `/Game/Maps/Sector09`
-  - `Content/Maps/Sector09.umap` — Assembled playable map with twilight Lumen lighting and all 10 `UnitStaticMeshes[0..9]` pre-wired
-  - `Content/Levels/` & `Content/Models/` — Imported UE5 `.uasset` meshes + `.glb` sources
+  - `Content/Maps/Sector09.umap` — Assembled playable map with twilight Lumen lighting, Volumetric Fog, Nanite meshes, Master PBR materials, and wired `StarSimManager`
+  - `Content/Materials/` — Procedural UE 5.9 Master PBR & VFX materials (`M_Sector09_*`, `M_Unit_Van*`, `M_VFX_Emissive`)
+  - `Content/Levels/` & `Content/Models/` — Imported UE5 `.uasset` Static/Skeletal meshes, animations, textures, and `.glb` sources
   - `Scripts/setup_sector09.py` — Automated UE5 Python asset importer & level assembler
-- `web-client/` — TypeScript + Three.js + Vite playable browser client (`src/main.ts`, `renderer.ts`, `simBridge.ts`, `input.ts`, `hud.ts`, `minimap.ts`, `audio.ts`)
+  - `Scripts/upgrade_sector09_aaa.py` — UE 5.9 AAA Master PBR material, Nanite, `SkeletalMesh`/`AnimSequence` importer, and `Sector09` re-wiring script
+- `web-client/` — TypeScript + Three.js + Vite playable browser client (`src/main.ts`, `renderer.ts` with `THREE.AnimationMixer` + `SkeletonUtils.clone`, `simBridge.ts`, `input.ts`, `hud.ts`, `minimap.ts`, `audio.ts`)
 - `unity-client/` — Unity C# P/Invoke scaffold (`Assets/Scripts/StarSimNative.cs`, `StarSimRunner.cs`, `Assets/Models/`, `Assets/Levels/`)
 - `assets/`
-  - `blender/` — `generate_sector09.py`, `generate_characters.py`, `bake_for_ue5.py`, `normalize_highpoly.py`
+  - `blender/` — `generate_sector09.py`, `generate_characters.py`, `bake_for_ue5.py`, `normalize_highpoly.py`, `rig_valkyrie_mech.py`
+  - `sculta/` — Sculta CAD scripts (`axiom_mite.sculta`, `vanguard_valkyrie.sculta`)
   - `concept/` — AAA concept sheets (`sector09_keyart.jpg`, `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg`) and 9 cropped unit reference PNGs in `assets/concept/units/`
-  - `levels/` & `models/` — Master procedural `.glb` exports
-- `scripts/` — `build-wasm.ps1`, `import-highpoly.ps1`
+  - `levels/` & `models/` — Master `.glb` exports + `assets/models/highpoly/` raw source `.glb` drops
+- `scripts/` — `build-wasm.ps1`, `import-highpoly.ps1`, `generate_units_hf.py`
 
 ---
 
@@ -75,16 +79,16 @@
 > Note: `unreal-client/Binaries/`, `unreal-client/Intermediate/`, `unreal-client/Saved/`, `target/`, and `node_modules/` are excluded by `.gitignore`. Generate them on a fresh machine using the steps below.
 
 ### Prerequisites (Windows)
-- **Rust** (`stable-x86_64-pc-windows-gnu` and `wasm32-unknown-unknown` targets)
-- **Unreal Engine 5.9** (installed at `D:\UE_5.9` in this environment)
-- **Visual Studio 2022** (`MSVC 14.44+`) + **Windows 11 SDK `10.0.26100.0`** (required by UE 5.9 `Windows_SDK.json`)
-- **Node.js** (for `web-client`) & **Blender 5.2 LTS** at `D:\blender\blender.exe` (optional, for regenerating/normalizing `.glb` assets)
+- **Rust** (`stable-x86_64-pc-windows-msvc` + `wasm32-unknown-unknown` targets via `rustup`)
+- **Unreal Engine 5.9** (installed at `C:\Users\derek\Epic Games\UE_5.9` on this machine)
+- **Visual Studio 2022 / BuildTools** (`MSVC`) + **Windows 11 SDK `10.0.26100.0`** (required by UE 5.9 `Windows_SDK.json`)
+- **Node.js** (`v24+` for `web-client` and `npx sculta-3d`) & **Blender 5.2 LTS** at `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`
 
 ### Step A — Test Rust Core & Build `sim_abi.dll`
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-cargo +stable-x86_64-pc-windows-gnu test --workspace
-cargo +stable-x86_64-pc-windows-gnu build --release -p sim-abi
+cargo test --workspace
+cargo build --release -p sim-abi
 
 New-Item -ItemType Directory -Path ".\unreal-client\Binaries\Win64" -Force | Out-Null
 Copy-Item ".\target\release\sim_abi.dll" ".\unreal-client\Binaries\Win64\sim_abi.dll" -Force
@@ -92,14 +96,14 @@ Copy-Item ".\target\release\sim_abi.dll" ".\unreal-client\Binaries\Win64\sim_abi
 
 ### Step B — Compile UE 5.9 Editor Module & Launch `Sector09`
 ```powershell
-& "D:\UE_5.9\Engine\Build\BatchFiles\Build.bat" StarSimEditor Win64 Development "$PWD\unreal-client\StarSim.uproject" -waitmutex
-Start-Process "D:\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$PWD\unreal-client\StarSim.uproject`""
+& "C:\Users\derek\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" StarSimEditor Win64 Development "$PWD\unreal-client\StarSim.uproject" -waitmutex
+Start-Process "C:\Users\derek\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$PWD\unreal-client\StarSim.uproject`""
 ```
-*(Optional: if you regenerate `.glb` files and want UE5 to re-import and re-assemble `/Game/Maps/Sector09.umap` headlessly:)*
+*(Optional: if you add high-poly `.glb` models or re-run the AAA material/Nanite/skeletal upgrade headlessly — note `-AllowCommandletRendering` is required so UE 5.9 compiles materials:)*
 ```powershell
-& "D:\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\unreal-client\StarSim.uproject" -ExecutePythonScript="$PWD\unreal-client\Scripts\setup_sector09.py" -nop4 -unattended -nosplash -NullRHI
+& "C:\Users\derek\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\unreal-client\StarSim.uproject" -ExecutePythonScript="$PWD\unreal-client\Scripts\upgrade_sector09_aaa.py" -nop4 -unattended -nosplash -AllowCommandletRendering
 ```
-*(Note: headless runs may print non-fatal `ZenLocal DDC 507 Insufficient Storage` warnings; verify `Saved\Logs\StarSim.log` ends with `Saved /Game/Maps/Sector09.umap successfully!`.)*
+*(Verify `Saved\Logs\StarSim.log` ends with `=== StarSim Sector 09 AAA Upgrade Complete! ===`.)*
 
 ### Step C — Web Preview (`web-client`)
 ```powershell
@@ -133,3 +137,34 @@ No Rust gameplay changes are needed to upgrade visuals to AAA fidelity:
    - Assign your Skeletal/Blueprint actor classes directly to `AStarSimManager::UnitActorClasses[0..9]` in the Details panel, **or**
    - Drop high-poly `.glb`/`.gltf`/`.fbx` meshes named after unit slugs (e.g., `vanguard_ranger.glb`) into `assets/models/highpoly/` and run `.\scripts\import-highpoly.ps1`.
 3. **Save & Press Play:** All 60Hz deterministic micro, high-ground bonuses, and race abilities run directly from `sim_abi.dll`.
+
+---
+
+## 7. Engineering & Art Status (Done vs. Not Done Yet)
+
+### Done
+- **Toolchain & Core Build:**
+  - Installed Rust (`1.100.1`, `stable-x86_64-pc-windows-msvc` + `wasm32-unknown-unknown`), passed `6/6` `sim-core` unit tests, built release `sim_abi.dll`, and deployed to `unreal-client/Binaries/Win64/`.
+  - Installed `web-client` npm packages, verified `npm run build` (`tsc && vite build`), and verified live Three.js preview in-browser (`200 OK` across all assets, zero console errors).
+  - Compiled `StarSimEditor` (`Win64 Development`) in UE 5.9 and verified Play-In-Editor launch on `/Game/Maps/Sector09`.
+- **UE 5.9 AAA Materials, Nanite, & HDR Combat VFX:**
+  - Built 10 procedural Master PBR & VFX Materials under `/Game/Materials/` via [upgrade_sector09_aaa.py](unreal-client/Scripts/upgrade_sector09_aaa.py): `M_Sector09_BasaltCliff`, `M_Sector09_ArmoredDeck`, `M_Sector09_ObsidianArmor`, `M_Sector09_RelayCore`, `M_Sector09_HazardAmber`, `M_VFX_Emissive`, `M_Unit_VanCeramic`, `M_Unit_VanSteel`, `M_Unit_VanCobalt`, and `M_Unit_VanVisor`.
+  - Enabled Nanite across Sector 09 static meshes (`136/136`) and unit models, enabled Volumetric Fog, and tuned `PostProcessVolume` bloom/vignette/AO.
+  - Upgraded `AStarSimManager` ([StarSimManager.h](unreal-client/Source/StarSim/Public/StarSimManager.h) / [StarSimManager.cpp](unreal-client/Source/StarSim/Private/StarSimManager.cpp)) to replace programmer `DrawDebug*` lines/spheres with pooled HDR glowing 3D tracer beams, piercing rail beams, expanding Splash/EMP/Bio-Nova shockwave discs, death burst point lights, glowing projectiles, ground zone discs, Axiom Mesh-Link neural tethers, and `EventNiagaraEffects` hooks.
+- **Skeletal Animation Pipeline (UE 5.9 + Three.js):**
+  - `AStarSimManager` now supports `UnitSkeletalMeshes`, `UnitIdleAnims`, `UnitWalkAnims`, and `UnitAttackAnims` with `USkeletalMeshComponent` playback driven by `AnimState`.
+  - `web-client/src/renderer.ts` now clones skinned meshes via `SkeletonUtils.clone` and drives `THREE.AnimationMixer` with `0.14s` crossfades across `Idle`, `Walk`, and `Attack` (disabling the fake placeholder bounce for rigged units).
+- **Upgraded Unit Assets & Asset Pipeline Fixes:**
+  - **`vanguard_valkyrie` (UnitKind `2`):** Re-cropped full-frame `800×800` reference PNG in `assets/concept/units/vanguard_valkyrie.png` (fixing the cut-off front railgun), imported a `236k`-vertex **TRELLIS.2** PBR `.glb`, aligned `+90°` to `+X` forward, rigged & animated in Blender 5.2 via `assets/blender/rig_valkyrie_mech.py` (`51,511` polys, 2K PNG PBR maps, 12-bone mech skeleton keeping cockpit & shoulder railguns rigid, baked `Idle`/`Walk`/`Attack`), and deployed to UE 5.9 (`SkeletalMesh` + 3 `AnimSequence`s), `web-client`, and `unity-client`.
+  - **`axiom_mite` (UnitKind `6`):** Authored a watertight 11-part hard-surface CAD model in Sculta (`assets/sculta/axiom_mite.sculta`), unified & normalized via Blender 5.2, and deployed to UE 5.9 & `web-client`.
+  - Fixed `assets/blender/normalize_highpoly.py` (repo-relative paths, `YAW_OFFSET_DEG` rotation, multi-part mesh join, and WebP → lossless PNG conversion so UE 5.9 Interchange does not reject `EXT_texture_webp`), `scripts/import-highpoly.ps1` (Blender 5.2 auto-detection + `-Include` wildcard fix), and `scripts/generate_units_hf.py` (`decimation_target=100000` for TRELLIS.2, ready when `HF_TOKEN` is set).
+
+### Not Done Yet
+- **Remaining 8 Hero Unit Models:** `vanguard_ranger`, `vanguard_aegis`, `axiom_vector`, `axiom_tessera`, `axiom_weaver`, `xenovir_nyx`, `xenovir_vesper`, and `xenovir_maw` still use procedural placeholder meshes:
+  - Audit and cleanly re-crop the remaining 8 PNGs in `assets/concept/units/` from the `*_lineup.jpg` sheets (some 3-way `448px` splits clip weapons/limbs, just like Valkyrie's railgun had).
+  - Generate high-detail PBR `.glb`s via **TRELLIS.2** (`HF_TOKEN` + `scripts/generate_units_hf.py`, or manual browser upload on `microsoft/TRELLIS.2` / Tripo3D / Meshy) into `assets/models/highpoly/`.
+  - Rig and animate all remaining units (Mixamo / AccuRIG for humanoid `Ranger` & `Aegis`; Blender rigs for Axiom/Xenovir) + rig/animate `axiom_mite` and import via `upgrade_sector09_aaa.py`.
+- **UE 5.9 Locomotion Polish:** Upgrade `AStarSimManager` from single-node `PlayAnimation` switches to a full `AnimBlueprint` / BlendSpace (smooth locomotion blending, speed-matched stride rate, upper-body recoil layering, and footstep dust/SFX).
+- **Sector 09 AAA Environment & Niagara VFX:** Replace the procedural `sector09.glb` cliffs, decks, and central relay pylon with Quixel Megascans / Fab Nanite assets matching `assets/concept/sector09_keyart.jpg`, and author custom Niagara Systems assigned to `EventNiagaraEffects[1..9]` (tracers, muzzle flashes, railgun shockwaves, Bio-Bloom spore mist, EMP arcs, and relay core lightning).
+- **UE 5.9 RTS HUD & Audio:** Build out full in-game Slate/UMG HUD (portraits, unit HP/shield bars, minimap, command card) and UE5 spatial combat/UI audio driven by `OnSimEventFired`.
+- **Unity Client (`unity-client/`):** Still a C# P/Invoke scaffold; not yet compiled or wired with `sim_abi.dll` / skeletal animation playback.

@@ -1,9 +1,12 @@
 import os
+import math
+import tempfile
 import bpy
 from mathutils import Vector
 
-HIGHPOLY_DIR = r"D:\Development\StarSim\assets\models\highpoly"
-OUT_DIR = r"D:\Development\StarSim\assets\models"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HIGHPOLY_DIR = os.path.join(REPO_ROOT, "assets", "models", "highpoly")
+OUT_DIR = os.path.join(REPO_ROOT, "assets", "models")
 
 TARGET_HEIGHTS = {
     "vanguard_ranger": 1.05,
@@ -16,6 +19,11 @@ TARGET_HEIGHTS = {
     "xenovir_nyx": 1.00,
     "xenovir_vesper": 1.35,
     "xenovir_maw": 1.70,
+}
+
+# Degrees around +Z in Blender to align model forward with +X
+YAW_OFFSET_DEG = {
+    "vanguard_valkyrie": 90.0,
 }
 
 
@@ -37,6 +45,22 @@ def normalize_file(filepath, target_name, target_h):
     for o in meshes:
         o.select_set(True)
     bpy.context.view_layer.objects.active = meshes[0]
+
+    yaw_deg = YAW_OFFSET_DEG.get(target_name, 0.0)
+    if abs(yaw_deg) > 1e-4:
+        yaw_root = bpy.data.objects.new("YawRoot", None)
+        bpy.context.collection.objects.link(yaw_root)
+        for o in bpy.context.scene.objects:
+            if o != yaw_root and o.parent is None:
+                o.parent = yaw_root
+        yaw_root.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+        bpy.context.view_layer.update()
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in meshes:
+            o.select_set(True)
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+        bpy.data.objects.remove(yaw_root, do_unlink=True)
 
     # Compute world-space bounding box across all imported meshes
     min_v = Vector((1e9, 1e9, 1e9))
@@ -66,12 +90,42 @@ def normalize_file(filepath, target_name, target_h):
 
     root.location = (-cx * scale, -cy * scale, -min_v.z * scale)
     root.scale = (scale, scale, scale)
+    bpy.context.view_layer.update()
+
+    # Bake transforms and join all submeshes into a single multi-material mesh for UE5 StaticMesh import
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.data.objects.remove(root, do_unlink=True)
+
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    merged = bpy.context.view_layer.objects.active
+    merged.name = target_name
+    merged.data.name = target_name
 
     out_path = os.path.join(OUT_DIR, f"{target_name}.glb")
-    bpy.ops.object.select_all(action="SELECT")
+    # Convert any WebP/unusual packed images to lossless PNG so UE 5.9 Interchange doesn't reject EXT_texture_webp
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for idx, img in enumerate(bpy.data.images):
+            if img.type == "IMAGE" and img.size[0] > 0 and img.file_format not in ("PNG", "JPEG"):
+                tmp_png = os.path.join(tmpdir, f"tex_{idx}.png")
+                img.filepath_raw = tmp_png
+                img.file_format = "PNG"
+                img.save()
+                img.filepath = tmp_png
+                img.reload()
+                img.pack()
+
+    bpy.ops.object.select_all(action="DESELECT")
+    merged.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=out_path,
         export_format="GLB",
+        export_image_format="AUTO",
         use_selection=True,
         export_yup=True,
         export_apply=True,

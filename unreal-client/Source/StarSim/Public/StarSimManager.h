@@ -4,9 +4,15 @@
 #include "GameFramework/Actor.h"
 #include "StarSimManager.generated.h"
 
+class UAnimSequence;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UNiagaraSystem;
+class UPointLightComponent;
+class USkeletalMesh;
+class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
-class UMaterialInstanceDynamic;
 
 USTRUCT()
 struct FUnitVisualPoolEntry
@@ -20,6 +26,9 @@ struct FUnitVisualPoolEntry
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
 
 	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> SkelMesh;
+
+	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> RingMesh;
 
 	UPROPERTY()
@@ -27,11 +36,49 @@ struct FUnitVisualPoolEntry
 
 	int32 Kind = -1;
 	int32 Team = 0;
+	int32 LastAnimState = -1;
+};
+
+USTRUCT()
+struct FOverlayVisualEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Mat;
+};
+
+USTRUCT()
+struct FTransientVfxEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<AActor> Actor;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Mat;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> Light;
+
+	float Age = 0.f;
+	float Lifetime = 0.25f;
+	FVector StartScale = FVector::OneVector;
+	FVector EndScale = FVector::OneVector;
+	float BaseIntensity = 6.f;
+	float BaseLightIntensity = 0.f;
 };
 
 /**
  * Coordinates the 60Hz deterministic Rust simulation inside Unreal Engine 5.9,
- * interpolating pooled unit Actors at 144+ FPS and rendering zones, mesh-links, and VFX hooks.
+ * interpolating pooled unit Actors at 144+ FPS and rendering zones, mesh-links, and HDR/Niagara VFX.
  */
 UCLASS()
 class STARSIM_API AStarSimManager : public AActor
@@ -55,6 +102,23 @@ public:
 	/** Imported StaticMesh assets per UnitKind (0..9) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
 	TMap<int32, TObjectPtr<UStaticMesh>> UnitStaticMeshes;
+
+	/** Optional rigged SkeletalMesh assets per UnitKind (0..9) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
+	TMap<int32, TObjectPtr<USkeletalMesh>> UnitSkeletalMeshes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim|Animation")
+	TMap<int32, TObjectPtr<UAnimSequence>> UnitIdleAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim|Animation")
+	TMap<int32, TObjectPtr<UAnimSequence>> UnitWalkAnims;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim|Animation")
+	TMap<int32, TObjectPtr<UAnimSequence>> UnitAttackAnims;
+
+	/** Optional Niagara System overrides per SimEventKind (1..9) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim|VFX")
+	TMap<int32, TObjectPtr<UNiagaraSystem>> EventNiagaraEffects;
 
 	/** UE5 scale: 1 simulation unit == 100 cm (1 meter) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
@@ -106,10 +170,50 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> RingDiscMesh;
 
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> VfxSphereMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> VfxCubeMesh;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> VfxEmissiveBaseMat;
+
+	UPROPERTY()
+	TArray<FOverlayVisualEntry> ProjectilePool;
+
+	UPROPERTY()
+	TArray<FOverlayVisualEntry> ZonePool;
+
+	UPROPERTY()
+	TArray<FOverlayVisualEntry> LinkPool;
+
+	UPROPERTY()
+	TArray<FTransientVfxEntry> TransientVfx;
+
 	TSet<int32> SelectedIds;
 
 	void EnsureDefaultMeshesLoaded();
 	void SyncUnits(float Alpha);
 	void RenderTacticalOverlays(float Alpha);
 	void DispatchEvents();
+	void UpdateTransientVfx(float DeltaTime);
+	void ClearAllVfx();
+
+	void SpawnTransientMeshVfx(
+		UStaticMesh* MeshAsset,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const FVector& StartScale,
+		const FVector& EndScale,
+		const FLinearColor& Color,
+		float Intensity,
+		float Opacity,
+		float Lifetime,
+		float LightIntensity = 0.f,
+		float LightRadius = 450.f);
+	void SpawnBeamVfx(const FVector& StartW, const FVector& EndW, float ThicknessCm, const FLinearColor& Color, float Intensity, float Lifetime, bool bWithFlashLight = false);
+	void SpawnRingVfx(const FVector& CenterW, float EndRadiusCm, const FLinearColor& Color, float Intensity, float Lifetime, bool bWithFlashLight = false);
+	void SyncOverlayEntry(TArray<FOverlayVisualEntry>& Pool, int32 Index, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale, const FLinearColor& Color, float Intensity, float Opacity);
+	void HideUnusedPool(TArray<FOverlayVisualEntry>& Pool, int32 ActiveCount);
 };

@@ -1,10 +1,17 @@
 #include "StarSimManager.h"
 #include "StarSimNative.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 
 static const TCHAR* GUnitMeshPaths[10] = {
 	TEXT("/Game/Models/vanguard_ranger.vanguard_ranger"),
@@ -44,6 +51,18 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 	{
 		RingDiscMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	}
+	if (!VfxSphereMesh)
+	{
+		VfxSphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	}
+	if (!VfxCubeMesh)
+	{
+		VfxCubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	}
+	if (!VfxEmissiveBaseMat)
+	{
+		VfxEmissiveBaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_VFX_Emissive.M_VFX_Emissive"));
+	}
 	for (int32 k = 0; k < 10; k++)
 	{
 		if (!UnitStaticMeshes.Contains(k) || !UnitStaticMeshes[k])
@@ -56,12 +75,25 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 	}
 }
 
+void AStarSimManager::ClearAllVfx()
+{
+	for (FTransientVfxEntry& V : TransientVfx)
+	{
+		if (V.Actor) V.Actor->Destroy();
+	}
+	TransientVfx.Empty();
+	HideUnusedPool(ProjectilePool, 0);
+	HideUnusedPool(ZonePool, 0);
+	HideUnusedPool(LinkPool, 0);
+}
+
 void AStarSimManager::RestartMatchup(int32 NewPlayerFaction, int32 NewEnemyFaction, int32 Seed)
 {
 	PlayerFaction = FMath::Clamp(NewPlayerFaction, 0, 2);
 	EnemyFaction = FMath::Clamp(NewEnemyFaction, 0, 2);
 	Accumulator = 0.f;
 	SelectedIds.Empty();
+	ClearAllVfx();
 
 	for (auto& Pair : UnitPool)
 	{
@@ -84,6 +116,8 @@ void AStarSimManager::SetSelectedUnits(const TSet<int32>& InSelected)
 void AStarSimManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	UpdateTransientVfx(DeltaTime);
+
 	if (!FStarSimNative::IsLoaded())
 	{
 		return;
@@ -102,6 +136,177 @@ void AStarSimManager::Tick(float DeltaTime)
 	const float Alpha = FMath::Clamp(Accumulator / TickSec, 0.0f, 1.0f);
 	SyncUnits(Alpha);
 	RenderTacticalOverlays(Alpha);
+}
+
+void AStarSimManager::UpdateTransientVfx(float DeltaTime)
+{
+	for (int32 i = TransientVfx.Num() - 1; i >= 0; --i)
+	{
+		FTransientVfxEntry& Entry = TransientVfx[i];
+		Entry.Age += DeltaTime;
+		const float Alpha = FMath::Clamp(Entry.Age / FMath::Max(Entry.Lifetime, 0.001f), 0.f, 1.f);
+		if (Alpha >= 1.f)
+		{
+			if (Entry.Actor) Entry.Actor->Destroy();
+			TransientVfx.RemoveAtSwap(i);
+			continue;
+		}
+
+		const float Fade = 1.f - Alpha;
+		if (Entry.Mesh)
+		{
+			Entry.Mesh->SetWorldScale3D(FMath::Lerp(Entry.StartScale, Entry.EndScale, Alpha));
+		}
+		if (Entry.Mat)
+		{
+			Entry.Mat->SetScalarParameterValue(TEXT("Intensity"), Entry.BaseIntensity * Fade * Fade);
+			Entry.Mat->SetScalarParameterValue(TEXT("Opacity"), Fade);
+		}
+		if (Entry.Light)
+		{
+			Entry.Light->SetIntensity(Entry.BaseLightIntensity * Fade);
+		}
+	}
+}
+
+void AStarSimManager::SpawnTransientMeshVfx(
+	UStaticMesh* MeshAsset,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const FVector& StartScale,
+	const FVector& EndScale,
+	const FLinearColor& Color,
+	float Intensity,
+	float Opacity,
+	float Lifetime,
+	float LightIntensity,
+	float LightRadius)
+{
+	UWorld* World = GetWorld();
+	if (!World || !MeshAsset || !VfxEmissiveBaseMat) return;
+
+	AActor* VfxActor = World->SpawnActor<AActor>(AActor::StaticClass(), Location, Rotation);
+	if (!VfxActor) return;
+
+	UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(VfxActor, TEXT("VfxMesh"));
+	MeshComp->SetStaticMesh(MeshAsset);
+	MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MeshComp->SetCastShadow(false);
+	MeshComp->SetWorldScale3D(StartScale);
+
+	UMaterialInstanceDynamic* DynMat = UMaterialInstanceDynamic::Create(VfxEmissiveBaseMat, MeshComp);
+	if (DynMat)
+	{
+		DynMat->SetVectorParameterValue(TEXT("Color"), Color);
+		DynMat->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		DynMat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		MeshComp->SetMaterial(0, DynMat);
+	}
+
+	VfxActor->SetRootComponent(MeshComp);
+	MeshComp->RegisterComponent();
+
+	UPointLightComponent* LightComp = nullptr;
+	if (LightIntensity > 0.f)
+	{
+		LightComp = NewObject<UPointLightComponent>(VfxActor, TEXT("VfxLight"));
+		LightComp->SetLightColor(Color);
+		LightComp->SetIntensity(LightIntensity);
+		LightComp->SetAttenuationRadius(LightRadius);
+		LightComp->SetCastShadows(false);
+		LightComp->SetupAttachment(MeshComp);
+		LightComp->RegisterComponent();
+	}
+
+	FTransientVfxEntry Entry;
+	Entry.Actor = VfxActor;
+	Entry.Mesh = MeshComp;
+	Entry.Mat = DynMat;
+	Entry.Light = LightComp;
+	Entry.Lifetime = Lifetime;
+	Entry.StartScale = StartScale;
+	Entry.EndScale = EndScale;
+	Entry.BaseIntensity = Intensity;
+	Entry.BaseLightIntensity = LightIntensity;
+	TransientVfx.Add(Entry);
+}
+
+void AStarSimManager::SpawnBeamVfx(const FVector& StartW, const FVector& EndW, float ThicknessCm, const FLinearColor& Color, float Intensity, float Lifetime, bool bWithFlashLight)
+{
+	const FVector Delta = EndW - StartW;
+	const float Len = Delta.Size();
+	if (Len < 1.f) return;
+
+	const FVector Mid = (StartW + EndW) * 0.5f;
+	const FVector ScaleStart(Len / 100.f, ThicknessCm / 100.f, ThicknessCm / 100.f);
+	const FVector ScaleEnd(Len / 100.f, (ThicknessCm * 0.15f) / 100.f, (ThicknessCm * 0.15f) / 100.f);
+	SpawnTransientMeshVfx(VfxCubeMesh, Mid, Delta.Rotation(), ScaleStart, ScaleEnd, Color, Intensity, 0.95f, Lifetime, bWithFlashLight ? 8000.f : 0.f, 500.f);
+}
+
+void AStarSimManager::SpawnRingVfx(const FVector& CenterW, float EndRadiusCm, const FLinearColor& Color, float Intensity, float Lifetime, bool bWithFlashLight)
+{
+	const float R = FMath::Max(EndRadiusCm, 25.f);
+	const FVector StartScale((R * 0.25f) / 50.f, (R * 0.25f) / 50.f, 0.08f);
+	const FVector EndScale(R / 50.f, R / 50.f, 0.02f);
+	SpawnTransientMeshVfx(RingDiscMesh, CenterW, FRotator::ZeroRotator, StartScale, EndScale, Color, Intensity, 0.78f, Lifetime, bWithFlashLight ? 12000.f : 0.f, R * 2.2f);
+}
+
+void AStarSimManager::SyncOverlayEntry(
+	TArray<FOverlayVisualEntry>& Pool,
+	int32 Index,
+	UStaticMesh* MeshAsset,
+	const FVector& Loc,
+	const FRotator& Rot,
+	const FVector& Scale,
+	const FLinearColor& Color,
+	float Intensity,
+	float Opacity)
+{
+	if (!MeshAsset || !VfxEmissiveBaseMat) return;
+	while (Pool.Num() <= Index)
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetStaticMesh(MeshAsset);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetupAttachment(GetRootComponent());
+		Comp->RegisterComponent();
+
+		UMaterialInstanceDynamic* DynMat = UMaterialInstanceDynamic::Create(VfxEmissiveBaseMat, Comp);
+		if (DynMat)
+		{
+			Comp->SetMaterial(0, DynMat);
+		}
+		FOverlayVisualEntry NewEntry;
+		NewEntry.Mesh = Comp;
+		NewEntry.Mat = DynMat;
+		Pool.Add(NewEntry);
+	}
+
+	FOverlayVisualEntry& Entry = Pool[Index];
+	if (Entry.Mesh)
+	{
+		Entry.Mesh->SetVisibility(true);
+		Entry.Mesh->SetWorldLocationAndRotation(Loc, Rot);
+		Entry.Mesh->SetWorldScale3D(Scale);
+	}
+	if (Entry.Mat)
+	{
+		Entry.Mat->SetVectorParameterValue(TEXT("Color"), Color);
+		Entry.Mat->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		Entry.Mat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+	}
+}
+
+void AStarSimManager::HideUnusedPool(TArray<FOverlayVisualEntry>& Pool, int32 ActiveCount)
+{
+	for (int32 i = ActiveCount; i < Pool.Num(); ++i)
+	{
+		if (Pool[i].Mesh)
+		{
+			Pool[i].Mesh->SetVisibility(false);
+		}
+	}
 }
 
 void AStarSimManager::SyncUnits(float Alpha)
@@ -127,6 +332,7 @@ void AStarSimManager::SyncUnits(float Alpha)
 		const float PZ = Data[Off + 8];
 		const float FacingRad = Data[Off + 9];
 		const float Radius = Data[Off + 12];
+		const int32 AnimState = FMath::RoundToInt(Data[Off + 13]);
 
 		AliveIds.Add(Id);
 
@@ -155,21 +361,35 @@ void AStarSimManager::SyncUnits(float Alpha)
 				UnitActor->SetRootComponent(Root);
 				Root->RegisterComponent();
 
-				UStaticMeshComponent* BodyComp = NewObject<UStaticMeshComponent>(UnitActor, TEXT("BodyMesh"));
-				UStaticMesh* MeshAsset = UnitStaticMeshes.FindRef(Kind);
-				if (MeshAsset)
+				UStaticMeshComponent* BodyComp = nullptr;
+				USkeletalMeshComponent* SkelComp = nullptr;
+				if (USkeletalMesh* SkelAsset = UnitSkeletalMeshes.FindRef(Kind))
 				{
-					BodyComp->SetStaticMesh(MeshAsset);
+					SkelComp = NewObject<USkeletalMeshComponent>(UnitActor, TEXT("SkelMesh"));
+					SkelComp->SetSkeletalMesh(SkelAsset);
+					SkelComp->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+					SkelComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					SkelComp->SetupAttachment(Root);
+					SkelComp->RegisterComponent();
 				}
-				else if (FallbackBodyMesh)
+				else
 				{
-					BodyComp->SetStaticMesh(FallbackBodyMesh);
-					BodyComp->SetRelativeScale3D(FVector(Radius * 1.4f, Radius * 1.4f, 1.0f));
-					BodyComp->SetRelativeLocation(FVector(0.f, 0.f, 50.f));
+					BodyComp = NewObject<UStaticMeshComponent>(UnitActor, TEXT("BodyMesh"));
+					UStaticMesh* MeshAsset = UnitStaticMeshes.FindRef(Kind);
+					if (MeshAsset)
+					{
+						BodyComp->SetStaticMesh(MeshAsset);
+					}
+					else if (FallbackBodyMesh)
+					{
+						BodyComp->SetStaticMesh(FallbackBodyMesh);
+						BodyComp->SetRelativeScale3D(FVector(Radius * 1.4f, Radius * 1.4f, 1.0f));
+						BodyComp->SetRelativeLocation(FVector(0.f, 0.f, 50.f));
+					}
+					BodyComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					BodyComp->SetupAttachment(Root);
+					BodyComp->RegisterComponent();
 				}
-				BodyComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				BodyComp->SetupAttachment(Root);
-				BodyComp->RegisterComponent();
 
 				UStaticMeshComponent* RingComp = NewObject<UStaticMeshComponent>(UnitActor, TEXT("RingMesh"));
 				if (RingDiscMesh)
@@ -181,11 +401,24 @@ void AStarSimManager::SyncUnits(float Alpha)
 				RingComp->SetRelativeLocation(FVector(0.f, 0.f, 3.0f));
 				RingComp->SetCastShadow(false);
 				RingComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				if (VfxEmissiveBaseMat)
+				{
+					NewEntry.RingMat = UMaterialInstanceDynamic::Create(VfxEmissiveBaseMat, RingComp);
+					if (NewEntry.RingMat)
+					{
+						const FLinearColor TeamCol = (Team == 0) ? FLinearColor(0.2f, 0.95f, 1.0f) : FLinearColor(1.0f, 0.25f, 0.35f);
+						NewEntry.RingMat->SetVectorParameterValue(TEXT("Color"), TeamCol);
+						NewEntry.RingMat->SetScalarParameterValue(TEXT("Intensity"), 2.5f);
+						NewEntry.RingMat->SetScalarParameterValue(TEXT("Opacity"), 0.55f);
+						RingComp->SetMaterial(0, NewEntry.RingMat);
+					}
+				}
 				RingComp->SetupAttachment(Root);
 				RingComp->RegisterComponent();
 
 				NewEntry.Actor = UnitActor;
 				NewEntry.BodyMesh = BodyComp;
+				NewEntry.SkelMesh = SkelComp;
 				NewEntry.RingMesh = RingComp;
 			}
 
@@ -200,12 +433,40 @@ void AStarSimManager::SyncUnits(float Alpha)
 			Entry->Actor->SetActorLocation(FVector(IX, IY, IZ));
 			Entry->Actor->SetActorRotation(FRotator(0.f, FMath::RadiansToDegrees(FacingRad), 0.f));
 
+			if (Entry->SkelMesh && Entry->LastAnimState != AnimState)
+			{
+				UAnimSequence* TargetAnim = nullptr;
+				if (AnimState == 2)
+				{
+					TargetAnim = UnitAttackAnims.FindRef(Kind);
+				}
+				else if (AnimState == 1)
+				{
+					TargetAnim = UnitWalkAnims.FindRef(Kind);
+				}
+				if (!TargetAnim)
+				{
+					TargetAnim = UnitIdleAnims.FindRef(Kind);
+				}
+				if (TargetAnim)
+				{
+					Entry->SkelMesh->PlayAnimation(TargetAnim, true);
+				}
+				Entry->LastAnimState = AnimState;
+			}
+
 			if (Entry->RingMesh)
 			{
 				const bool bSel = SelectedIds.Contains(Id);
 				Entry->RingMesh->SetVisibility(bSel || Team == 1);
 				const float S = bSel ? (Radius * 2.55f) : (Radius * 1.85f);
 				Entry->RingMesh->SetRelativeScale3D(FVector(S, S, 0.025f));
+				if (Entry->RingMat)
+				{
+					const FLinearColor Col = bSel ? FLinearColor(0.25f, 1.0f, 0.55f) : FLinearColor(1.0f, 0.22f, 0.32f);
+					Entry->RingMat->SetVectorParameterValue(TEXT("Color"), Col);
+					Entry->RingMat->SetScalarParameterValue(TEXT("Intensity"), bSel ? 4.0f : 2.2f);
+				}
 			}
 		}
 	}
@@ -233,7 +494,9 @@ void AStarSimManager::RenderTacticalOverlays(float Alpha)
 	UWorld* World = GetWorld();
 	if (!World) return;
 
-	// Draw selection circles cleanly at ground height
+	const bool bHasHologramVfx = (VfxEmissiveBaseMat != nullptr);
+
+	// Subtle ground selection circles
 	const uint32 UCount = FStarSimNative::GetUnitsCount();
 	const float* UData = FStarSimNative::GetUnitsPtr();
 	if (UData)
@@ -243,20 +506,22 @@ void AStarSimManager::RenderTacticalOverlays(float Alpha)
 			const int32 Off = i * FStarSimNative::UnitStride;
 			const int32 Id = FMath::RoundToInt(UData[Off]);
 			const int32 Team = FMath::RoundToInt(UData[Off + 1]);
+			const bool bSel = SelectedIds.Contains(Id);
+			if (!bSel && bHasHologramVfx) continue;
+
 			const float IX = FMath::Lerp(UData[Off + 6], UData[Off + 3], Alpha) * SimUnitsToCm;
 			const float IY = FMath::Lerp(UData[Off + 7], UData[Off + 4], Alpha) * SimUnitsToCm;
 			const float IZ = FMath::Lerp(UData[Off + 8], UData[Off + 5], Alpha) * SimUnitsToCm + 8.f;
 			const float Rad = UData[Off + 12] * SimUnitsToCm;
-			const bool bSel = SelectedIds.Contains(Id);
-
 			const FColor Col = bSel ? FColor(70, 255, 145) : (Team == 0 ? FColor(60, 165, 255) : FColor(255, 70, 90));
-			DrawDebugCircle(World, FVector(IX, IY, IZ), Rad * (bSel ? 1.35f : 1.05f), 20, Col, false, -1.f, 0, bSel ? 4.5f : 2.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			DrawDebugCircle(World, FVector(IX, IY, IZ), Rad * (bSel ? 1.35f : 1.05f), 20, Col, false, -1.f, 0, bSel ? 3.5f : 1.5f, FVector(1, 0, 0), FVector(0, 1, 0), false);
 		}
 	}
 
 	// Projectiles
 	const uint32 PCount = FStarSimNative::GetProjectilesCount();
 	const float* PData = FStarSimNative::GetProjectilesPtr();
+	int32 ActiveProj = 0;
 	if (PData)
 	{
 		for (uint32 i = 0; i < PCount; i++)
@@ -267,30 +532,55 @@ void AStarSimManager::RenderTacticalOverlays(float Alpha)
 			const float IY = FMath::Lerp(PData[Off + 7], PData[Off + 4], Alpha) * SimUnitsToCm;
 			const float IZ = FMath::Lerp(PData[Off + 8], PData[Off + 5], Alpha) * SimUnitsToCm;
 			const float Rad = PData[Off + 9] * SimUnitsToCm;
-			const FColor Col = (Kind == 8) ? FColor(45, 245, 200) : FColor(80, 235, 255);
-			DrawDebugSphere(World, FVector(IX, IY, IZ), Rad * 1.15f, 8, Col, false, -1.f, 0, 3.f);
+			const FVector Loc(IX, IY, IZ);
+
+			if (bHasHologramVfx)
+			{
+				const FLinearColor Col = (Kind == 8) ? FLinearColor(0.25f, 1.0f, 0.72f) : FLinearColor(0.25f, 0.92f, 1.0f);
+				const float S = FMath::Max(Rad * 1.4f, 14.f) / 50.f;
+				SyncOverlayEntry(ProjectilePool, ActiveProj++, VfxSphereMesh, Loc, FRotator::ZeroRotator, FVector(S), Col, 8.5f, 0.95f);
+			}
+			else
+			{
+				const FColor Col = (Kind == 8) ? FColor(45, 245, 200) : FColor(80, 235, 255);
+				DrawDebugSphere(World, Loc, Rad * 1.15f, 8, Col, false, -1.f, 0, 3.f);
+			}
 		}
 	}
+	HideUnusedPool(ProjectilePool, ActiveProj);
 
 	// Ground Zones (BioBloom, PhalanxAura, RelayAura)
 	const uint32 ZCount = FStarSimNative::GetZonesCount();
 	const float* ZData = FStarSimNative::GetZonesPtr();
+	int32 ActiveZones = 0;
 	if (ZData)
 	{
 		for (uint32 i = 0; i < ZCount; i++)
 		{
 			const int32 Off = i * FStarSimNative::ZoneStride;
 			const int32 ZKind = FMath::RoundToInt(ZData[Off]);
-			const FVector Center(ZData[Off + 2] * SimUnitsToCm, ZData[Off + 3] * SimUnitsToCm, ZData[Off + 4] * SimUnitsToCm + 10.f);
+			const FVector Center(ZData[Off + 2] * SimUnitsToCm, ZData[Off + 3] * SimUnitsToCm, ZData[Off + 4] * SimUnitsToCm + 8.f);
 			const float Rad = ZData[Off + 5] * SimUnitsToCm;
-			const FColor Col = (ZKind == 0) ? FColor(185, 55, 255) : (ZKind == 1 ? FColor(60, 165, 255) : FColor(70, 245, 255));
-			DrawDebugCircle(World, Center, Rad, 28, Col, false, -1.f, 0, 5.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+
+			if (bHasHologramVfx)
+			{
+				const FLinearColor Col = (ZKind == 0) ? FLinearColor(0.78f, 0.22f, 1.0f) : (ZKind == 1 ? FLinearColor(0.22f, 0.65f, 1.0f) : FLinearColor(0.25f, 0.95f, 1.0f));
+				const float S = Rad / 50.f;
+				SyncOverlayEntry(ZonePool, ActiveZones++, RingDiscMesh, Center, FRotator::ZeroRotator, FVector(S, S, 0.02f), Col, 2.4f, 0.22f);
+			}
+			else
+			{
+				const FColor Col = (ZKind == 0) ? FColor(185, 55, 255) : (ZKind == 1 ? FColor(60, 165, 255) : FColor(70, 245, 255));
+				DrawDebugCircle(World, Center, Rad, 28, Col, false, -1.f, 0, 5.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			}
 		}
 	}
+	HideUnusedPool(ZonePool, ActiveZones);
 
 	// Axiom Mesh-Link Neural Tethers
 	const uint32 LCount = FStarSimNative::GetLinksCount();
 	const float* LData = FStarSimNative::GetLinksPtr();
+	int32 ActiveLinks = 0;
 	if (LData)
 	{
 		for (uint32 i = 0; i < LCount; i++)
@@ -299,10 +589,25 @@ void AStarSimManager::RenderTacticalOverlays(float Alpha)
 			const int32 Team = FMath::RoundToInt(LData[Off]);
 			const FVector A(LData[Off + 1] * SimUnitsToCm, LData[Off + 2] * SimUnitsToCm, LData[Off + 3] * SimUnitsToCm + 42.f);
 			const FVector B(LData[Off + 4] * SimUnitsToCm, LData[Off + 5] * SimUnitsToCm, LData[Off + 6] * SimUnitsToCm + 42.f);
-			const FColor Col = (Team == 0) ? FColor(64, 235, 255) : FColor(255, 185, 64);
-			DrawDebugLine(World, A, B, Col, false, -1.f, 0, 2.5f);
+
+			if (bHasHologramVfx)
+			{
+				const FVector Delta = B - A;
+				const float Len = Delta.Size();
+				if (Len >= 1.f)
+				{
+					const FLinearColor Col = (Team == 0) ? FLinearColor(0.22f, 0.92f, 1.0f) : FLinearColor(1.0f, 0.72f, 0.22f);
+					SyncOverlayEntry(LinkPool, ActiveLinks++, VfxCubeMesh, (A + B) * 0.5f, Delta.Rotation(), FVector(Len / 100.f, 0.04f, 0.04f), Col, 4.5f, 0.55f);
+				}
+			}
+			else
+			{
+				const FColor Col = (Team == 0) ? FColor(64, 235, 255) : FColor(255, 185, 64);
+				DrawDebugLine(World, A, B, Col, false, -1.f, 0, 2.5f);
+			}
 		}
 	}
+	HideUnusedPool(LinkPool, ActiveLinks);
 }
 
 void AStarSimManager::DispatchEvents()
@@ -311,6 +616,8 @@ void AStarSimManager::DispatchEvents()
 	const uint32 Count = FStarSimNative::GetEventsCount();
 	const float* Data = FStarSimNative::GetEventsPtr();
 	if (!Data || !World) return;
+
+	const bool bHasVfxMat = (VfxEmissiveBaseMat != nullptr);
 
 	for (uint32 i = 0; i < Count; i++)
 	{
@@ -329,22 +636,65 @@ void AStarSimManager::DispatchEvents()
 		const FVector StartW(X * SimUnitsToCm, Y * SimUnitsToCm, Z0 * SimUnitsToCm + 55.f);
 		const FVector EndW(TX * SimUnitsToCm, TY * SimUnitsToCm, Z1 * SimUnitsToCm + 55.f);
 
-		if (Kind == 1) // ShotFired
+		if (TObjectPtr<UNiagaraSystem>* NiagPtr = EventNiagaraEffects.Find(Kind); NiagPtr && *NiagPtr)
 		{
-			const int32 UK = FMath::RoundToInt(Rad);
-			if (UK <= 5 || UK == 8)
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, *NiagPtr, StartW, (EndW - StartW).Rotation());
+		}
+
+		if (bHasVfxMat)
+		{
+			const FLinearColor TeamBeamCol = (Team == 0) ? FLinearColor(0.38f, 0.92f, 1.0f) : FLinearColor(1.0f, 0.45f, 0.22f);
+			if (Kind == 1) // ShotFired
 			{
-				DrawDebugLine(World, StartW, EndW, Team == 0 ? FColor(125, 230, 255) : FColor(255, 145, 95), false, 0.08f, 0, 3.0f);
+				const int32 UK = FMath::RoundToInt(Rad);
+				if (UK <= 5 || UK == 8)
+				{
+					SpawnBeamVfx(StartW, EndW, 6.0f, TeamBeamCol, 7.5f, 0.09f);
+				}
+			}
+			else if (Kind == 2) // HitImpact
+			{
+				SpawnTransientMeshVfx(VfxSphereMesh, StartW, FRotator::ZeroRotator, FVector(0.18f), FVector(0.45f), TeamBeamCol, 8.0f, 0.9f, 0.12f);
+			}
+			else if (Kind == 3 || Kind == 8 || Kind == 9) // Splash / EMP / BioNova
+			{
+				const FLinearColor RingCol = (Kind == 8) ? FLinearColor(0.22f, 0.92f, 1.0f) : (Kind == 9 ? FLinearColor(1.0f, 0.2f, 0.72f) : FLinearColor(0.2f, 1.0f, 0.78f));
+				SpawnRingVfx(StartW - FVector(0.f, 0.f, 35.f), Rad * SimUnitsToCm, RingCol, 9.0f, 0.42f, true);
+			}
+			else if (Kind == 4) // UnitDied
+			{
+				const FLinearColor DieCol = (Team == 0) ? FLinearColor(0.35f, 0.85f, 1.0f) : FLinearColor(1.0f, 0.35f, 0.2f);
+				SpawnTransientMeshVfx(VfxSphereMesh, StartW, FRotator::ZeroRotator, FVector(0.35f), FVector(1.45f), DieCol, 12.0f, 0.95f, 0.40f, 14000.f, 600.f);
+			}
+			else if (Kind == 5 || Kind == 6) // DashOrBuff / PounceOrShift
+			{
+				SpawnRingVfx(StartW - FVector(0.f, 0.f, 35.f), 115.f, TeamBeamCol, 6.5f, 0.28f);
+			}
+			else if (Kind == 7) // RailBeam
+			{
+				const FLinearColor RailCol = (Team == 0) ? FLinearColor(0.28f, 0.95f, 1.0f) : FLinearColor(1.0f, 0.25f, 0.35f);
+				SpawnBeamVfx(StartW, EndW, 20.0f, RailCol, 14.0f, 0.30f, true);
 			}
 		}
-		else if (Kind == 7) // RailBeam
+		else
 		{
-			DrawDebugLine(World, StartW, EndW, Team == 0 ? FColor(80, 235, 255) : FColor(255, 95, 115), false, 0.25f, 0, 12.0f);
-		}
-		else if (Kind == 3 || Kind == 8 || Kind == 9) // Splash / EMP / BioNova
-		{
-			const FColor Col = (Kind == 8) ? FColor(80, 235, 255) : (Kind == 9 ? FColor(255, 60, 185) : FColor(45, 245, 200));
-			DrawDebugCircle(World, StartW, Rad * SimUnitsToCm, 28, Col, false, 0.35f, 0, 8.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			if (Kind == 1)
+			{
+				const int32 UK = FMath::RoundToInt(Rad);
+				if (UK <= 5 || UK == 8)
+				{
+					DrawDebugLine(World, StartW, EndW, Team == 0 ? FColor(125, 230, 255) : FColor(255, 145, 95), false, 0.08f, 0, 3.0f);
+				}
+			}
+			else if (Kind == 7)
+			{
+				DrawDebugLine(World, StartW, EndW, Team == 0 ? FColor(80, 235, 255) : FColor(255, 95, 115), false, 0.25f, 0, 12.0f);
+			}
+			else if (Kind == 3 || Kind == 8 || Kind == 9)
+			{
+				const FColor Col = (Kind == 8) ? FColor(80, 235, 255) : (Kind == 9 ? FColor(255, 60, 185) : FColor(45, 245, 200));
+				DrawDebugCircle(World, StartW, Rad * SimUnitsToCm, 28, Col, false, 0.35f, 0, 8.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			}
 		}
 
 		OnSimEventFired(Kind, Team, StartW, EndW, Rad * SimUnitsToCm, Val);
