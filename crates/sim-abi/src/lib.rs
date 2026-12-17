@@ -2,8 +2,10 @@ use std::cell::RefCell;
 
 use sim_core::Simulation;
 use sim_core::fixed::Fx;
-use sim_core::terrain::terrain_height;
-use sim_core::types::Order;
+use sim_core::terrain::{
+    BASIN_EDGE_X, PLATEAU_EDGE_X, RAMP_Y_MAX, RAMP_Y_MIN, terrain_height,
+};
+use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, BuildingKind, Order};
 
 pub const UNIT_STRIDE: usize = 20;
 pub const PROJ_STRIDE: usize = 10;
@@ -11,6 +13,8 @@ pub const EVENT_STRIDE: usize = 8;
 pub const OBSTACLE_STRIDE: usize = 4;
 pub const ZONE_STRIDE: usize = 6;
 pub const LINK_STRIDE: usize = 7;
+pub const RESOURCE_STRIDE: usize = 8;
+pub const BUILDING_STRIDE: usize = 14;
 pub const INPUT_SCRATCH_CAP: usize = 1024;
 
 struct AbiState {
@@ -21,6 +25,10 @@ struct AbiState {
     obstacle_buf: Vec<f32>,
     zone_buf: Vec<f32>,
     link_buf: Vec<f32>,
+    resource_buf: Vec<f32>,
+    building_buf: Vec<f32>,
+    arena_buf: [f32; 6],
+    economy_buf: [i32; 16],
     stats_buf: [u32; 8],
     input_scratch: [u32; INPUT_SCRATCH_CAP],
 }
@@ -35,6 +43,17 @@ impl AbiState {
             obstacle_buf: Vec::with_capacity(16 * OBSTACLE_STRIDE),
             zone_buf: Vec::with_capacity(64 * ZONE_STRIDE),
             link_buf: Vec::with_capacity(128 * LINK_STRIDE),
+            resource_buf: Vec::with_capacity(40 * RESOURCE_STRIDE),
+            building_buf: Vec::with_capacity(32 * BUILDING_STRIDE),
+            arena_buf: [
+                ARENA_HALF_W.to_f32(),
+                ARENA_HALF_H.to_f32(),
+                BASIN_EDGE_X.to_f32(),
+                PLATEAU_EDGE_X.to_f32(),
+                RAMP_Y_MIN.to_f32(),
+                RAMP_Y_MAX.to_f32(),
+            ],
+            economy_buf: [0; 16],
             stats_buf: [0; 8],
             input_scratch: [0; INPUT_SCRATCH_CAP],
         };
@@ -72,7 +91,18 @@ impl AbiState {
                 Order::HoldPosition => 1.0,
                 Order::AttackMove { .. } => 2.0,
                 Order::Patrol { .. } => 3.0,
+                Order::Gather { .. } => 4.0,
+                Order::AttackBuilding { .. } => 5.0,
                 _ => 0.0,
+            };
+            let form_or_cargo = if u.kind.is_harvester() {
+                if u.carry_amount > 0 {
+                    u.carry_kind.map(|k| (k as u8 + 1) as f32).unwrap_or(1.0)
+                } else {
+                    0.0
+                }
+            } else {
+                u.form_mode as f32
             };
 
             self.unit_buf.push(u.id as f32);
@@ -93,7 +123,7 @@ impl AbiState {
             self.unit_buf.push(if u.buff_ticks > 0 { 1.0 } else { 0.0 });
             self.unit_buf.push(ability_cd_ratio);
             self.unit_buf.push(order_flag);
-            self.unit_buf.push(u.form_mode as f32);
+            self.unit_buf.push(form_or_cargo);
             self.unit_buf.push(if u.emp_silenced_ticks > 0 {
                 -1.0
             } else {
@@ -150,6 +180,87 @@ impl AbiState {
             self.link_buf.push(l.y1.to_f32());
             self.link_buf.push(l.z1.to_f32());
         }
+
+        self.resource_buf.clear();
+        for r in &self.sim.resources {
+            let ratio = if r.max_amount > 0 {
+                (r.amount as f32 / r.max_amount as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            self.resource_buf.push(r.id as f32);
+            self.resource_buf.push(r.kind as u8 as f32);
+            self.resource_buf.push(r.x.to_f32());
+            self.resource_buf.push(r.y.to_f32());
+            self.resource_buf.push(r.z.to_f32());
+            self.resource_buf.push(r.radius.to_f32());
+            self.resource_buf.push(ratio);
+            self.resource_buf.push(r.claimed_by_building.unwrap_or(0) as f32);
+        }
+
+        let mut ext_counts = [0i32; 2];
+        self.building_buf.clear();
+        for b in &self.sim.buildings {
+            if !b.alive {
+                continue;
+            }
+            if b.kind != BuildingKind::CommandHQ {
+                ext_counts[(b.team as usize).min(1)] += 1;
+            }
+            let hp_r = (b.hp.to_f32() / b.max_hp.to_f32()).clamp(0.0, 1.0);
+            let sh_r = if b.max_shield.0 > 0 {
+                (b.shield.to_f32() / b.max_shield.to_f32()).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let train_prog = if b.train_total_ticks > 0 {
+                1.0 - (b.train_ticks_left as f32 / b.train_total_ticks as f32)
+            } else {
+                0.0
+            };
+            let active_k = b.train_queue.first().map(|k| *k as u8 as f32).unwrap_or(-1.0);
+            self.building_buf.push(b.id as f32);
+            self.building_buf.push(b.team as f32);
+            self.building_buf.push(b.faction as u8 as f32);
+            self.building_buf.push(b.kind as u8 as f32);
+            self.building_buf.push(b.x.to_f32());
+            self.building_buf.push(b.y.to_f32());
+            self.building_buf.push(b.z.to_f32());
+            self.building_buf.push(b.radius.to_f32());
+            self.building_buf.push(hp_r);
+            self.building_buf.push(sh_r);
+            self.building_buf.push(b.target_node_id.unwrap_or(0) as f32);
+            self.building_buf.push(train_prog);
+            self.building_buf.push(b.train_queue.len() as f32);
+            self.building_buf.push(active_k);
+        }
+
+        let mut harv_counts = [0i32; 2];
+        for u in &self.sim.units {
+            if u.alive && u.kind.is_harvester() {
+                harv_counts[(u.team as usize).min(1)] += 1;
+            }
+        }
+        let e0 = &self.sim.economies[0];
+        let e1 = &self.sim.economies[1];
+        self.economy_buf = [
+            e0.alloy,
+            e0.flux,
+            e0.resonance,
+            e0.weapon_level as i32,
+            e0.armor_level as i32,
+            e0.overdrive_level as i32,
+            e1.alloy,
+            e1.flux,
+            e1.resonance,
+            e1.weapon_level as i32,
+            e1.armor_level as i32,
+            e1.overdrive_level as i32,
+            harv_counts[0],
+            harv_counts[1],
+            ext_counts[0],
+            ext_counts[1],
+        ];
 
         let (p0, p1) = self.sim.alive_counts();
         let hash = self.sim.state_hash();
@@ -295,6 +406,76 @@ pub extern "C" fn sim_cmd_ability(team: u32, count: u32, x: f32, y: f32) {
             .cmd_ability(team as u8, &ids, Fx::from_f32(x), Fx::from_f32(y));
         st.sync_dynamic_buffers();
     });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_gather(team: u32, count: u32, node_id: u32) {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ids = st.read_scratch_ids(count);
+        st.sim.cmd_gather(team as u8, &ids, node_id);
+        st.sync_dynamic_buffers();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_attack_building(team: u32, count: u32, building_id: u32) {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ids = st.read_scratch_ids(count);
+        st.sim.cmd_attack_building(team as u8, &ids, building_id);
+        st.sync_dynamic_buffers();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_train(team: u32, unit_kind: u32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_train(team as u8, unit_kind as u8);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_upgrade(team: u32, upgrade_id: u32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_upgrade(team as u8, upgrade_id as u8);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_arena_bounds_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().arena_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_resources_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().resource_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_resources_count() -> u32 {
+    STATE.with(|cell| (cell.borrow().resource_buf.len() / RESOURCE_STRIDE) as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_buildings_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().building_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_buildings_count() -> u32 {
+    STATE.with(|cell| (cell.borrow().building_buf.len() / BUILDING_STRIDE) as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_economy_ptr() -> *const i32 {
+    STATE.with(|cell| cell.borrow().economy_buf.as_ptr())
 }
 
 #[no_mangle]

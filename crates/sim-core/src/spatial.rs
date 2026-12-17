@@ -1,9 +1,9 @@
 use crate::fixed::Fx;
 use crate::types::{ARENA_HALF_H, ARENA_HALF_W, Unit};
 
-const CELL_SIZE_INT: i32 = 2; // 2.0 world units per cell
-const GRID_W: usize = 36; // covers [-36, +36]
-const GRID_H: usize = 28; // covers [-28, +28]
+const CELL_SIZE_INT: i32 = 4; // 4.0 world units per cell
+const GRID_W: usize = 44; // covers [-88, +88]
+const GRID_H: usize = 34; // covers [-68, +68]
 const NUM_CELLS: usize = GRID_W * GRID_H;
 
 /// Deterministic fixed-bucket Spatial Hash Grid.
@@ -30,8 +30,8 @@ impl SpatialGrid {
 
     #[inline]
     fn coord_to_cell(x: Fx, y: Fx) -> (i32, i32) {
-        let half_w = ARENA_HALF_W.to_int_trunc() + 4;
-        let half_h = ARENA_HALF_H.to_int_trunc() + 4;
+        let half_w = ARENA_HALF_W.to_int_trunc() + 8;
+        let half_h = ARENA_HALF_H.to_int_trunc() + 8;
         let gx = ((x.to_int_trunc() + half_w) / CELL_SIZE_INT).clamp(0, (GRID_W as i32) - 1);
         let gy = ((y.to_int_trunc() + half_h) / CELL_SIZE_INT).clamp(0, (GRID_H as i32) - 1);
         (gx, gy)

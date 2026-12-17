@@ -4,6 +4,8 @@ export const EVENT_STRIDE = 8;
 export const OBSTACLE_STRIDE = 4;
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
+export const RESOURCE_STRIDE = 8;
+export const BUILDING_STRIDE = 14;
 
 export const Faction = {
   Vanguard: 0,
@@ -22,7 +24,60 @@ export const UnitKind = {
   NyxLasher: 7,
   VesperSlinger: 8,
   MawLeviathan: 9,
+  ScavengerRig: 10,
+  FabricatorDrone: 11,
+  SporeForager: 12,
 } as const;
+
+export const ResourceKind = {
+  Alloy: 0,
+  Flux: 1,
+  Resonance: 2,
+} as const;
+
+export const BuildingKind = {
+  CommandHQ: 0,
+  SiphonPylon: 1,
+  BloomTendril: 2,
+} as const;
+
+export function isHarvesterKind(kind: number): boolean {
+  return (
+    kind === UnitKind.ScavengerRig ||
+    kind === UnitKind.FabricatorDrone ||
+    kind === UnitKind.SporeForager
+  );
+}
+
+export interface TrainOption {
+  kind: number;
+  name: string;
+  hotkey: string;
+  alloy: number;
+  flux: number;
+  resonance: number;
+}
+
+export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
+  [Faction.Vanguard]: [
+    { kind: UnitKind.ScavengerRig, name: 'Scavenger Rig', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },
+    { kind: UnitKind.Ranger, name: 'Ranger', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
+    { kind: UnitKind.Aegis, name: 'Aegis Enforcer', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
+    { kind: UnitKind.Valkyrie, name: 'Valkyrie Walker', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+  ],
+  [Faction.Axiom]: [
+    { kind: UnitKind.FabricatorDrone, name: 'Fabricator Drone', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },
+    { kind: UnitKind.VectorDrone, name: 'Vector Drone', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
+    { kind: UnitKind.Tessera, name: 'Tessera', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
+    { kind: UnitKind.NaniteWeaver, name: 'Nanite Weaver', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+  ],
+  [Faction.Xenovir]: [
+    { kind: UnitKind.SporeForager, name: 'Spore Forager', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },
+    { kind: UnitKind.NyxLasher, name: 'Nyx Lasher', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
+    { kind: UnitKind.VesperSlinger, name: 'Vesper Slinger', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
+    { kind: UnitKind.MawLeviathan, name: 'Maw Leviathan', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+  ],
+};
 
 export const ZoneKind = {
   BioBloom: 0,
@@ -40,7 +95,30 @@ export const SimEventKind = {
   RailBeam: 7,
   EmpPulse: 8,
   BioNova: 9,
+  HarvestPulse: 10,
+  BuildingPlaced: 11,
+  UnitTrained: 12,
 } as const;
+
+export interface ArenaBounds {
+  halfW: number;
+  halfH: number;
+  basinEdgeX: number;
+  plateauEdgeX: number;
+  rampYMin: number;
+  rampYMax: number;
+}
+
+export interface TeamEconomy {
+  alloy: number;
+  flux: number;
+  resonance: number;
+  weaponLevel: number;
+  armorLevel: number;
+  overdriveLevel: number;
+  harvesters: number;
+  extractors: number;
+}
 
 export const ScenarioState = {
   Playing: 0,
@@ -73,6 +151,11 @@ interface WasmExports extends WebAssembly.Exports {
   sim_cmd_hold: (team: number, count: number) => void;
   sim_cmd_patrol: (team: number, count: number, x: number, y: number) => void;
   sim_cmd_ability: (team: number, count: number, x: number, y: number) => void;
+  sim_cmd_gather: (team: number, count: number, nodeId: number) => void;
+  sim_cmd_attack_building: (team: number, count: number, buildingId: number) => void;
+  sim_cmd_train: (team: number, unitKind: number) => number;
+  sim_cmd_upgrade: (team: number, upgradeId: number) => number;
+  sim_get_arena_bounds_ptr: () => number;
   sim_get_units_ptr: () => number;
   sim_get_units_count: () => number;
   sim_get_projectiles_ptr: () => number;
@@ -85,6 +168,11 @@ interface WasmExports extends WebAssembly.Exports {
   sim_get_zones_count: () => number;
   sim_get_links_ptr: () => number;
   sim_get_links_count: () => number;
+  sim_get_resources_ptr: () => number;
+  sim_get_resources_count: () => number;
+  sim_get_buildings_ptr: () => number;
+  sim_get_buildings_count: () => number;
+  sim_get_economy_ptr: () => number;
   sim_get_stats_ptr: () => number;
 }
 
@@ -185,6 +273,65 @@ export class SimBridge {
   cmdAbility(unitIds: readonly number[], x: number, y: number, team = 0): void {
     const count = this.writeSelectedIds(unitIds);
     if (count > 0) this.exports.sim_cmd_ability(team, count, x, y);
+  }
+
+  cmdGather(unitIds: readonly number[], nodeId: number, team = 0): void {
+    const count = this.writeSelectedIds(unitIds);
+    if (count > 0) this.exports.sim_cmd_gather(team, count, nodeId >>> 0);
+  }
+
+  cmdAttackBuilding(unitIds: readonly number[], buildingId: number, team = 0): void {
+    const count = this.writeSelectedIds(unitIds);
+    if (count > 0) this.exports.sim_cmd_attack_building(team, count, buildingId >>> 0);
+  }
+
+  cmdTrain(unitKind: number, team = 0): boolean {
+    return this.exports.sim_cmd_train(team >>> 0, unitKind >>> 0) !== 0;
+  }
+
+  cmdUpgrade(upgradeId: number, team = 0): boolean {
+    return this.exports.sim_cmd_upgrade(team >>> 0, upgradeId >>> 0) !== 0;
+  }
+
+  getArenaBounds(): ArenaBounds {
+    const ptr = this.exports.sim_get_arena_bounds_ptr();
+    const v = new Float32Array(this.exports.memory.buffer, ptr, 6);
+    return {
+      halfW: v[0],
+      halfH: v[1],
+      basinEdgeX: v[2],
+      plateauEdgeX: v[3],
+      rampYMin: v[4],
+      rampYMax: v[5],
+    };
+  }
+
+  getResourcesView(): { data: Float32Array; count: number } {
+    const count = this.exports.sim_get_resources_count();
+    const ptr = this.exports.sim_get_resources_ptr();
+    return { data: new Float32Array(this.exports.memory.buffer, ptr, count * RESOURCE_STRIDE), count };
+  }
+
+  getBuildingsView(): { data: Float32Array; count: number } {
+    const count = this.exports.sim_get_buildings_count();
+    const ptr = this.exports.sim_get_buildings_ptr();
+    return { data: new Float32Array(this.exports.memory.buffer, ptr, count * BUILDING_STRIDE), count };
+  }
+
+  getEconomy(team = 0): TeamEconomy {
+    const ptr = this.exports.sim_get_economy_ptr();
+    const v = new Int32Array(this.exports.memory.buffer, ptr, 16);
+    const base = team === 0 ? 0 : 6;
+    return {
+      alloy: v[base],
+      flux: v[base + 1],
+      resonance: v[base + 2],
+      weaponLevel: v[base + 3],
+      armorLevel: v[base + 4],
+      overdriveLevel: v[base + 5],
+      harvesters: v[12 + (team === 0 ? 0 : 1)],
+      extractors: v[14 + (team === 0 ? 0 : 1)],
+    };
   }
 
   getUnitsView(): { data: Float32Array; count: number } {

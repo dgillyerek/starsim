@@ -1,8 +1,11 @@
-import { RenderedObstacleInfo, RenderedUnitInfo, RenderedZoneInfo } from './renderer';
-import { ZoneKind } from './simBridge';
-
-const ARENA_W = 64;
-const ARENA_H = 48;
+import {
+  RenderedBuildingInfo,
+  RenderedObstacleInfo,
+  RenderedResourceInfo,
+  RenderedUnitInfo,
+  RenderedZoneInfo,
+} from './renderer';
+import { ArenaBounds, BuildingKind, ResourceKind, ZoneKind } from './simBridge';
 
 export interface MinimapCallbacks {
   onCameraPan: (worldX: number, worldY: number) => void;
@@ -24,10 +27,22 @@ export class TacticalMinimap {
   private ctx: CanvasRenderingContext2D;
   private isDraggingCamera = false;
   private pings: MinimapPing[] = [];
+  private bounds: ArenaBounds = {
+    halfW: 80,
+    halfH: 60,
+    basinEdgeX: 38,
+    plateauEdgeX: 44,
+    rampYMin: 18,
+    rampYMax: 28,
+  };
 
   constructor(private canvas: HTMLCanvasElement, private cb: MinimapCallbacks) {
     this.ctx = canvas.getContext('2d')!;
     this.bindEvents();
+  }
+
+  setBounds(bounds: ArenaBounds): void {
+    this.bounds = bounds;
   }
 
   addPing(worldX: number, worldY: number, color: string): void {
@@ -39,15 +54,15 @@ export class TacticalMinimap {
     const u = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const v = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
     return {
-      x: (u - 0.5) * ARENA_W,
-      y: (v - 0.5) * ARENA_H,
+      x: (u - 0.5) * (this.bounds.halfW * 2),
+      y: (v - 0.5) * (this.bounds.halfH * 2),
     };
   }
 
   private worldToPx(wx: number, wy: number): { px: number; py: number } {
     return {
-      px: ((wx / ARENA_W) + 0.5) * this.canvas.width,
-      py: ((wy / ARENA_H) + 0.5) * this.canvas.height,
+      px: ((wx / (this.bounds.halfW * 2)) + 0.5) * this.canvas.width,
+      py: ((wy / (this.bounds.halfH * 2)) + 0.5) * this.canvas.height,
     };
   }
 
@@ -98,6 +113,8 @@ export class TacticalMinimap {
     units: ReadonlyMap<number, RenderedUnitInfo>,
     obstacles: readonly RenderedObstacleInfo[],
     zones: readonly RenderedZoneInfo[],
+    resources: ReadonlyMap<number, RenderedResourceInfo>,
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
     selectedIds: ReadonlySet<number>,
     viewBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null,
     dt: number,
@@ -105,24 +122,27 @@ export class TacticalMinimap {
     const ctx = this.ctx;
     const W = this.canvas.width;
     const H = this.canvas.height;
+    const arenaW = this.bounds.halfW * 2;
+    const arenaH = this.bounds.halfH * 2;
+    const cliffMid = 0.5 * (this.bounds.basinEdgeX + this.bounds.plateauEdgeX);
 
     // Sector 09 Basin (darker) vs West & East High-Ground Plateaus (slightly lighter)
     ctx.fillStyle = '#0b1019';
     ctx.fillRect(0, 0, W, H);
 
-    const plateauW = ((32 - 17) / ARENA_W) * W;
+    const plateauW = ((this.bounds.halfW - cliffMid) / arenaW) * W;
     ctx.fillStyle = '#182233';
     ctx.fillRect(0, 0, plateauW, H);
     ctx.fillRect(W - plateauW, 0, plateauW, H);
 
     // 4 Armored Ramps bridging plateaus & basin
     ctx.fillStyle = '#293954';
-    const rampX0 = this.worldToPx(-19.5, 0).px;
-    const rampX1 = this.worldToPx(14.5, 0).px;
-    const rampW = (5 / ARENA_W) * W;
-    const northY = this.worldToPx(0, -11.5).py;
-    const southY = this.worldToPx(0, 4.5).py;
-    const rampH = (7 / ARENA_H) * H;
+    const rampX0 = this.worldToPx(-this.bounds.plateauEdgeX, 0).px;
+    const rampX1 = this.worldToPx(this.bounds.basinEdgeX, 0).px;
+    const rampW = ((this.bounds.plateauEdgeX - this.bounds.basinEdgeX) / arenaW) * W;
+    const northY = this.worldToPx(0, -this.bounds.rampYMax).py;
+    const southY = this.worldToPx(0, this.bounds.rampYMin).py;
+    const rampH = ((this.bounds.rampYMax - this.bounds.rampYMin) / arenaH) * H;
     ctx.fillRect(rampX0, northY, rampW, rampH);
     ctx.fillRect(rampX0, southY, rampW, rampH);
     ctx.fillRect(rampX1, northY, rampW, rampH);
@@ -131,7 +151,7 @@ export class TacticalMinimap {
     // Active ground zones (BioBloom, Phalanx, Relay)
     for (const z of zones) {
       const { px, py } = this.worldToPx(z.x, z.y);
-      const pr = (z.radius / ARENA_W) * W;
+      const pr = (z.radius / arenaW) * W;
       ctx.fillStyle =
         z.kind === ZoneKind.BioBloom
           ? 'rgba(184, 51, 255, 0.35)'
@@ -143,10 +163,23 @@ export class TacticalMinimap {
       ctx.fill();
     }
 
-    // Obstacles (Central Relay Core & Flanking Pylons)
+    // Resource Nodes (Alloy amber, Flux cyan, Resonance violet-gold)
+    for (const r of resources.values()) {
+      if (r.amountRatio <= 0.001) continue;
+      const { px, py } = this.worldToPx(r.x, r.y);
+      ctx.fillStyle =
+        r.kind === ResourceKind.Alloy
+          ? '#ffb845'
+          : r.kind === ResourceKind.Flux
+            ? '#32e6ff'
+            : '#d85eff';
+      ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+    }
+
+    // Obstacles (Central Relay Core & Flanking Pylons & Cover)
     for (const obs of obstacles) {
       const { px, py } = this.worldToPx(obs.x, obs.y);
-      const pr = (obs.radius / ARENA_W) * W;
+      const pr = (obs.radius / arenaW) * W;
       ctx.fillStyle = '#2b3952';
       ctx.strokeStyle = '#53bfff';
       ctx.beginPath();
@@ -155,12 +188,26 @@ export class TacticalMinimap {
       ctx.stroke();
     }
 
+    // Buildings (Command HQs & Extractors)
+    for (const b of buildings.values()) {
+      const { px, py } = this.worldToPx(b.x, b.y);
+      ctx.fillStyle = b.team === 0 ? '#3ba6ff' : '#ff465a';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.8;
+      if (b.kind === BuildingKind.CommandHQ) {
+        ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
+        ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
+      } else {
+        ctx.fillRect(px - 2, py - 2, 4, 4);
+      }
+    }
+
     // Units
     for (const u of units.values()) {
       const { px, py } = this.worldToPx(u.x, u.y);
       const isSel = selectedIds.has(u.id);
-      ctx.fillStyle = u.team === 0 ? (isSel ? '#65ffaa' : '#3ba6ff') : '#ff465a';
-      const sz = u.radius > 0.7 ? 4.2 : 3;
+      ctx.fillStyle = u.team === 0 ? (isSel ? '#65ffaa' : '#52b8ff') : '#ff465a';
+      const sz = u.radius > 0.7 ? 3.6 : 2.5;
       ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
     }
 

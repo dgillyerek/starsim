@@ -1,6 +1,14 @@
 import { CursorCommandMode, describeSelection } from './input';
-import { RenderedUnitInfo } from './renderer';
-import { Faction, ScenarioState, SimStats, UnitKind } from './simBridge';
+import { RenderedBuildingInfo, RenderedUnitInfo } from './renderer';
+import {
+  BuildingKind,
+  Faction,
+  FACTION_ROSTERS,
+  ScenarioState,
+  SimStats,
+  TeamEconomy,
+  UnitKind,
+} from './simBridge';
 
 export interface HudCallbacks {
   onMatchupChange: (playerFaction: number, enemyFaction: number) => void;
@@ -13,10 +21,14 @@ export interface HudCallbacks {
   onToggleEdgePan: (enabled: boolean) => void;
   onTuningChange: (paramId: number, value: number) => void;
   onSelectAll: () => void;
+  onSelectHarvesters: () => void;
+  onFocusHq: () => void;
   onTriggerAbility: () => void;
   onCommandMode: (mode: CursorCommandMode) => void;
   onStopCommand: () => void;
   onHoldCommand: () => void;
+  onTrainUnit: (unitKind: number) => void;
+  onBuyUpgrade: (upgradeId: number) => void;
 }
 
 const FACTIONS = [
@@ -24,6 +36,12 @@ const FACTIONS = [
   { id: Faction.Axiom, name: 'Axiom (AI Robots)' },
   { id: Faction.Xenovir, name: 'Xenovir (Aliens)' },
 ];
+
+const HARVEST_STYLE_BADGES: Record<number, string> = {
+  [Faction.Vanguard]: 'Shuttle Rigs',
+  [Faction.Axiom]: 'Wireless Siphons',
+  [Faction.Xenovir]: 'Bio-Bloom Tendrils',
+};
 
 const UNIT_NAMES: Record<number, string> = {
   [UnitKind.Ranger]: 'Ranger',
@@ -36,7 +54,16 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.NyxLasher]: 'Nyx Lasher',
   [UnitKind.VesperSlinger]: 'Vesper Slinger',
   [UnitKind.MawLeviathan]: 'Maw Leviathan',
+  [UnitKind.ScavengerRig]: 'Scavenger Rig',
+  [UnitKind.FabricatorDrone]: 'Fabricator Drone',
+  [UnitKind.SporeForager]: 'Spore Forager',
 };
+
+const UPGRADE_META = [
+  { id: 0, name: 'Weapons', bonus: '+15% DMG' },
+  { id: 1, name: 'Armor', bonus: '+1 Armor' },
+  { id: 2, name: 'Overdrive', bonus: '+10% Spd' },
+];
 
 export class HudController {
   private playerFactionSel!: HTMLSelectElement;
@@ -59,6 +86,11 @@ export class HudController {
 
   private feelDrawer!: HTMLDivElement;
   private feelToggleBtn!: HTMLButtonElement;
+  private resStripEl!: HTMLDivElement;
+  private trainGridEl!: HTMLDivElement;
+  private upgradeGridEl!: HTMLDivElement;
+  private hqQueueEl!: HTMLDivElement;
+  private currentFaction: number = Faction.Vanguard;
   minimapCanvas!: HTMLCanvasElement;
 
   constructor(private root: HTMLElement, private cb: HudCallbacks) {
@@ -97,6 +129,14 @@ export class HudController {
         </div>
 
         <div id="telemetry-pill" class="telemetry-pill">Loading Sector 09...</div>
+      </div>
+
+      <div id="resource-strip" class="resource-strip">
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><i class="res-dot"></i>Alloy <b id="res-alloy">200</b></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><i class="res-dot"></i>Flux <b id="res-flux">80</b></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><i class="res-dot"></i>Resonance <b id="res-res">40</b></span>
+        <span class="res-meta" id="res-workers">3 Workers</span>
+        <span class="res-style" id="res-style">Shuttle Rigs</span>
       </div>
 
       <aside id="feel-drawer" class="feel-drawer">
@@ -166,12 +206,25 @@ export class HudController {
           <div class="squad-header">
             <span class="squad-title">SQUAD SELECTION</span>
             <span id="mode-badge" class="mode-badge" style="display:none"></span>
-            <button id="select-all-btn" class="hud-btn small">Select All [Q]</button>
+            <div class="squad-quick-btns">
+              <button id="focus-hq-btn" class="hud-btn small" title="Center Camera on HQ [Home]">HQ [Home]</button>
+              <button id="select-workers-btn" class="hud-btn small" title="Select Harvesters [W]">Workers [W]</button>
+              <button id="select-all-btn" class="hud-btn small" title="Select Combat Units [Q]">Army [Q]</button>
+            </div>
           </div>
           <div id="squad-pills" class="squad-pills">No units selected</div>
           <div class="squad-hp-track">
             <div id="squad-hp-fill" class="squad-hp-fill"></div>
           </div>
+        </div>
+
+        <div class="hq-panel">
+          <div class="hq-header">
+            <span class="squad-title">COMMAND HQ · TRAIN & UPGRADE</span>
+            <span id="hq-queue-label" class="hq-queue-label">Idle</span>
+          </div>
+          <div id="train-grid" class="train-grid"></div>
+          <div id="upgrade-grid" class="upgrade-grid"></div>
         </div>
 
         <div class="command-card">
@@ -222,14 +275,17 @@ export class HudController {
     this.bannerSubEl = this.root.querySelector('#banner-sub')!;
     this.feelDrawer = this.root.querySelector('#feel-drawer')!;
     this.feelToggleBtn = this.root.querySelector('#feel-toggle')!;
+    this.resStripEl = this.root.querySelector('#resource-strip')!;
+    this.trainGridEl = this.root.querySelector('#train-grid')!;
+    this.upgradeGridEl = this.root.querySelector('#upgrade-grid')!;
+    this.hqQueueEl = this.root.querySelector('#hq-queue-label')!;
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
     this.speedBtns = Array.from(this.root.querySelectorAll('.speed-btn'));
 
     const emitMatchup = () => {
-      this.cb.onMatchupChange(
-        Number(this.playerFactionSel.value),
-        Number(this.enemyFactionSel.value),
-      );
+      const pf = Number(this.playerFactionSel.value);
+      this.setPlayerFaction(pf);
+      this.cb.onMatchupChange(pf, Number(this.enemyFactionSel.value));
       this.playerFactionSel.blur();
       this.enemyFactionSel.blur();
     };
@@ -242,7 +298,19 @@ export class HudController {
     this.muteBtn.addEventListener('click', () => this.cb.onToggleMute());
     this.hpBtn.addEventListener('click', () => this.cb.onToggleHp());
     this.root.querySelector('#cam-btn')!.addEventListener('click', () => this.cb.onToggleShowcaseCam());
+    this.root.querySelector('#focus-hq-btn')!.addEventListener('click', () => this.cb.onFocusHq());
+    this.root.querySelector('#select-workers-btn')!.addEventListener('click', () => this.cb.onSelectHarvesters());
     this.root.querySelector('#select-all-btn')!.addEventListener('click', () => this.cb.onSelectAll());
+
+    this.trainGridEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-train-kind]') as HTMLButtonElement | null;
+      if (btn) this.cb.onTrainUnit(Number(btn.dataset.trainKind));
+    });
+    this.upgradeGridEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-upgrade-id]') as HTMLButtonElement | null;
+      if (btn) this.cb.onBuyUpgrade(Number(btn.dataset.upgradeId));
+    });
+    this.setPlayerFaction(Faction.Vanguard);
     this.abilityBtn.addEventListener('click', () => this.cb.onTriggerAbility());
     this.attackCmdBtn.addEventListener('click', () => this.cb.onCommandMode('attack'));
     this.patrolCmdBtn.addEventListener('click', () => this.cb.onCommandMode('patrol'));
@@ -299,8 +367,46 @@ export class HudController {
     this.hpBtn.textContent = always ? 'HP: Always' : 'HP: Auto';
   }
 
+  setPlayerFaction(faction: number): void {
+    this.currentFaction = faction;
+    const roster = FACTION_ROSTERS[faction] ?? FACTION_ROSTERS[Faction.Vanguard];
+    this.trainGridEl.innerHTML = roster
+      .map((opt) => {
+        const costs = [
+          `<span class="c-a">${opt.alloy}A</span>`,
+          opt.flux > 0 ? `<span class="c-f">${opt.flux}F</span>` : '',
+          opt.resonance > 0 ? `<span class="c-r">${opt.resonance}R</span>` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return `
+          <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+            <span class="t-name">${opt.name}</span>
+            <span class="t-cost">${costs}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.upgradeGridEl.innerHTML = UPGRADE_META.map(
+      (u) => `
+        <button class="upg-btn" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
+          <span class="u-name">${u.name} <b class="u-lvl" id="upg-lvl-${u.id}">Lv0</b></span>
+          <span class="u-cost" id="upg-cost-${u.id}">70A 45F 35R</span>
+        </button>
+      `,
+    ).join('');
+
+    const styleEl = this.resStripEl.querySelector('#res-style');
+    if (styleEl) {
+      styleEl.textContent = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
+    }
+  }
+
   update(
     stats: SimStats,
+    eco: TeamEconomy,
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
     fps: number,
     simMs: number,
     apm: number,
@@ -308,6 +414,70 @@ export class HudController {
     units: ReadonlyMap<number, RenderedUnitInfo>,
     cursorMode: CursorCommandMode,
   ): void {
+    const elA = this.resStripEl.querySelector('#res-alloy');
+    const elF = this.resStripEl.querySelector('#res-flux');
+    const elR = this.resStripEl.querySelector('#res-res');
+    const elW = this.resStripEl.querySelector('#res-workers');
+    if (elA) elA.textContent = String(eco.alloy);
+    if (elF) elF.textContent = String(eco.flux);
+    if (elR) elR.textContent = String(eco.resonance);
+    if (elW) {
+      elW.textContent =
+        eco.extractors > 0
+          ? `${eco.harvesters} Workers · ${eco.extractors} Active Nodes`
+          : `${eco.harvesters} Workers`;
+    }
+
+    let playerHq: RenderedBuildingInfo | undefined;
+    for (const b of buildings.values()) {
+      if (b.team === 0 && b.kind === BuildingKind.CommandHQ) {
+        playerHq = b;
+        break;
+      }
+    }
+
+    if (!playerHq) {
+      this.hqQueueEl.textContent = 'HQ Destroyed';
+    } else if (playerHq.queueLen > 0) {
+      const unitLabel = UNIT_NAMES[playerHq.activeTrainKind] ?? 'Unit';
+      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(playerHq.trainProgress * 100)}%) · Q:${playerHq.queueLen}`;
+    } else {
+      this.hqQueueEl.textContent = 'HQ Ready';
+    }
+
+    const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];
+    const trainBtns = this.trainGridEl.querySelectorAll<HTMLButtonElement>('button[data-train-kind]');
+    trainBtns.forEach((btn, idx) => {
+      const opt = roster[idx];
+      if (!opt) return;
+      const canAfford =
+        Boolean(playerHq) &&
+        playerHq!.queueLen < 6 &&
+        eco.alloy >= opt.alloy &&
+        eco.flux >= opt.flux &&
+        eco.resonance >= opt.resonance;
+      btn.disabled = !canAfford;
+    });
+
+    const levels = [eco.weaponLevel, eco.armorLevel, eco.overdriveLevel];
+    const upgBtns = this.upgradeGridEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-id]');
+    upgBtns.forEach((btn, idx) => {
+      const lvl = levels[idx] ?? 0;
+      const lvlEl = btn.querySelector('.u-lvl');
+      const costEl = btn.querySelector('.u-cost');
+      if (lvlEl) lvlEl.textContent = `Lv${lvl}/3`;
+      if (lvl >= 3) {
+        if (costEl) costEl.textContent = 'MAXED';
+        btn.disabled = true;
+      } else {
+        const next = lvl + 1;
+        const ca = 70 * next;
+        const cf = 45 * next;
+        const cr = 35 * next;
+        if (costEl) costEl.textContent = `${ca}A ${cf}F ${cr}R`;
+        btn.disabled = !playerHq || eco.alloy < ca || eco.flux < cf || eco.resonance < cr;
+      }
+    });
     this.telemetryEl.innerHTML = `
       <span><b>${fps}</b> FPS</span>
       <span>Sim <b>${simMs.toFixed(2)}</b>ms</span>

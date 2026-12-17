@@ -3,8 +3,8 @@ use crate::fixed::Fx;
 pub const TICK_HZ: i32 = 60;
 pub const DT: Fx = Fx::from_ratio(1, TICK_HZ);
 
-pub const ARENA_HALF_W: Fx = Fx::from_int(32);
-pub const ARENA_HALF_H: Fx = Fx::from_int(24);
+pub const ARENA_HALF_W: Fx = Fx::from_int(80);
+pub const ARENA_HALF_H: Fx = Fx::from_int(60);
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -40,6 +40,18 @@ pub enum UnitKind {
     NyxLasher = 7,
     VesperSlinger = 8,
     MawLeviathan = 9,
+    // Faction Harvesters (Asymmetric 3-Resource Gatherers)
+    ScavengerRig = 10,    // Vanguard: heavy armored shuttle mining rig
+    FabricatorDrone = 11, // Axiom: hovering drone that deploys wireless Siphon Pylons
+    SporeForager = 12,    // Xenovir: chitinous tendril-rooter & symbiote tender
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct UnitCost {
+    pub alloy: i32,
+    pub flux: i32,
+    pub resonance: i32,
+    pub train_ticks: u16,
 }
 
 impl UnitKind {
@@ -55,23 +67,110 @@ impl UnitKind {
             7 => Some(Self::NyxLasher),
             8 => Some(Self::VesperSlinger),
             9 => Some(Self::MawLeviathan),
+            10 => Some(Self::ScavengerRig),
+            11 => Some(Self::FabricatorDrone),
+            12 => Some(Self::SporeForager),
             _ => None,
         }
     }
 
     pub const fn faction(self) -> Faction {
         match self {
-            Self::Ranger | Self::Aegis | Self::Valkyrie => Faction::Vanguard,
-            Self::VectorDrone | Self::Tessera | Self::NaniteWeaver | Self::RazorMite => Faction::Axiom,
-            Self::NyxLasher | Self::VesperSlinger | Self::MawLeviathan => Faction::Xenovir,
+            Self::Ranger | Self::Aegis | Self::Valkyrie | Self::ScavengerRig => Faction::Vanguard,
+            Self::VectorDrone
+            | Self::Tessera
+            | Self::NaniteWeaver
+            | Self::RazorMite
+            | Self::FabricatorDrone => Faction::Axiom,
+            Self::NyxLasher
+            | Self::VesperSlinger
+            | Self::MawLeviathan
+            | Self::SporeForager => Faction::Xenovir,
         }
     }
 
     pub const fn hovers(self) -> bool {
         matches!(
             self,
-            Self::VectorDrone | Self::Tessera | Self::NaniteWeaver | Self::VesperSlinger
+            Self::VectorDrone
+                | Self::Tessera
+                | Self::NaniteWeaver
+                | Self::VesperSlinger
+                | Self::FabricatorDrone
         )
+    }
+
+    pub const fn is_harvester(self) -> bool {
+        matches!(
+            self,
+            Self::ScavengerRig | Self::FabricatorDrone | Self::SporeForager
+        )
+    }
+
+    pub const fn harvester_for(faction: Faction) -> Self {
+        match faction {
+            Faction::Vanguard => Self::ScavengerRig,
+            Faction::Axiom => Self::FabricatorDrone,
+            Faction::Xenovir => Self::SporeForager,
+        }
+    }
+
+    pub const fn trainable_roster(faction: Faction) -> [Self; 4] {
+        match faction {
+            Faction::Vanguard => [
+                Self::ScavengerRig,
+                Self::Ranger,
+                Self::Aegis,
+                Self::Valkyrie,
+            ],
+            Faction::Axiom => [
+                Self::FabricatorDrone,
+                Self::VectorDrone,
+                Self::Tessera,
+                Self::NaniteWeaver,
+            ],
+            Faction::Xenovir => [
+                Self::SporeForager,
+                Self::NyxLasher,
+                Self::VesperSlinger,
+                Self::MawLeviathan,
+            ],
+        }
+    }
+
+    pub const fn cost(self) -> UnitCost {
+        match self {
+            Self::ScavengerRig | Self::FabricatorDrone | Self::SporeForager => UnitCost {
+                alloy: 50,
+                flux: 0,
+                resonance: 0,
+                train_ticks: 180,
+            },
+            Self::Ranger | Self::VectorDrone | Self::NyxLasher => UnitCost {
+                alloy: 65,
+                flux: 0,
+                resonance: 0,
+                train_ticks: 210,
+            },
+            Self::Aegis | Self::Tessera | Self::VesperSlinger => UnitCost {
+                alloy: 95,
+                flux: 45,
+                resonance: 0,
+                train_ticks: 300,
+            },
+            Self::Valkyrie | Self::NaniteWeaver | Self::MawLeviathan => UnitCost {
+                alloy: 140,
+                flux: 80,
+                resonance: 55,
+                train_ticks: 420,
+            },
+            Self::RazorMite => UnitCost {
+                alloy: 25,
+                flux: 0,
+                resonance: 0,
+                train_ticks: 90,
+            },
+        }
     }
 
     pub const fn stats(self) -> UnitStats {
@@ -271,6 +370,65 @@ impl UnitKind {
                 turn_per_tick: 780,
                 ability_cooldown_ticks: 540,          // 9s Bio-Nova
             },
+
+            // --- HARVESTERS ---
+            UnitKind::ScavengerRig => UnitStats {
+                max_hp: Fx::from_int(85),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(1),
+                speed: Fx::from_ratio(315, 100),      // 3.15 u/s
+                radius: Fx::from_ratio(52, 100),
+                range: Fx::from_ratio(18, 10),
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_int(4),
+                damage: Fx::from_int(4),
+                splash_radius: Fx::ZERO,
+                damage_point: 3,
+                backswing: 8,
+                cooldown: 36,
+                projectile_speed: Fx::ZERO,
+                accel_ticks: 2,
+                turn_per_tick: 950,
+                ability_cooldown_ticks: 0,
+            },
+            UnitKind::FabricatorDrone => UnitStats {
+                max_hp: Fx::from_int(50),
+                max_shield: Fx::from_int(40),
+                armor: Fx::ZERO,
+                speed: Fx::from_ratio(355, 100),      // 3.55 u/s
+                radius: Fx::from_ratio(45, 100),
+                range: Fx::from_ratio(25, 10),
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_int(4),
+                damage: Fx::from_int(4),
+                splash_radius: Fx::ZERO,
+                damage_point: 3,
+                backswing: 8,
+                cooldown: 38,
+                projectile_speed: Fx::from_int(28),
+                accel_ticks: 1,
+                turn_per_tick: 1150,
+                ability_cooldown_ticks: 0,
+            },
+            UnitKind::SporeForager => UnitStats {
+                max_hp: Fx::from_int(75),
+                max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
+                speed: Fx::from_ratio(375, 100),      // 3.75 u/s
+                radius: Fx::from_ratio(46, 100),
+                range: Fx::from_ratio(15, 10),
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_int(4),
+                damage: Fx::from_int(5),
+                splash_radius: Fx::ZERO,
+                damage_point: 2,
+                backswing: 6,
+                cooldown: 32,
+                projectile_speed: Fx::ZERO,
+                accel_ticks: 1,
+                turn_per_tick: 1250,
+                ability_cooldown_ticks: 0,
+            },
         }
     }
 }
@@ -304,6 +462,162 @@ pub enum AttackPhase {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ResourceKind {
+    Alloy = 0,     // Ferrite Alloy (Matter)
+    Flux = 1,      // Plasma Flux (Energy)
+    Resonance = 2, // Resonance Crystal (Exotic Catalyst)
+}
+
+impl ResourceKind {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::Alloy),
+            1 => Some(Self::Flux),
+            2 => Some(Self::Resonance),
+            _ => None,
+        }
+    }
+
+    pub const fn shuttle_payload(self) -> i32 {
+        match self {
+            Self::Alloy => 14,
+            Self::Flux => 12,
+            Self::Resonance => 10,
+        }
+    }
+
+    pub const fn pylon_rate_per_sec(self) -> i32 {
+        match self {
+            Self::Alloy => 6,
+            Self::Flux => 5,
+            Self::Resonance => 4,
+        }
+    }
+
+    pub const fn tendril_rate_per_sec(self, tended: bool) -> i32 {
+        match (self, tended) {
+            (Self::Alloy, false) => 5,
+            (Self::Flux, false) => 4,
+            (Self::Resonance, false) => 4,
+            (Self::Alloy, true) => 7,
+            (Self::Flux, true) => 6,
+            (Self::Resonance, true) => 6,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ResourceNode {
+    pub id: u32,
+    pub kind: ResourceKind,
+    pub x: Fx,
+    pub y: Fx,
+    pub z: Fx,
+    pub radius: Fx,
+    pub amount: i32,
+    pub max_amount: i32,
+    pub claimed_by_building: Option<u32>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BuildingKind {
+    CommandHQ = 0,
+    SiphonPylon = 1,
+    BloomTendril = 2,
+}
+
+#[derive(Clone, Debug)]
+pub struct Building {
+    pub id: u32,
+    pub team: u8,
+    pub faction: Faction,
+    pub kind: BuildingKind,
+    pub x: Fx,
+    pub y: Fx,
+    pub z: Fx,
+    pub radius: Fx,
+    pub hp: Fx,
+    pub max_hp: Fx,
+    pub shield: Fx,
+    pub max_shield: Fx,
+    pub shield_regen_delay: u16,
+    pub target_node_id: Option<u32>,
+    pub harvest_timer: u16,
+    pub bloom_timer: u16,
+    pub train_queue: Vec<UnitKind>,
+    pub train_ticks_left: u16,
+    pub train_total_ticks: u16,
+    pub alive: bool,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct TeamEconomy {
+    pub alloy: i32,
+    pub flux: i32,
+    pub resonance: i32,
+    pub weapon_level: u8,
+    pub armor_level: u8,
+    pub overdrive_level: u8,
+}
+
+impl Default for TeamEconomy {
+    fn default() -> Self {
+        Self {
+            alloy: 200,
+            flux: 80,
+            resonance: 40,
+            weapon_level: 0,
+            armor_level: 0,
+            overdrive_level: 0,
+        }
+    }
+}
+
+impl TeamEconomy {
+    pub fn can_afford(&self, alloy: i32, flux: i32, resonance: i32) -> bool {
+        self.alloy >= alloy && self.flux >= flux && self.resonance >= resonance
+    }
+
+    pub fn spend(&mut self, alloy: i32, flux: i32, resonance: i32) -> bool {
+        if !self.can_afford(alloy, flux, resonance) {
+            return false;
+        }
+        self.alloy -= alloy;
+        self.flux -= flux;
+        self.resonance -= resonance;
+        true
+    }
+
+    pub fn add_resource(&mut self, kind: ResourceKind, amount: i32) {
+        match kind {
+            ResourceKind::Alloy => self.alloy += amount,
+            ResourceKind::Flux => self.flux += amount,
+            ResourceKind::Resonance => self.resonance += amount,
+        }
+    }
+
+    /// Upgrade cost `(alloy, flux, resonance)` for `upgrade_id` (0=Weapons, 1=Armor, 2=Overdrive).
+    pub fn upgrade_cost(upgrade_id: u8, current_level: u8) -> Option<(i32, i32, i32)> {
+        if current_level >= 3 || upgrade_id > 2 {
+            return None;
+        }
+        let lvl = (current_level + 1) as i32;
+        Some((70 * lvl, 45 * lvl, 35 * lvl))
+    }
+
+    pub fn level_of(&self, upgrade_id: u8) -> u8 {
+        match upgrade_id {
+            0 => self.weapon_level,
+            1 => self.armor_level,
+            2 => self.overdrive_level,
+            _ => 3,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
     Move { x: Fx, y: Fx },
@@ -317,6 +631,8 @@ pub enum Order {
         by: Fx,
         to_b: bool,
     },
+    Gather { node_id: u32 },
+    AttackBuilding { building_id: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -355,6 +671,10 @@ pub struct Unit {
     pub leash_x: Fx,
     pub leash_y: Fx,
     pub anim_phase: u16,
+    pub carry_kind: Option<ResourceKind>,
+    pub carry_amount: i32,
+    pub harvest_ticks: u16,
+    pub harvest_node_id: Option<u32>,
 }
 
 impl Unit {
@@ -400,7 +720,20 @@ impl Unit {
             leash_x: x,
             leash_y: y,
             anim_phase: (id as u16).wrapping_mul(17) % 60,
+            carry_kind: None,
+            carry_amount: 0,
+            harvest_ticks: 0,
+            harvest_node_id: None,
         }
+    }
+
+    pub fn effective_speed_with_overdrive(&self, overdrive_level: u8) -> Fx {
+        let mut spd = self.effective_speed();
+        if overdrive_level > 0 {
+            let pct = 100 + (overdrive_level as i32) * 10;
+            spd = spd.mul(Fx::from_ratio(pct, 100));
+        }
+        spd
     }
 
     pub fn effective_speed(&self) -> Fx {
@@ -529,6 +862,9 @@ pub enum SimEventKind {
     RailBeam = 7,
     EmpPulse = 8,
     BioNova = 9,
+    HarvestPulse = 10,
+    BuildingPlaced = 11,
+    UnitTrained = 12,
 }
 
 #[derive(Copy, Clone, Debug)]

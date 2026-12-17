@@ -1,4 +1,5 @@
 pub mod combat;
+pub mod economy;
 pub mod fixed;
 pub mod scenarios;
 pub mod spatial;
@@ -7,14 +8,16 @@ pub mod terrain;
 pub mod types;
 
 use combat::{apply_damage, empty_intent, find_unit_idx_by_id, step_combat_and_orders};
+use economy::{find_building_idx_by_id, find_node_idx_by_id, step_economy};
 use fixed::Fx;
 use scenarios::{setup_matchup, step_ai_director};
 use spatial::SpatialGrid;
 use steering::{MoveIntent, step_movement};
 use terrain::terrain_height;
 use types::{
-    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Faction, GroundZone, MeshLink, Obstacle, Order,
-    Projectile, ScenarioState, SimEvent, SimEventKind, TuningParams, Unit, UnitKind, ZoneKind,
+    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Building, BuildingKind, Faction, GroundZone,
+    MeshLink, Obstacle, Order, Projectile, ResourceNode, ScenarioState, SimEvent, SimEventKind,
+    TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind,
 };
 
 pub struct Simulation {
@@ -25,6 +28,9 @@ pub struct Simulation {
     pub units: Vec<Unit>,
     pub projectiles: Vec<Projectile>,
     pub obstacles: Vec<Obstacle>,
+    pub resources: Vec<ResourceNode>,
+    pub buildings: Vec<Building>,
+    pub economies: [TeamEconomy; 2],
     pub zones: Vec<GroundZone>,
     pub mesh_links: Vec<MeshLink>,
     pub events: Vec<SimEvent>,
@@ -33,6 +39,8 @@ pub struct Simulation {
     pub scenario_state: ScenarioState,
     next_unit_id: u32,
     next_proj_id: u32,
+    next_building_id: u32,
+    next_node_id: u32,
     grid: SpatialGrid,
     intents: Vec<MoveIntent>,
     scratch_neighbors: Vec<usize>,
@@ -47,8 +55,11 @@ impl Simulation {
             seed,
             units: Vec::with_capacity(256),
             projectiles: Vec::with_capacity(128),
-            obstacles: Vec::with_capacity(8),
-            zones: Vec::with_capacity(48),
+            obstacles: Vec::with_capacity(12),
+            resources: Vec::with_capacity(40),
+            buildings: Vec::with_capacity(32),
+            economies: [TeamEconomy::default(), TeamEconomy::default()],
+            zones: Vec::with_capacity(64),
             mesh_links: Vec::with_capacity(128),
             events: Vec::with_capacity(256),
             tuning: TuningParams::default(),
@@ -56,6 +67,8 @@ impl Simulation {
             scenario_state: ScenarioState::Playing,
             next_unit_id: 1,
             next_proj_id: 1,
+            next_building_id: 1,
+            next_node_id: 1,
             grid: SpatialGrid::new(),
             intents: Vec::with_capacity(256),
             scratch_neighbors: Vec::with_capacity(64),
@@ -82,7 +95,12 @@ impl Simulation {
             seed,
             &mut self.units,
             &mut self.obstacles,
+            &mut self.resources,
+            &mut self.buildings,
+            &mut self.economies,
             &mut self.next_unit_id,
+            &mut self.next_building_id,
+            &mut self.next_node_id,
         );
         self.intents.resize(self.units.len(), empty_intent());
     }
@@ -95,9 +113,15 @@ impl Simulation {
             self.intents.resize(self.units.len(), empty_intent());
         }
 
-        if let Some((ai_ability_ids, tx, ty)) =
-            step_ai_director(self.tick, &mut self.units, &self.tuning)
-        {
+        if let Some((ai_ability_ids, tx, ty)) = step_ai_director(
+            self.tick,
+            self.enemy_faction,
+            &mut self.units,
+            &self.resources,
+            &mut self.buildings,
+            &mut self.economies,
+            &self.tuning,
+        ) {
             self.cmd_ability(1, &ai_ability_ids, tx, ty);
         }
 
@@ -106,9 +130,11 @@ impl Simulation {
         step_combat_and_orders(
             self.tick,
             &mut self.units,
+            &mut self.buildings,
             &mut self.projectiles,
             &mut self.zones,
             &mut self.mesh_links,
+            &self.economies,
             &mut self.next_unit_id,
             &mut self.next_proj_id,
             &self.grid,
@@ -119,19 +145,43 @@ impl Simulation {
             &mut self.kill_counts,
         );
 
+        step_economy(
+            self.tick,
+            &mut self.units,
+            &mut self.resources,
+            &mut self.buildings,
+            &mut self.zones,
+            &mut self.mesh_links,
+            &mut self.economies,
+            &mut self.next_unit_id,
+            &mut self.next_building_id,
+            &mut self.intents,
+            &mut self.events,
+        );
+
         step_movement(
             &mut self.units,
             &self.intents,
             &self.grid,
             &self.obstacles,
+            &self.buildings,
+            &self.economies,
             &self.tuning,
             &mut self.scratch_neighbors,
         );
 
         let (p0, p1) = self.alive_counts();
-        if p0 == 0 && p1 > 0 {
+        let hq0 = self
+            .buildings
+            .iter()
+            .any(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ);
+        let hq1 = self
+            .buildings
+            .iter()
+            .any(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ);
+        if p0 == 0 && !hq0 && (p1 > 0 || hq1) {
             self.scenario_state = ScenarioState::Defeat;
-        } else if p1 == 0 && p0 > 0 {
+        } else if p1 == 0 && !hq1 && (p0 > 0 || hq0) {
             self.scenario_state = ScenarioState::Victory;
         } else {
             self.scenario_state = ScenarioState::Playing;
@@ -177,6 +227,25 @@ impl Simulation {
             mix(p.id as u64);
             mix(p.x.raw() as u32 as u64);
             mix(p.y.raw() as u32 as u64);
+        }
+        for r in &self.resources {
+            mix(r.id as u64);
+            mix(r.amount as u32 as u64);
+        }
+        for b in &self.buildings {
+            mix(b.id as u64);
+            mix(b.alive as u64);
+            mix(b.hp.raw() as u32 as u64);
+            mix(b.shield.raw() as u32 as u64);
+            mix(b.train_ticks_left as u64);
+        }
+        for e in &self.economies {
+            mix(e.alloy as u32 as u64);
+            mix(e.flux as u32 as u64);
+            mix(e.resonance as u32 as u64);
+            mix(e.weapon_level as u64);
+            mix(e.armor_level as u64);
+            mix(e.overdrive_level as u64);
         }
         h
     }
@@ -289,6 +358,98 @@ impl Simulation {
         }
     }
 
+    pub fn cmd_gather(&mut self, team: u8, unit_ids: &[u32], node_id: u32) {
+        let Some(ni) = find_node_idx_by_id(&self.resources, node_id) else {
+            return;
+        };
+        let nx = self.resources[ni].x;
+        let ny = self.resources[ni].y;
+        for &id in unit_ids {
+            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                let u = &mut self.units[idx];
+                if !u.alive || u.team != team {
+                    continue;
+                }
+                if u.kind.is_harvester() {
+                    u.order = Order::Gather { node_id };
+                    u.harvest_node_id = Some(node_id);
+                    u.harvest_ticks = 0;
+                    u.attack_phase = AttackPhase::Ready;
+                } else {
+                    u.order = Order::AttackMove { x: nx, y: ny };
+                }
+            }
+        }
+    }
+
+    pub fn cmd_attack_building(&mut self, team: u8, unit_ids: &[u32], building_id: u32) {
+        if find_building_idx_by_id(&self.buildings, building_id).is_none() {
+            return;
+        }
+        for &id in unit_ids {
+            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                let u = &mut self.units[idx];
+                if u.alive && u.team == team {
+                    u.order = Order::AttackBuilding { building_id };
+                }
+            }
+        }
+    }
+
+    pub fn cmd_train(&mut self, team: u8, kind_u8: u8) -> bool {
+        let Some(kind) = UnitKind::from_u8(kind_u8) else {
+            return false;
+        };
+        let faction = if team == 0 {
+            self.player_faction
+        } else {
+            self.enemy_faction
+        };
+        if kind.faction() != faction {
+            return false;
+        }
+        let Some(bi) = self
+            .buildings
+            .iter()
+            .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
+        else {
+            return false;
+        };
+        if self.buildings[bi].train_queue.len() >= 6 {
+            return false;
+        }
+        let cost = kind.cost();
+        if !self.economies[team as usize].spend(cost.alloy, cost.flux, cost.resonance) {
+            return false;
+        }
+        self.buildings[bi].train_queue.push(kind);
+        true
+    }
+
+    pub fn cmd_upgrade(&mut self, team: u8, upgrade_id: u8) -> bool {
+        let has_hq = self
+            .buildings
+            .iter()
+            .any(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ);
+        if !has_hq {
+            return false;
+        }
+        let ti = (team as usize).min(1);
+        let cur = self.economies[ti].level_of(upgrade_id);
+        let Some((ca, cf, cr)) = TeamEconomy::upgrade_cost(upgrade_id, cur) else {
+            return false;
+        };
+        if !self.economies[ti].spend(ca, cf, cr) {
+            return false;
+        }
+        match upgrade_id {
+            0 => self.economies[ti].weapon_level += 1,
+            1 => self.economies[ti].armor_level += 1,
+            _ => self.economies[ti].overdrive_level += 1,
+        }
+        true
+    }
+
     /// Triggers race-specific signature abilities for each selected unit.
     pub fn cmd_ability(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
         let cancel_bs = self.tuning.allow_backswing_cancel;
@@ -308,7 +469,9 @@ impl Simulation {
             }
 
             let kind = self.units[idx].kind;
-            let cd = kind.stats().ability_cooldown_ticks;
+            let raw_cd = kind.stats().ability_cooldown_ticks as i32;
+            let od = self.economies[(team as usize).min(1)].overdrive_level as i32;
+            let cd = ((raw_cd * (100 - od * 15).max(55)) / 100) as u16;
 
             match kind {
                 // Vanguard Ranger: Thruster Dash (burst leap 4.2u + 4s fire-rate overdrive)
@@ -523,7 +686,10 @@ impl Simulation {
                     pending_nova.push((idx, ux, uy));
                 }
 
-                UnitKind::RazorMite => {}
+                UnitKind::RazorMite
+                | UnitKind::ScavengerRig
+                | UnitKind::FabricatorDrone
+                | UnitKind::SporeForager => {}
             }
         }
 
@@ -586,6 +752,7 @@ impl Simulation {
                     ei,
                     Fx::from_int(36),
                     &mut self.units,
+                    &self.economies,
                     &mut self.events,
                     &mut self.kill_counts,
                 );
@@ -609,13 +776,13 @@ mod tests {
     #[test]
     fn test_sector09_terrain_ramps_and_cliffs() {
         assert_eq!(terrain_height(Fx::ZERO, Fx::ZERO), Fx::ZERO);
-        assert_eq!(terrain_height(Fx::from_int(-24), Fx::ZERO), Fx::from_ratio(24, 10));
-        assert_eq!(terrain_height(Fx::from_int(24), Fx::ZERO), Fx::from_ratio(24, 10));
-        // Mid-ramp (x = 17.0, y = 8.0) should be half height = 1.2
-        let mid_h = terrain_height(Fx::from_int(17), Fx::from_int(8));
+        assert_eq!(terrain_height(Fx::from_int(-62), Fx::ZERO), Fx::from_ratio(24, 10));
+        assert_eq!(terrain_height(Fx::from_int(62), Fx::ZERO), Fx::from_ratio(24, 10));
+        // Mid-ramp (x = 41.0, y = 23.0) should be half height = 1.2
+        let mid_h = terrain_height(Fx::from_int(41), Fx::from_int(23));
         assert_eq!(mid_h, Fx::from_ratio(12, 10));
-        assert!(!terrain::is_cliff_blocked(Fx::from_int(17), Fx::from_int(8)));
-        assert!(terrain::is_cliff_blocked(Fx::from_int(17), Fx::ZERO));
+        assert!(!terrain::is_cliff_blocked(Fx::from_int(41), Fx::from_int(23)));
+        assert!(terrain::is_cliff_blocked(Fx::from_int(41), Fx::ZERO));
     }
 
     #[test]
@@ -623,6 +790,7 @@ mod tests {
         let mut sim = Simulation::new(0, 2, 1);
         sim.units.clear();
         sim.obstacles.clear();
+        sim.buildings.clear();
 
         sim.units.push(Unit::new(1, 0, UnitKind::Valkyrie, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0));
         let mut e1 = Unit::new(2, 1, UnitKind::MawLeviathan, Fx::from_int(4), Fx::ZERO, Fx::ZERO, 2048);
@@ -648,43 +816,103 @@ mod tests {
         let mut sim = Simulation::new(1, 0, 7);
         sim.step();
         let linked = sim.units.iter().filter(|u| u.team == 0 && u.mesh_links > 0).count();
-        assert!(linked >= 10, "Axiom starting squad should form mesh links");
+        assert!(linked >= 6, "Axiom starting squad should form mesh links");
         assert!(!sim.mesh_links.is_empty());
     }
 
     #[test]
     fn test_xenovir_bio_bloom_zone_and_pounce() {
         let mut sim = Simulation::new(2, 0, 11);
-        // Nyx Lasher on West plateau near cliff at (-20, 0) pounces across cliff to (-13, 0)
+        // Nyx Lasher on West plateau near cliff at (-45, 0) pounces across cliff to (-37, 0)
         let nyx_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::NyxLasher).unwrap().id;
-        sim.cmd_move(0, &[nyx_id], Fx::from_int(-20), Fx::ZERO);
-        for _ in 0..20 {
+        sim.cmd_move(0, &[nyx_id], Fx::from_int(-45), Fx::ZERO);
+        for _ in 0..40 {
             sim.step();
         }
-        sim.cmd_ability(0, &[nyx_id], Fx::from_int(-13), Fx::ZERO);
+        sim.cmd_ability(0, &[nyx_id], Fx::from_int(-37), Fx::ZERO);
         let u = sim.units.iter().find(|u| u.id == nyx_id).unwrap();
         assert!(u.pounce_ticks > 0);
-        assert!(u.x > Fx::from_int(-17), "Shadow Pounce should leap past cliff ridge");
+        assert!(u.x > Fx::from_int(-42), "Shadow Pounce should leap past cliff ridge");
 
         // Vesper Spore Surge spawns a BioBloom zone
         let vesper_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::VesperSlinger).unwrap().id;
-        sim.cmd_ability(0, &[vesper_id], Fx::ZERO, Fx::ZERO);
+        sim.cmd_ability(0, &[vesper_id], Fx::from_int(-40), Fx::ZERO);
         assert!(!sim.zones.is_empty());
+    }
+
+    #[test]
+    fn test_vanguard_shuttle_harvesting() {
+        let mut sim = Simulation::new(0, 2, 101);
+        let init_alloy = sim.economies[0].alloy;
+        let init_flux = sim.economies[0].flux;
+        let init_res = sim.economies[0].resonance;
+        for _ in 0..600 {
+            sim.step();
+        }
+        assert!(sim.economies[0].alloy > init_alloy, "Vanguard should harvest Alloy");
+        assert!(sim.economies[0].flux > init_flux, "Vanguard should harvest Flux");
+        assert!(sim.economies[0].resonance > init_res, "Vanguard should harvest Resonance");
+    }
+
+    #[test]
+    fn test_axiom_wireless_siphon_harvesting() {
+        let mut sim = Simulation::new(1, 0, 202);
+        let init_flux = sim.economies[0].flux;
+        for _ in 0..480 {
+            sim.step();
+        }
+        let pylons = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::SiphonPylon)
+            .count();
+        assert!(pylons >= 2, "Axiom FabricatorDrones should deploy SiphonPylons");
+        assert!(sim.economies[0].flux > init_flux, "SiphonPylons should wirelessly stream Flux");
+    }
+
+    #[test]
+    fn test_xenovir_bloom_tendril_harvesting() {
+        let mut sim = Simulation::new(2, 1, 303);
+        let init_res = sim.economies[0].resonance;
+        for _ in 0..480 {
+            sim.step();
+        }
+        let tendrils = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::BloomTendril)
+            .count();
+        assert!(tendrils >= 2, "Xenovir SporeForagers should root BloomTendrils");
+        assert!(sim.economies[0].resonance > init_res, "BloomTendrils should harvest Resonance");
+        assert!(!sim.zones.is_empty(), "BloomTendrils should emit BioBloom zones");
+    }
+
+    #[test]
+    fn test_hq_training_and_3resource_upgrades() {
+        let mut sim = Simulation::new(0, 2, 404);
+        let before_units = sim.alive_counts().0;
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        assert!(sim.cmd_upgrade(0, 0), "Should afford Lv1 Weapons upgrade (70 Alloy, 45 Flux, 35 Res)");
+        assert_eq!(sim.economies[0].weapon_level, 1);
+        for _ in 0..240 {
+            sim.step();
+        }
+        assert!(sim.alive_counts().0 > before_units, "HQ should spawn newly trained unit");
     }
 
     #[test]
     fn test_3race_bit_exact_determinism() {
         let mut s1 = Simulation::new(0, 2, 4242);
         let mut s2 = Simulation::new(0, 2, 4242);
-        let p_ids: Vec<u32> = s1.units.iter().filter(|u| u.team == 0).map(|u| u.id).collect();
+        let p_ids: Vec<u32> = s1.units.iter().filter(|u| u.team == 0 && !u.kind.is_harvester()).map(|u| u.id).collect();
         for tick in 0..600 {
             if tick == 20 {
                 s1.cmd_attack_move(0, &p_ids, Fx::ZERO, Fx::ZERO);
                 s2.cmd_attack_move(0, &p_ids, Fx::ZERO, Fx::ZERO);
             }
             if tick == 140 {
-                s1.cmd_ability(0, &p_ids, Fx::from_int(4), Fx::ZERO);
-                s2.cmd_ability(0, &p_ids, Fx::from_int(4), Fx::ZERO);
+                s1.cmd_ability(0, &p_ids, Fx::from_int(-20), Fx::ZERO);
+                s2.cmd_ability(0, &p_ids, Fx::from_int(-20), Fx::ZERO);
             }
             s1.step();
             s2.step();

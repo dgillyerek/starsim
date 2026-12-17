@@ -51,6 +51,8 @@ def setup_level():
     unreal.log("=== StarSim Sector 09 UE5 Auto-Setup Starting ===")
 
     # 1. Import Sector 09 level GLB & 10 Character GLBs
+    if unreal.EditorAssetLibrary.does_directory_exist("/Game/Levels/sector09"):
+        unreal.EditorAssetLibrary.delete_directory("/Game/Levels/sector09")
     import_glb(LEVEL_GLB, "/Game/Levels")
     for _, uname in UNIT_NAMES:
         glb = os.path.join(MODELS_DIR, f"{uname}.glb")
@@ -61,13 +63,16 @@ def setup_level():
     unreal.EditorAssetLibrary.save_directory("/Game/Levels", only_if_is_dirty=False, recursive=True)
     unreal.EditorAssetLibrary.save_directory("/Game/Models", only_if_is_dirty=False, recursive=True)
 
-    # 2. Create fresh /Game/Maps/Sector09
+    # 2. Reset /Game/Maps/Sector09 cleanly (destroy any existing actors if level already exists)
     unreal.EditorAssetLibrary.make_directory("/Game/Maps")
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    if not level_sub.new_level("/Game/Maps/Sector09"):
-        unreal.log_warning("new_level returned False, continuing in current world")
-
     editor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    if unreal.EditorAssetLibrary.does_asset_exist("/Game/Maps/Sector09"):
+        level_sub.load_level("/Game/Maps/Sector09")
+        for existing in list(editor_sub.get_all_level_actors()):
+            editor_sub.destroy_actor(existing)
+    elif not level_sub.new_level("/Game/Maps/Sector09"):
+        unreal.log_warning("new_level returned False, continuing in current world")
 
     # 3. Spawn Orbital Twilight Lighting & Atmospheric Fog
     sun = editor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 1200), unreal.Rotator(-42, -35, 0))

@@ -30,6 +30,9 @@ async function bootstrap(): Promise<void> {
   let fpsDisplay = 60;
   let fpsTimer = performance.now();
 
+  const bounds = sim.getArenaBounds();
+  renderer.setArenaBounds(bounds);
+
   const loadMatchup = (pf: number, ef: number) => {
     playerFaction = pf;
     enemyFaction = ef;
@@ -37,13 +40,15 @@ async function bootstrap(): Promise<void> {
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
     renderer.clearTransientState();
-    renderer.centerCamera(0, 0);
+    renderer.centerCamera(-56, 0);
     accumulator = 0;
 
     const units = sim.getUnitsView();
     const projs = sim.getProjectilesView();
     const zones = sim.getZonesView();
     const links = sim.getLinksView();
+    const resources = sim.getResourcesView();
+    const buildings = sim.getBuildingsView();
     renderer.renderFrame(
       units.data,
       units.count,
@@ -53,6 +58,10 @@ async function bootstrap(): Promise<void> {
       zones.count,
       links.data,
       links.count,
+      resources.data,
+      resources.count,
+      buildings.data,
+      buildings.count,
       input.selectedIds,
       1,
       0,
@@ -103,10 +112,18 @@ async function bootstrap(): Promise<void> {
       sim.setTuning(paramId, val);
     },
     onSelectAll: () => input.selectAllPlayerUnits(),
+    onSelectHarvesters: () => input.selectHarvesters(true),
+    onFocusHq: () => input.centerCameraOnHq(),
     onTriggerAbility: () => input.triggerSelectedAbility(),
     onCommandMode: (mode) => input.enterCommandMode(mode),
     onStopCommand: () => input.issueStop(),
     onHoldCommand: () => input.issueHold(),
+    onTrainUnit: (unitKind) => {
+      if (sim.cmdTrain(unitKind, 0)) audio.playCommand('move');
+    },
+    onBuyUpgrade: (upgradeId) => {
+      if (sim.cmdUpgrade(upgradeId, 0)) audio.playCommand('ability');
+    },
   });
 
   const minimap = new TacticalMinimap(hud.minimapCanvas, {
@@ -117,6 +134,7 @@ async function bootstrap(): Promise<void> {
     getCursorMode: () => input.cursorMode,
     clearCursorMode: () => input.enterCommandMode('normal'),
   });
+  minimap.setBounds(bounds);
 
   window.addEventListener('resize', () => {
     renderer.resize(window.innerWidth, window.innerHeight);
@@ -165,6 +183,8 @@ async function bootstrap(): Promise<void> {
     const projs = sim.getProjectilesView();
     const zones = sim.getZonesView();
     const links = sim.getLinksView();
+    const resources = sim.getResourcesView();
+    const buildings = sim.getBuildingsView();
 
     renderer.renderFrame(
       units.data,
@@ -175,6 +195,10 @@ async function bootstrap(): Promise<void> {
       zones.count,
       links.data,
       links.count,
+      resources.data,
+      resources.count,
+      buildings.data,
+      buildings.count,
       input.selectedIds,
       alpha,
       frameDt,
@@ -186,6 +210,8 @@ async function bootstrap(): Promise<void> {
       renderer.lastRenderedUnits,
       renderer.lastObstacles,
       renderer.lastZones,
+      renderer.lastResources,
+      renderer.lastBuildings,
       input.selectedIds,
       renderer.getViewportGroundBounds(),
       frameDt,
@@ -198,6 +224,8 @@ async function bootstrap(): Promise<void> {
       fpsTimer = now;
       hud.update(
         sim.getStats(),
+        sim.getEconomy(0),
+        renderer.lastBuildings,
         fpsDisplay,
         lastSimMs,
         input.getApm(),

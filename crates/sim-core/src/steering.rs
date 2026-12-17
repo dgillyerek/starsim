@@ -2,7 +2,8 @@ use crate::fixed::Fx;
 use crate::spatial::SpatialGrid;
 use crate::terrain::{resolve_cliff_collision, terrain_height};
 use crate::types::{
-    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, DT, Obstacle, Order, TuningParams, Unit,
+    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Building, DT, Obstacle, Order, TeamEconomy,
+    TuningParams, Unit,
 };
 
 #[derive(Copy, Clone)]
@@ -21,6 +22,8 @@ pub fn step_movement(
     intents: &[MoveIntent],
     grid: &SpatialGrid,
     obstacles: &[Obstacle],
+    buildings: &[Building],
+    economies: &[TeamEconomy; 2],
     tuning: &TuningParams,
     scratch_neighbors: &mut Vec<usize>,
 ) {
@@ -106,7 +109,10 @@ pub fn step_movement(
 
         let stats = u.kind.stats();
         let locked_in_attack = !matches!(u.attack_phase, AttackPhase::Ready);
-        let scaled_speed = u.effective_speed().mul(tuning.move_speed_scale);
+        let overdrive = economies[u.team as usize].overdrive_level;
+        let scaled_speed = u
+            .effective_speed_with_overdrive(overdrive)
+            .mul(tuning.move_speed_scale);
 
         let (desired_vx, desired_vy) = if intents[i].active && !locked_in_attack {
             (intents[i].dir_x.mul(scaled_speed), intents[i].dir_y.mul(scaled_speed))
@@ -176,7 +182,7 @@ pub fn step_movement(
         let mut nx = u.x.add(total_vx.mul(DT));
         let mut ny = u.y.add(total_vy.mul(DT));
 
-        // Obstacle collision
+        // Obstacle & building collision
         for obs in obstacles {
             let dx = nx.sub(obs.x);
             let dy = ny.sub(obs.y);
@@ -185,6 +191,24 @@ pub fn step_movement(
                 let d = Fx::len(dx, dy);
                 if d.0 <= 2 {
                     nx = obs.x.add(min_r);
+                } else {
+                    let push = min_r.sub(d);
+                    nx = nx.add(dx.mul(push).div(d));
+                    ny = ny.add(dy.mul(push).div(d));
+                }
+            }
+        }
+        for b in buildings {
+            if !b.alive {
+                continue;
+            }
+            let dx = nx.sub(b.x);
+            let dy = ny.sub(b.y);
+            let min_r = b.radius.add(stats.radius);
+            if Fx::within_dist(dx, dy, min_r) {
+                let d = Fx::len(dx, dy);
+                if d.0 <= 2 {
+                    nx = b.x.add(min_r);
                 } else {
                     let push = min_r.sub(d);
                     nx = nx.add(dx.mul(push).div(d));

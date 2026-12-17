@@ -4,7 +4,7 @@ import bpy
 import bmesh
 from mathutils import Euler, Vector
 
-OUT_DIR = r"D:\Development\StarSim\assets\levels"
+OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "levels"))
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
@@ -68,16 +68,16 @@ def smoothstep(edge0, edge1, x):
 
 
 def terrain_height_sim(x, y):
-    """Exact match to crates/sim-core/src/terrain.rs inside playable bounds |x|<=32, |y|<=24."""
+    """Exact match to crates/sim-core/src/terrain.rs inside playable bounds |x|<=80, |y|<=60."""
     ax = abs(x)
-    if ax <= 14.5:
+    if ax <= 38.0:
         return 0.0
-    if ax >= 19.5:
+    if ax >= 44.0:
         return 2.4
     ay = abs(y)
-    if 4.5 <= ay <= 11.5:
-        return 2.4 * ((ax - 14.5) / 5.0)
-    return 2.4 if ax >= 17.0 else 0.0
+    if 18.0 <= ay <= 28.0:
+        return 2.4 * ((ax - 38.0) / 6.0)
+    return 2.4 if ax >= 41.0 else 0.0
 
 
 def apply_box_uvs(bm, scale=0.22):
@@ -98,62 +98,56 @@ def apply_box_uvs(bm, scale=0.22):
 
 
 def surrounding_terrain_height(x, y):
-    """Extended volcanic canyon & mesa height outside playable arena (|x|>32 or |y|>24)."""
+    """Extended volcanic canyon & mesa height outside playable arena (|x|>80 or |y|>60)."""
     ax = abs(x)
+    ay = abs(y)
     base_h = terrain_height_sim(x, y)
 
-    # Playable core must stay strictly untouched
-    if ax <= 32.0 and abs(y) <= 24.0:
-        # Outer basin chasm pockets outside central octagon (but within |x|<=14.5, |y|>=14.2)
-        oct_d = max(ax * 0.96, abs(y) * 0.88, (ax + abs(y)) * 0.66)
-        if ax <= 14.4 and oct_d > 14.0 and abs(y) > 13.8:
-            chasm_t = smoothstep(14.0, 18.5, oct_d)
-            rock_var = fbm2(x * 0.32, y * 0.32, 3) * 0.25
-            return -0.55 * chasm_t + rock_var * chasm_t
+    # Playable core matches terrain.rs strictly everywhere units/buildings/resources exist
+    if ax <= 80.0 and ay <= 60.0:
         return base_h
 
     # Blend edge right outside playable zone
-    ex = max(0.0, ax - 32.0)
-    ey_north = max(0.0, -24.0 - y)
-    ey_south = max(0.0, y - 24.0)
-    out_t = smoothstep(0.0, 3.0, max(ex, ey_north, ey_south))
+    ex = max(0.0, ax - 80.0)
+    ey_north = max(0.0, -60.0 - y)
+    ey_south = max(0.0, y - 60.0)
+    out_t = smoothstep(0.0, 5.0, max(ex, ey_north, ey_south))
 
-    # Central canyon pass running north along |x| < 7.5 (matches key art distant chasm)
-    pass_factor = 1.0 - smoothstep(4.5, 11.5, ax)
+    # Central canyon pass running north along |x| < 18.0
+    pass_factor = 1.0 - smoothstep(10.0, 24.0, ax)
 
-    # North and NW/NE flat-topped terraced basalt mesas (clean summit at z=7.8 for radar stations)
+    # North and NW/NE flat-topped terraced basalt mesas (clean summit at z=10.5 for radar stations)
     north_mesa = 0.0
-    if y < -24.0:
-        ny = smoothstep(-25.0, -30.5, y)
-        radar_plateau_w = smoothstep(11.0, 15.5, ax) * smoothstep(-26.5, -29.0, y)
-        raw_m = 7.8 + fbm2(x * 0.14 + 3.1, y * 0.14 - 1.7, 4) * 2.2
-        terraced = round(raw_m * 1.4) / 1.4
-        mesa_h = terraced * (1.0 - radar_plateau_w) + 7.8 * radar_plateau_w
+    if y < -60.0:
+        ny = smoothstep(-61.5, -70.0, y)
+        radar_plateau_w = smoothstep(28.0, 38.0, ax) * smoothstep(-64.0, -68.0, y)
+        raw_m = 10.5 + fbm2(x * 0.08 + 3.1, y * 0.08 - 1.7, 4) * 3.0
+        terraced = round(raw_m * 1.2) / 1.2
+        mesa_h = terraced * (1.0 - radar_plateau_w) + 10.5 * radar_plateau_w
         north_mesa = (2.4 * (1.0 - ny) + mesa_h * ny) * (1.0 - 0.85 * pass_factor)
 
     # Far West & East outer canyon rims behind plateaus
     side_rim = 0.0
-    if ax > 32.0:
-        sx = smoothstep(32.5, 42.0, ax)
-        rim_n = 4.2 + fbm2(x * 0.14 - 4.0, y * 0.14 + 2.0, 4) * 1.8
-        # Lower toward South foreground so RTS camera view stays unobstructed
-        south_fade = 1.0 - 0.72 * smoothstep(10.0, 32.0, y)
+    if ax > 80.0:
+        sx = smoothstep(81.0, 96.0, ax)
+        rim_n = 5.5 + fbm2(x * 0.08 - 4.0, y * 0.08 + 2.0, 4) * 2.4
+        south_fade = 1.0 - 0.72 * smoothstep(25.0, 68.0, y)
         side_rim = (2.4 + sx * rim_n) * south_fade
 
     # South foreground low rugged volcanic rim (kept low so camera from +Z is never occluded)
     south_rim = 0.0
-    if y > 24.0:
-        sy = smoothstep(24.5, 34.0, y)
-        rough_s = 0.7 + fbm2(x * 0.22, y * 0.22, 3) * 0.55
-        if ax < 14.5:
+    if y > 60.0:
+        sy = smoothstep(61.0, 76.0, y)
+        rough_s = 0.7 + fbm2(x * 0.12, y * 0.12, 3) * 0.65
+        if ax < 38.0:
             south_rim = sy * (0.35 + rough_s * 0.65)
         else:
             south_rim = 2.4 * (1.0 - sy * 0.45) + sy * (rough_s * 0.45)
 
     outer_target = max(north_mesa, side_rim, south_rim)
     h = base_h * (1.0 - out_t) + outer_target * out_t
-    if y < -24.0 and pass_factor > 0.35 and ax < 12.0:
-        h = min(h, 0.35 + abs(fbm2(x * 0.18, y * 0.18, 3)) * 0.65)
+    if y < -60.0 and pass_factor > 0.35 and ax < 24.0:
+        h = min(h, 0.45 + abs(fbm2(x * 0.10, y * 0.10, 3)) * 0.75)
     return h
 
 
@@ -397,9 +391,9 @@ def create_lightning_arc(name, p0_local, p1_local, seed, mat, thickness=0.036, s
 
 def build_terrain_mesh(mats):
     # mats: [0: BasinDeck, 1: PlateauPlate, 2: RampGrate, 3: BasaltCliff, 4: DirtGround]
-    nx, ny = 192, 152
-    x_min, x_max = -48.0, 48.0
-    y_min, y_max = -38.0, 38.0
+    nx, ny = 208, 160
+    x_min, x_max = -104.0, 104.0
+    y_min, y_max = -82.0, 82.0
 
     mesh = bpy.data.meshes.new("Sector09_TerrainMesh")
     bm = bmesh.new()
@@ -413,13 +407,13 @@ def build_terrain_mesh(mats):
             x_sim = x_min + (x_max - x_min) * (i / nx)
             h = surrounding_terrain_height(x_sim, y_sim)
 
-            # Displace steep non-walkable interior cliff faces (|x| in (15.4, 18.9) outside ramps)
+            # Displace steep non-walkable interior cliff faces (|x| in (39.0, 43.2) outside ramps)
             ax = abs(x_sim)
             ay = abs(y_sim)
-            in_ramp = 4.35 <= ay <= 11.65
-            in_playable = ax <= 32.0 and ay <= 24.0
-            if in_playable and (15.3 <= ax <= 18.8) and not in_ramp:
-                strata = fbm2(x_sim * 1.1, y_sim * 0.9, 3) * 0.24
+            in_ramp = 17.8 <= ay <= 28.2
+            in_playable = ax <= 80.0 and ay <= 60.0
+            if in_playable and (39.0 <= ax <= 43.2) and not in_ramp:
+                strata = fbm2(x_sim * 0.75, y_sim * 0.65, 3) * 0.24
                 h += strata
 
             v = bm.verts.new((x_sim, -y_sim, h))
@@ -434,10 +428,10 @@ def build_terrain_mesh(mats):
             v01, _, _, h01 = grid[j + 1][i]
             face = bm.faces.new((v00, v10, v11, v01))
             uvs = [
-                (x0 * 0.14, y0 * 0.14),
-                (x1 * 0.14, y0 * 0.14),
-                (x1 * 0.14, y1 * 0.14),
-                (x0 * 0.14, y1 * 0.14),
+                (x0 * 0.10, y0 * 0.10),
+                (x1 * 0.10, y0 * 0.10),
+                (x1 * 0.10, y1 * 0.10),
+                (x0 * 0.10, y1 * 0.10),
             ]
             for loop, uv in zip(face.loops, uvs):
                 loop[uv_layer].uv = uv
@@ -449,21 +443,24 @@ def build_terrain_mesh(mats):
             ax = abs(mid_x)
             ay = abs(mid_y)
             oct_d = max(ax * 0.96, ay * 0.88, (ax + ay) * 0.66)
+            in_exp = (abs(ax - 24.0) <= 9.0) and (abs(ay - 44.0) <= 8.5)
 
             if max_dh > 0.34:
                 face.material_index = 3  # BasaltCliff
-            elif 14.35 <= ax <= 19.65 and 4.4 <= ay <= 11.6:
+            elif 37.8 <= ax <= 44.2 and 17.8 <= ay <= 28.2:
                 face.material_index = 2  # RampGrate
-            elif 19.5 <= ax <= 30.8 and ay <= 21.0:
+            elif 44.0 <= ax <= 78.5 and ay <= 56.5:
                 face.material_index = 1  # PlateauPlate
-            elif ax <= 14.5 and oct_d <= 14.0 and ay <= 14.2:
+            elif in_exp:
+                face.material_index = 1  # Natural expansion pad plate
+            elif ax <= 38.0 and oct_d <= 28.0 and ay <= 28.0:
                 face.material_index = 0  # BasinDeck (central octagonal platform)
-            elif ax <= 14.5 and 4.4 <= ay <= 11.6:
+            elif ax <= 38.0 and 17.6 <= ay <= 28.4:
                 face.material_index = 0  # BasinDeck approach lanes to ramps
             elif avg_h > 3.6:
                 face.material_index = 3  # BasaltCliff mesas
             else:
-                face.material_index = 4  # DirtGround (outer canyon/apron volcanic earth)
+                face.material_index = 4  # DirtGround (outer basin / volcanic earth)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
@@ -720,82 +717,79 @@ def build_sector09():
 
     # 2. Central Octagonal Platform Perimeter Curbs & Recessed Floor Energy Conduits (z = 0.0)
     oct_pts = [
-        (13.6, -5.6),
-        (13.6, 5.6),
-        (5.6, 13.6),
-        (-5.6, 13.6),
-        (-13.6, 5.6),
-        (-13.6, -5.6),
-        (-5.6, -13.6),
-        (5.6, -13.6),
+        (26.0, -10.8),
+        (26.0, 10.8),
+        (10.8, 26.0),
+        (-10.8, 26.0),
+        (-26.0, 10.8),
+        (-26.0, -10.8),
+        (-10.8, -26.0),
+        (10.8, -26.0),
     ]
     for k in range(8):
         p0 = oct_pts[k]
         p1 = oct_pts[(k + 1) % 8]
-        # Skip curb where diagonal ramp exits connect cleanly
         dx = p1[0] - p0[0]
         dy = p1[1] - p0[1]
         seg_len = math.hypot(dx, dy)
         mx = 0.5 * (p0[0] + p1[0])
         my = 0.5 * (p0[1] + p1[1])
         ang = math.atan2(-dy, dx)
-        # Low outer bevel curb + abutment lip (flush enough not to block units, 0.10m height)
         add_box(
             f"OctCurb_{k}",
-            (seg_len + 0.3, 0.42, 0.12),
+            (seg_len + 0.4, 0.52, 0.12),
             (mx, my, 0.06),
             rot=(0, 0, ang),
             mat=m_concrete,
             bevel=0.03,
             group=basin_objs,
         )
-        # Corner abutment plinth
         add_box(
             f"OctAbut_{k}",
-            (0.85, 0.85, 0.18),
-            (p0[0], p0[1], 0.09),
+            (1.1, 1.1, 0.20),
+            (p0[0], p0[1], 0.10),
             rot=(0, 0, k * math.pi / 4.0),
             mat=m_steel,
             bevel=0.04,
             group=basin_objs,
         )
 
-    # Inner octagonal circuit trench around Relay Core (radius ~4.4)
+    # Inner octagonal circuit trench around Relay Core (radius ~6.4)
     for k in range(8):
         a0 = (k + 0.5) * (math.pi / 4.0)
         a1 = (k + 1.5) * (math.pi / 4.0)
-        r_ring = 4.45
+        r_ring = 6.4
         p0 = (math.cos(a0) * r_ring, math.sin(a0) * r_ring)
         p1 = (math.cos(a1) * r_ring, math.sin(a1) * r_ring)
         mx = 0.5 * (p0[0] + p1[0])
         my = 0.5 * (p0[1] + p1[1])
         seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
         ang = math.atan2(-(p1[1] - p0[1]), p1[0] - p0[0])
-        add_box(f"InnerRingFrame_{k}", (seg_len, 0.38, 0.03), (mx, my, 0.015), rot=(0, 0, ang), mat=m_steel, group=basin_objs)
-        add_box(f"InnerRingGlow_{k}", (seg_len - 0.1, 0.08, 0.042), (mx, my, 0.021), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
+        add_box(f"InnerRingFrame_{k}", (seg_len, 0.44, 0.03), (mx, my, 0.015), rot=(0, 0, ang), mat=m_steel, group=basin_objs)
+        add_box(f"InnerRingGlow_{k}", (seg_len - 0.12, 0.10, 0.042), (mx, my, 0.021), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
 
-    # 8 radial recessed floor energy conduit channels (4 diagonal toward ramps + N/S/E/W)
+    # 8 radial recessed floor energy conduit channels (toward ramps, pylons & flanks)
     radial_dirs = [
-        (14.0, 7.6),
-        (14.0, -7.6),
-        (-14.0, 7.6),
-        (-14.0, -7.6),
-        (13.2, 0.0),
-        (-13.2, 0.0),
-        (0.0, 11.2),
-        (0.0, -11.2),
+        (36.5, 22.0),
+        (36.5, -22.0),
+        (-36.5, 22.0),
+        (-36.5, -22.0),
+        (25.0, 0.0),
+        (-25.0, 0.0),
+        (0.0, 21.5),
+        (0.0, -21.5),
     ]
     for idx, (ex, ey) in enumerate(radial_dirs):
         dist = math.hypot(ex, ey)
         ux, uy = ex / dist, ey / dist
-        r_start = 2.9
-        r_end = dist - 0.4
+        r_start = 4.2
+        r_end = dist - 0.5
         c_len = r_end - r_start
         rm = 0.5 * (r_start + r_end)
         ang = math.atan2(-uy, ux)
         add_box(
             f"ConduitFrame_{idx}",
-            (c_len, 0.58, 0.03),
+            (c_len, 0.65, 0.03),
             (ux * rm, uy * rm, 0.015),
             rot=(0, 0, ang),
             mat=m_steel,
@@ -803,18 +797,17 @@ def build_sector09():
         )
         add_box(
             f"ConduitGlow_{idx}",
-            (c_len - 0.2, 0.10, 0.044),
+            (c_len - 0.2, 0.12, 0.044),
             (ux * rm, uy * rm, 0.022),
             rot=(0, 0, ang),
             mat=m_cyan,
             group=basin_objs,
         )
-        # Periodic steel cross-grate bridges over glowing trench
-        for b_i in range(5):
-            rb = r_start + c_len * (0.12 + b_i * 0.19)
+        for b_i in range(6):
+            rb = r_start + c_len * (0.10 + b_i * 0.16)
             add_box(
                 f"ConduitBridge_{idx}_{b_i}",
-                (0.28, 0.64, 0.055),
+                (0.32, 0.72, 0.055),
                 (ux * rb, uy * rb, 0.028),
                 rot=(0, 0, ang),
                 mat=m_trim,
@@ -822,32 +815,30 @@ def build_sector09():
                 group=basin_objs,
             )
 
-    # 3. Hero Central Fractured Orbital Relay Core at (0, 0) (within obstacle radius 3.0)
-    add_cyl("Relay_PedestalLo", 3.05, 2.72, 0.42, 8, (0, 0, 0.21), mat=m_concrete, group=basin_objs)
-    add_cyl("Relay_PedestalMid", 2.60, 2.28, 0.44, 8, (0, 0, 0.62), mat=m_steel, group=basin_objs)
-    add_cyl("Relay_EmitterRing", 2.05, 1.96, 0.08, 16, (0, 0, 0.86), mat=m_cyan, group=basin_objs)
-    add_cyl("Relay_EmitterCap", 1.85, 1.55, 0.28, 8, (0, 0, 1.04), mat=m_obsidian, group=basin_objs)
+    # 3. Hero Central Fractured Orbital Relay Core at (0, 0) (within obstacle radius 4.2)
+    add_cyl("Relay_PedestalLo", 4.15, 3.65, 0.50, 8, (0, 0, 0.25), mat=m_concrete, group=basin_objs)
+    add_cyl("Relay_PedestalMid", 3.45, 2.95, 0.54, 8, (0, 0, 0.76), mat=m_steel, group=basin_objs)
+    add_cyl("Relay_EmitterRing", 2.75, 2.62, 0.10, 16, (0, 0, 1.08), mat=m_cyan, group=basin_objs)
+    add_cyl("Relay_EmitterCap", 2.45, 2.05, 0.34, 8, (0, 0, 1.30), mat=m_obsidian, group=basin_objs)
 
-    # 8 radial chamfered buttress ribs around pedestal
     for k in range(8):
         ang = (math.pi * 2.0 * k) / 8.0
         add_box(
             f"Relay_Rib_{k}",
-            (0.65, 0.34, 0.82),
-            (math.cos(ang) * 2.55, math.sin(ang) * 2.55, 0.46),
+            (0.85, 0.42, 1.00),
+            (math.cos(ang) * 3.4, math.sin(ang) * 3.4, 0.56),
             rot=(0, 0.28, ang),
             mat=m_trim,
             bevel=0.04,
             group=basin_objs,
         )
-    # 4 heavy curved containment claws cradling the floating core
     for k in range(4):
         ang = (math.pi * 2.0 * k) / 4.0 + math.pi * 0.25
         cx, cy = math.cos(ang), math.sin(ang)
         add_box(
             f"Relay_ClawLo_{k}",
-            (0.42, 0.48, 1.25),
-            (cx * 2.05, cy * 2.05, 1.32),
+            (0.55, 0.62, 1.55),
+            (cx * 2.75, cy * 2.75, 1.65),
             rot=(0, -0.32, ang),
             mat=m_steel,
             bevel=0.04,
@@ -855,8 +846,8 @@ def build_sector09():
         )
         add_box(
             f"Relay_ClawHi_{k}",
-            (0.32, 0.36, 1.10),
-            (cx * 2.18, cy * 2.18, 2.25),
+            (0.42, 0.46, 1.35),
+            (cx * 2.92, cy * 2.92, 2.75),
             rot=(0, 0.36, ang),
             mat=m_trim,
             bevel=0.03,
@@ -864,24 +855,22 @@ def build_sector09():
         )
         add_box(
             f"Relay_ClawTip_{k}",
-            (0.14, 0.20, 0.28),
-            (cx * 1.92, cy * 1.92, 2.68),
+            (0.18, 0.25, 0.34),
+            (cx * 2.55, cy * 2.55, 3.25),
             rot=(0, 0.36, ang),
             mat=m_cyan,
             group=basin_objs,
         )
 
-    # Floating plasma sphere + 2 large craggy obsidian monolith shells + 10 fractured rock shards
     relay_float = bpy.data.objects.new("RelayCore_Float", None)
-    relay_float.location = (0, 0, 2.75)
+    relay_float.location = (0, 0, 3.45)
     bpy.context.collection.objects.link(relay_float)
-    add_sphere("RelayCore_Orb", 0.72, (0, 0, 0), mat=m_cyan, segs=18, rings=12, parent=relay_float)
+    add_sphere("RelayCore_Orb", 0.96, (0, 0, 0), mat=m_cyan, segs=18, rings=12, parent=relay_float)
 
-    # 2 large curved obsidian monolith shells flanking the plasma orb
     create_craggy_monolith(
         "RelayMonolith_L",
-        (0.55, 0.72, 1.95),
-        (-0.88, 0.08, 0.35),
+        (0.72, 0.92, 2.45),
+        (-1.18, 0.10, 0.42),
         (0.08, 0.22, 0.25),
         seed=17,
         mat=m_obsidian,
@@ -889,21 +878,20 @@ def build_sector09():
     )
     create_craggy_monolith(
         "RelayMonolith_R",
-        (0.52, 0.68, 1.85),
-        (0.86, -0.06, 0.28),
+        (0.68, 0.86, 2.35),
+        (1.14, -0.08, 0.35),
         (-0.08, -0.24, -0.30),
         seed=43,
         mat=m_obsidian,
         parent=relay_float,
     )
-    # 10 smaller angular fractured obsidian rock shards orbiting the core
     for k in range(10):
         ang = (math.pi * 2.0 * k) / 10.0 + 0.15
-        r = 1.05 + (k % 3) * 0.22
-        z_off = -0.75 + (k % 5) * 0.42
+        r = 1.40 + (k % 3) * 0.28
+        z_off = -0.95 + (k % 5) * 0.52
         create_craggy_monolith(
             f"RelayShard_{k}",
-            (0.24 + (k % 2) * 0.08, 0.20, 0.55 + (k % 3) * 0.28),
+            (0.32 + (k % 2) * 0.10, 0.26, 0.72 + (k % 3) * 0.34),
             (math.cos(ang) * r, math.sin(ang) * r, z_off),
             (0.22 * math.sin(ang), -0.22 * math.cos(ang), ang),
             seed=101 + k * 19,
@@ -911,226 +899,222 @@ def build_sector09():
             parent=relay_float,
         )
 
-    # Named RelayCore_Arcs parent for 12 jagged cyan lightning bolts around the core
     relay_arcs = bpy.data.objects.new("RelayCore_Arcs", None)
-    relay_arcs.location = (0, 0, 2.75)
+    relay_arcs.location = (0, 0, 3.45)
     bpy.context.collection.objects.link(relay_arcs)
     for k in range(12):
         ang = (math.pi * 2.0 * k) / 12.0
         if k < 4:
-            # Pedestal claws up to plasma core
-            p0 = (math.cos(ang + 0.78) * 1.85, math.sin(ang + 0.78) * 1.85, -0.1)
-            p1 = (math.cos(ang + 0.4) * 0.45, math.sin(ang + 0.4) * 0.45, 0.15)
+            p0 = (math.cos(ang + 0.78) * 2.45, math.sin(ang + 0.78) * 2.45, -0.1)
+            p1 = (math.cos(ang + 0.4) * 0.62, math.sin(ang + 0.4) * 0.62, 0.20)
         elif k < 9:
-            # Orbiting arcs around monolith shells
             a2 = ang + 0.9
-            p0 = (math.cos(ang) * 1.05, math.sin(ang) * 1.05, -0.55 + (k % 3) * 0.35)
-            p1 = (math.cos(a2) * 1.08, math.sin(a2) * 1.08, 0.55 + (k % 2) * 0.45)
+            p0 = (math.cos(ang) * 1.42, math.sin(ang) * 1.42, -0.70 + (k % 3) * 0.45)
+            p1 = (math.cos(a2) * 1.46, math.sin(a2) * 1.46, 0.70 + (k % 2) * 0.55)
         else:
-            # Upward plasma discharge arcs from crown
-            p0 = (math.cos(ang) * 0.35, math.sin(ang) * 0.35, 0.45)
-            p1 = (math.cos(ang + 0.3) * 0.28, math.sin(ang + 0.3) * 0.28, 2.65 + (k % 2) * 0.65)
-        create_lightning_arc(f"RelayArc_{k}", p0, p1, seed=211 + k * 31, mat=m_arc, thickness=0.036, parent=relay_arcs)
+            p0 = (math.cos(ang) * 0.46, math.sin(ang) * 0.46, 0.62)
+            p1 = (math.cos(ang + 0.3) * 0.36, math.sin(ang + 0.3) * 0.36, 3.45 + (k % 2) * 0.85)
+        create_lightning_arc(f"RelayArc_{k}", p0, p1, seed=211 + k * 31, mat=m_arc, thickness=0.045, parent=relay_arcs)
 
-    # 4. Flanking Armored Relay Junction Pylons at (0, -13) and (0, +13) (radius <= 1.8)
-    for py in (-13.0, 13.0):
-        add_cyl(f"PylonPlinth_{py}", 1.75, 1.55, 0.42, 8, (0, py, 0.21), mat=m_concrete, group=basin_objs)
-        add_cyl(f"PylonBody_{py}", 1.18, 0.95, 2.25, 8, (0, py, 1.52), mat=m_steel, group=basin_objs)
-        add_cyl(f"PylonCap_{py}", 1.24, 0.88, 0.38, 8, (0, py, 2.82), mat=m_trim, group=basin_objs)
+    # 4. Flanking Armored Relay Junction Pylons at (0, -24) and (0, +24) (radius <= 2.4)
+    for py in (-24.0, 24.0):
+        add_cyl(f"PylonPlinth_{py}", 2.30, 2.00, 0.52, 8, (0, py, 0.26), mat=m_concrete, group=basin_objs)
+        add_cyl(f"PylonBody_{py}", 1.52, 1.25, 2.85, 8, (0, py, 1.92), mat=m_steel, group=basin_objs)
+        add_cyl(f"PylonCap_{py}", 1.60, 1.15, 0.48, 8, (0, py, 3.55), mat=m_trim, group=basin_objs)
         for k in range(4):
             ang = math.pi * 0.25 + k * math.pi * 0.5
-            bx, by = math.cos(ang) * 1.08, py + math.sin(ang) * 1.08
-            add_box(f"PylonButtress_{py}_{k}", (0.28, 0.28, 2.35), (bx, by, 1.55), rot=(0, 0, ang), mat=m_trim, bevel=0.02, group=basin_objs)
-            # Subtle recessed vertical cyan slit
-            sx_s, sy_s = math.cos(ang + math.pi * 0.25) * 1.02, py + math.sin(ang + math.pi * 0.25) * 1.02
-            add_box(f"PylonSlit_{py}_{k}", (0.06, 0.08, 1.25), (sx_s, sy_s, 1.55), rot=(0, 0, ang + math.pi * 0.25), mat=m_cyan, group=basin_objs)
-        add_beam(f"PylonMast_{py}", (0, py, 3.0), (0, py, 4.45), 0.11, m_steel, group=basin_objs)
-        add_sphere(f"PylonTip_{py}", 0.10, (0, py, 4.50), mat=m_cyan, segs=8, rings=6, group=basin_objs)
+            bx, by = math.cos(ang) * 1.42, py + math.sin(ang) * 1.42
+            add_box(f"PylonButtress_{py}_{k}", (0.36, 0.36, 3.00), (bx, by, 1.95), rot=(0, 0, ang), mat=m_trim, bevel=0.03, group=basin_objs)
+            sx_s, sy_s = math.cos(ang + math.pi * 0.25) * 1.32, py + math.sin(ang + math.pi * 0.25) * 1.32
+            add_box(f"PylonSlit_{py}_{k}", (0.08, 0.10, 1.60), (sx_s, sy_s, 1.95), rot=(0, 0, ang + math.pi * 0.25), mat=m_cyan, group=basin_objs)
+        add_beam(f"PylonMast_{py}", (0, py, 3.75), (0, py, 5.45), 0.14, m_steel, group=basin_objs)
+        add_sphere(f"PylonTip_{py}", 0.13, (0, py, 5.52), mat=m_cyan, segs=8, rings=6, group=basin_objs)
 
-    # 5. Four Detailed Industrial Bridge Ramps (|x| in [14.5, 19.5], |y| in [4.5, 11.5])
-    ramp_slope = math.atan2(2.4, 5.0)  # +Y rotation in Blender tilts +X downward, so East (+1) uses -slope
+    # 4 Diagonal Basalt Tactical Cover Pillars at (±20, ±14) (obstacle radius 2.0)
+    for (ox, oy) in [(-20.0, -14.0), (-20.0, 14.0), (20.0, -14.0), (20.0, 14.0)]:
+        create_rock_cluster(f"BasinCoverRock_{ox}_{oy}", (ox, oy, 1.15), (1.75, 1.75, 1.85), int(abs(ox) + abs(oy)), m_rock, subdivs=3, group=basin_objs)
+
+    # 5. Four Detailed Wide Armored Bridge Ramps (|x| in [38.0, 44.0], |y| in [18.0, 28.0])
+    ramp_slope = math.atan2(2.4, 6.0)
     for sx in (-1, 1):
         tilt = -ramp_slope * sx
-        for ry in (-8.0, 8.0):
-            # Flush longitudinal lane divider steel strips on ramp deck
-            for lane_y in (-1.4, 1.4):
+        for ry in (-23.0, 23.0):
+            for lane_y in (-2.0, 2.0):
                 add_box(
                     f"RampLane_{sx}_{ry}_{lane_y}",
-                    (5.35, 0.14, 0.04),
-                    (sx * 17.0, ry + lane_y, 1.21),
+                    (6.45, 0.18, 0.04),
+                    (sx * 41.0, ry + lane_y, 1.21),
                     rot=(0, tilt, 0),
                     mat=m_steel,
                     group=ramp_objs,
                 )
-            for edge in (-3.65, 3.65):
+            for edge in (-5.15, 5.15):
                 ey = ry + edge
-                # Heavy concrete-steel side girder curb
                 add_box(
                     f"RampGirder_{sx}_{ry}_{edge}",
-                    (5.55, 0.36, 0.34),
-                    (sx * 17.0, ey, 1.32),
+                    (6.65, 0.44, 0.38),
+                    (sx * 41.0, ey, 1.32),
                     rot=(0, tilt, 0),
                     mat=m_steel,
                     bevel=0.03,
                     group=ramp_objs,
                 )
-                # Double open steel guardrail bars
-                for r_h in (0.34, 0.62):
+                for r_h in (0.36, 0.68):
                     add_box(
                         f"RampRail_{sx}_{ry}_{edge}_{r_h}",
-                        (5.45, 0.08, 0.07),
-                        (sx * 17.0, ey, 1.32 + r_h),
+                        (6.55, 0.09, 0.08),
+                        (sx * 41.0, ey, 1.32 + r_h),
                         rot=(0, tilt, 0),
                         mat=m_trim,
                         group=ramp_objs,
                     )
-                # Vertical guardrail stanchion posts along the ramp slope
-                for p_i in range(6):
-                    t = p_i / 5.0
-                    px = sx * (14.6 + t * 4.8)
+                for p_i in range(7):
+                    t = p_i / 6.0
+                    px = sx * (38.1 + t * 5.8)
                     pz = t * 2.4
                     add_box(
                         f"RampPost_{sx}_{ry}_{edge}_{p_i}",
-                        (0.11, 0.11, 0.72),
-                        (px, ey, pz + 0.42),
+                        (0.12, 0.12, 0.78),
+                        (px, ey, pz + 0.44),
                         mat=m_steel,
                         group=ramp_objs,
                     )
-                # Corner bollard post lamp (ONLY at ramp top & bottom corners, NO bright strip!)
-                for end_x, end_z in [(sx * 14.55, 0.0), (sx * 19.45, 2.4)]:
-                    add_box(f"RampLampPost_{sx}_{ry}_{edge}_{end_x}", (0.18, 0.18, 0.96), (end_x, ey, end_z + 0.48), mat=m_steel, bevel=0.02, group=ramp_objs)
-                    add_sphere(f"RampLampBulb_{sx}_{ry}_{edge}_{end_x}", 0.085, (end_x, ey, end_z + 1.00), mat=m_amber, segs=8, rings=6, group=ramp_objs)
+                for end_x, end_z in [(sx * 38.05, 0.0), (sx * 43.95, 2.4)]:
+                    add_box(f"RampLampPost_{sx}_{ry}_{edge}_{end_x}", (0.20, 0.20, 1.02), (end_x, ey, end_z + 0.51), mat=m_steel, bevel=0.02, group=ramp_objs)
+                    add_sphere(f"RampLampBulb_{sx}_{ry}_{edge}_{end_x}", 0.095, (end_x, ey, end_z + 1.08), mat=m_amber, segs=8, rings=6, group=ramp_objs)
 
-    # 6. West & East High-Ground Fortified Plateaus (|x| >= 19.5, z = 2.4)
+    # 6. Natural Expansion Landing Pads at (±24, ±44) (z = 0.0) + West/East Main Base Plateaus (|x| >= 44.0, z = 2.4)
     for sx in (-1, 1):
-        # Matte painted octagonal landing-pad stencil markings (ZERO emission, flush at z=2.408)
-        for bay_y in (-6.2, 6.2):
-            bx = sx * 24.8
-            r_outer = 4.15
+        for sy in (-1, 1):
+            ex, ey = sx * 24.0, sy * 44.0
             for k in range(8):
                 a0 = (k + 0.5) * (math.pi / 4.0)
                 a1 = (k + 1.5) * (math.pi / 4.0)
-                p0 = (bx + math.cos(a0) * r_outer, bay_y + math.sin(a0) * r_outer)
-                p1 = (bx + math.cos(a1) * r_outer, bay_y + math.sin(a1) * r_outer)
+                p0 = (ex + math.cos(a0) * 5.0, ey + math.sin(a0) * 5.0)
+                p1 = (ex + math.cos(a1) * 5.0, ey + math.sin(a1) * 5.0)
                 mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
                 seg_l = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
                 ang = math.atan2(-(p1[1] - p0[1]), p1[0] - p0[0])
-                add_box(f"PadStencilOut_{sx}_{bay_y}_{k}", (seg_l + 0.06, 0.16, 0.016), (mx, my, 2.408), rot=(0, 0, ang), mat=m_stencil, group=plateau_objs)
-            # Inner square tactical bay stencil
-            r_in = 1.95
-            for k in range(4):
-                a0 = (k + 0.5) * (math.pi / 2.0)
-                a1 = (k + 1.5) * (math.pi / 2.0)
-                p0 = (bx + math.cos(a0) * r_in, bay_y + math.sin(a0) * r_in)
-                p1 = (bx + math.cos(a1) * r_in, bay_y + math.sin(a1) * r_in)
-                mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
-                seg_l = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-                ang = math.atan2(-(p1[1] - p0[1]), p1[0] - p0[0])
-                add_box(f"PadStencilIn_{sx}_{bay_y}_{k}", (seg_l + 0.04, 0.12, 0.016), (mx, my, 2.408), rot=(0, 0, ang), mat=m_stencil, group=plateau_objs)
+                add_box(f"ExpPadStencil_{sx}_{sy}_{k}", (seg_l + 0.06, 0.16, 0.016), (mx, my, 0.008), rot=(0, 0, ang), mat=m_stencil, group=basin_objs)
 
-        # Continuous Fortified Cliff-Edge Parapet Walls along |x| = 19.25 (outside ramp mouths)
-        parapet_spans = [(-20.8, -11.75), (-4.25, 4.25), (11.75, 20.8)]
+        # Main HQ Landing Pad Stencil at (±62.0, 0.0)
+        bx, bay_y = sx * 62.0, 0.0
+        r_outer = 5.4
+        for k in range(8):
+            a0 = (k + 0.5) * (math.pi / 4.0)
+            a1 = (k + 1.5) * (math.pi / 4.0)
+            p0 = (bx + math.cos(a0) * r_outer, bay_y + math.sin(a0) * r_outer)
+            p1 = (bx + math.cos(a1) * r_outer, bay_y + math.sin(a1) * r_outer)
+            mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+            seg_l = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            ang = math.atan2(-(p1[1] - p0[1]), p1[0] - p0[0])
+            add_box(f"HqPadStencilOut_{sx}_{k}", (seg_l + 0.08, 0.18, 0.016), (mx, my, 2.408), rot=(0, 0, ang), mat=m_stencil, group=plateau_objs)
+
+        # Secondary Staging Pads on Plateaus (|x| = 52, y = ±18)
+        for bay_y in (-18.0, 18.0):
+            sbx = sx * 52.0
+            for k in range(8):
+                a0 = (k + 0.5) * (math.pi / 4.0)
+                a1 = (k + 1.5) * (math.pi / 4.0)
+                p0 = (sbx + math.cos(a0) * 3.8, bay_y + math.sin(a0) * 3.8)
+                p1 = (sbx + math.cos(a1) * 3.8, bay_y + math.sin(a1) * 3.8)
+                mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+                seg_l = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+                ang = math.atan2(-(p1[1] - p0[1]), p1[0] - p0[0])
+                add_box(f"StageStencil_{sx}_{bay_y}_{k}", (seg_l + 0.06, 0.15, 0.016), (mx, my, 2.408), rot=(0, 0, ang), mat=m_stencil, group=plateau_objs)
+
+        # Continuous Fortified Cliff-Edge Parapet Walls along |x| = 43.7 (outside ramp mouths)
+        parapet_spans = [(-56.0, -28.4), (-17.6, 17.6), (28.4, 56.0)]
         for sp_i, (y0, y1) in enumerate(parapet_spans):
             ym = 0.5 * (y0 + y1)
             ylen = y1 - y0
-            px = sx * 19.28
-            # Main poured concrete battlement wall
-            add_box(f"ParapetWall_{sx}_{sp_i}", (0.58, ylen, 0.78), (px, ym, 2.74), mat=m_concrete, bevel=0.05, group=plateau_objs)
-            # Steel top coping & handrail
-            add_box(f"ParapetCap_{sx}_{sp_i}", (0.66, ylen + 0.1, 0.10), (px, ym, 3.16), mat=m_steel, bevel=0.02, group=plateau_objs)
-            add_box(f"ParapetRail_{sx}_{sp_i}", (0.08, ylen, 0.07), (px + sx * 0.20, ym, 3.44), mat=m_trim, group=plateau_objs)
+            px = sx * 43.7
+            add_box(f"ParapetWall_{sx}_{sp_i}", (0.62, ylen, 0.80), (px, ym, 2.75), mat=m_concrete, bevel=0.05, group=plateau_objs)
+            add_box(f"ParapetCap_{sx}_{sp_i}", (0.72, ylen + 0.1, 0.10), (px, ym, 3.18), mat=m_steel, bevel=0.02, group=plateau_objs)
+            add_box(f"ParapetRail_{sx}_{sp_i}", (0.09, ylen, 0.08), (px + sx * 0.22, ym, 3.46), mat=m_trim, group=plateau_objs)
 
-            # Exterior cliff buttress piers descending down the cliff wall + perimeter warm post lamps
-            steps = max(2, int(round(ylen / 4.4)) + 1)
+            steps = max(3, int(round(ylen / 7.5)) + 1)
             for b_i in range(steps):
-                by = y0 + 0.4 + (ylen - 0.8) * (b_i / max(1, steps - 1))
-                add_box(f"CliffButtress_{sx}_{sp_i}_{b_i}", (0.85, 0.52, 2.85), (px - sx * 0.35, by, 1.55), mat=m_concrete, bevel=0.04, group=plateau_objs)
-                add_box(f"ParapetPost_{sx}_{sp_i}_{b_i}", (0.16, 0.16, 0.62), (px, by, 3.45), mat=m_steel, group=plateau_objs)
-                add_sphere(f"ParapetBulb_{sx}_{sp_i}_{b_i}", 0.08, (px, by, 3.80), mat=m_amber, segs=8, rings=6, group=plateau_objs)
+                by = y0 + 0.6 + (ylen - 1.2) * (b_i / max(1, steps - 1))
+                add_box(f"CliffButtress_{sx}_{sp_i}_{b_i}", (0.95, 0.58, 2.85), (px - sx * 0.40, by, 1.55), mat=m_concrete, bevel=0.04, group=plateau_objs)
+                add_box(f"ParapetPost_{sx}_{sp_i}_{b_i}", (0.18, 0.18, 0.64), (px, by, 3.46), mat=m_steel, group=plateau_objs)
+                add_sphere(f"ParapetBulb_{sx}_{sp_i}_{b_i}", 0.085, (px, by, 3.82), mat=m_amber, segs=8, rings=6, group=plateau_objs)
 
-        # Back-perimeter concrete retaining curb along plateau rear (|x| = 30.8) & N/S sides (|y| = 21.0)
-        add_box(f"RearCurb_{sx}", (0.55, 42.0, 0.48), (sx * 30.8, 0.0, 2.64), mat=m_concrete, bevel=0.04, group=plateau_objs)
+        # Back-perimeter concrete retaining curb along plateau rear (|x| = 78.2) & N/S sides (|y| = 56.5)
+        add_box(f"RearCurb_{sx}", (0.65, 113.0, 0.52), (sx * 78.2, 0.0, 2.66), mat=m_concrete, bevel=0.04, group=plateau_objs)
         for sy in (-1, 1):
-            add_box(f"SideCurb_{sx}_{sy}", (11.6, 0.55, 0.48), (sx * 25.0, sy * 21.0, 2.64), mat=m_concrete, bevel=0.04, group=plateau_objs)
+            add_box(f"SideCurb_{sx}_{sy}", (34.5, 0.65, 0.52), (sx * 61.0, sy * 56.5, 2.66), mat=m_concrete, bevel=0.04, group=plateau_objs)
 
-        # Detailed Ribbed Armored Hangar Bunkers at back corners & rear-center (outside unit spawn zone)
-        hangar_spots = [(sx * 30.1, -15.6), (sx * 30.1, 15.6), (sx * 31.3, 0.0)]
+        # Detailed Ribbed Armored Hangar Bunkers at back rear edges (clear of resource arc at |x|=71)
+        hangar_spots = [(sx * 76.5, -36.0), (sx * 76.5, 36.0), (sx * 77.0, 0.0)]
         for h_i, (hx, hy) in enumerate(hangar_spots):
-            add_box(f"HangarHull_{sx}_{h_i}", (3.8, 5.2, 2.05), (hx, hy, 3.42), mat=m_concrete, bevel=0.10, group=plateau_objs)
-            add_box(f"HangarCap_{sx}_{h_i}", (3.2, 4.5, 0.55), (hx, hy, 4.65), mat=m_steel, bevel=0.06, group=plateau_objs)
-            # 4 Heavy roof structural ribs
+            add_box(f"HangarHull_{sx}_{h_i}", (3.8, 5.6, 2.15), (hx, hy, 3.45), mat=m_concrete, bevel=0.10, group=plateau_objs)
+            add_box(f"HangarCap_{sx}_{h_i}", (3.2, 4.9, 0.58), (hx, hy, 4.75), mat=m_steel, bevel=0.06, group=plateau_objs)
             for r_i in range(4):
-                ry_off = hy - 1.65 + r_i * 1.10
-                add_box(f"HangarRib_{sx}_{h_i}_{r_i}", (4.05, 0.34, 2.25), (hx, ry_off, 3.52), mat=m_trim, bevel=0.04, group=plateau_objs)
-            # Dark recessed corrugated steel blast door (NOT glowing orange!)
+                ry_off = hy - 1.80 + r_i * 1.20
+                add_box(f"HangarRib_{sx}_{h_i}_{r_i}", (4.05, 0.36, 2.35), (hx, ry_off, 3.55), mat=m_trim, bevel=0.04, group=plateau_objs)
             door_x = hx - sx * 1.88
-            add_box(f"HangarDoorFrame_{sx}_{h_i}", (0.32, 2.6, 1.48), (door_x, hy, 3.12), mat=m_steel, bevel=0.04, group=plateau_objs)
-            add_box(f"HangarDoor_{sx}_{h_i}", (0.16, 2.1, 1.24), (door_x + sx * 0.04, hy, 3.02), mat=m_obsidian, group=plateau_objs)
-            # Tiny warm doorway sconce bulbs
-            for s_y in (-1.45, 1.45):
-                add_sphere(f"HangarSconce_{sx}_{h_i}_{s_y}", 0.075, (door_x - sx * 0.14, hy + s_y, 3.68), mat=m_amber, segs=8, rings=6, group=plateau_objs)
+            add_box(f"HangarDoorFrame_{sx}_{h_i}", (0.32, 2.8, 1.54), (door_x, hy, 3.15), mat=m_steel, bevel=0.04, group=plateau_objs)
+            add_box(f"HangarDoor_{sx}_{h_i}", (0.16, 2.3, 1.28), (door_x + sx * 0.04, hy, 3.04), mat=m_obsidian, group=plateau_objs)
+            for s_y in (-1.55, 1.55):
+                add_sphere(f"HangarSconce_{sx}_{h_i}_{s_y}", 0.08, (door_x - sx * 0.14, hy + s_y, 3.72), mat=m_amber, segs=8, rings=6, group=plateau_objs)
 
-        # 2 Open-Lattice Steel Truss Gantry Cranes per plateau (|x|=29.2, |y|=9.2)
-        for c_i, cy in enumerate((-9.2, 9.2)):
-            build_gantry_crane(f"{sx}_{c_i}", sx * 29.2, cy, sx, m_steel, m_trim, m_amber, plateau_objs)
+        # 2 Open-Lattice Steel Truss Gantry Cranes per plateau (|x|=75.2, |y|=20)
+        for c_i, cy in enumerate((-20.0, 20.0)):
+            build_gantry_crane(f"{sx}_{c_i}", sx * 75.2, cy, sx, m_steel, m_trim, m_amber, plateau_objs)
 
         # Weathered Shipping Containers, Crates, Fuel Drums & Barriers along outer edges
         for sy in (-1, 1):
-            # Ribbed shipping container
-            cx_c, cy_c = sx * 28.4, sy * 13.2
-            add_box(f"Container_{sx}_{sy}", (2.1, 1.15, 1.05), (cx_c, cy_c, 2.92), rot=(0, 0, 0.18 * sx * sy), mat=m_steel, bevel=0.04, group=plateau_objs)
+            cx_c, cy_c = sx * 73.5, sy * 46.0
+            add_box(f"Container_{sx}_{sy}", (2.4, 1.25, 1.15), (cx_c, cy_c, 2.95), rot=(0, 0, 0.18 * sx * sy), mat=m_steel, bevel=0.04, group=plateau_objs)
             for rib_k in range(4):
-                rx = cx_c + (-0.75 + rib_k * 0.50)
-                add_box(f"ContainerRib_{sx}_{sy}_{rib_k}", (0.10, 1.22, 1.08), (rx, cy_c, 2.92), rot=(0, 0, 0.18 * sx * sy), mat=m_trim, group=plateau_objs)
-            # Cargo crates + fuel drums
-            add_box(f"CrateA_{sx}_{sy}", (0.95, 0.85, 0.72), (sx * 26.2, sy * 14.4, 2.76), rot=(0, 0, -0.22), mat=m_trim, bevel=0.04, group=plateau_objs)
-            add_box(f"CrateB_{sx}_{sy}", (0.72, 0.72, 0.56), (sx * 25.1, sy * 15.1, 2.68), rot=(0, 0, 0.35), mat=m_concrete, bevel=0.03, group=plateau_objs)
-            add_cyl(f"DrumA_{sx}_{sy}", 0.24, 0.24, 0.72, 10, (sx * 28.1, sy * 5.2, 2.76), mat=m_trim, group=plateau_objs)
-            add_cyl(f"DrumB_{sx}_{sy}", 0.24, 0.24, 0.72, 10, (sx * 28.5, sy * 4.7, 2.76), mat=m_steel, group=plateau_objs)
-            # Low concrete Jersey barriers near plateau corners
-            add_box(f"Barrier_{sx}_{sy}", (0.48, 1.9, 0.52), (sx * 22.8, sy * 14.8, 2.66), rot=(0, 0, 0.4 * sy * sx), mat=m_concrete, bevel=0.05, group=plateau_objs)
+                rx = cx_c + (-0.85 + rib_k * 0.55)
+                add_box(f"ContainerRib_{sx}_{sy}_{rib_k}", (0.11, 1.32, 1.18), (rx, cy_c, 2.95), rot=(0, 0, 0.18 * sx * sy), mat=m_trim, group=plateau_objs)
+            add_box(f"CrateA_{sx}_{sy}", (1.05, 0.95, 0.78), (sx * 70.0, sy * 48.0, 2.78), rot=(0, 0, -0.22), mat=m_trim, bevel=0.04, group=plateau_objs)
+            add_box(f"CrateB_{sx}_{sy}", (0.78, 0.78, 0.60), (sx * 68.5, sy * 49.0, 2.70), rot=(0, 0, 0.35), mat=m_concrete, bevel=0.03, group=plateau_objs)
+            add_cyl(f"DrumA_{sx}_{sy}", 0.26, 0.26, 0.76, 10, (sx * 74.0, sy * 15.0, 2.78), mat=m_trim, group=plateau_objs)
+            add_cyl(f"DrumB_{sx}_{sy}", 0.26, 0.26, 0.76, 10, (sx * 74.5, sy * 14.3, 2.78), mat=m_steel, group=plateau_objs)
+            add_box(f"Barrier_{sx}_{sy}", (0.52, 2.2, 0.56), (sx * 54.0, sy * 48.0, 2.68), rot=(0, 0, 0.4 * sy * sx), mat=m_concrete, bevel=0.05, group=plateau_objs)
 
-    # 7. Stratified Volcanic Basalt Cliff Formations along Interior Ridges & Canyon Margins
+    # 7. Stratified Volcanic Basalt Cliff Formations along Interior Ridges & Basin Canyon Margins
     interior_cliffs = [
-        (-16.9, -20.8, (1.8, 2.2, 1.9), 11),
-        (-17.2, -15.4, (2.0, 2.4, 2.1), 23),
-        (-16.9, -2.0, (1.6, 1.8, 1.9), 37),
-        (-17.1, 2.0, (1.7, 1.9, 1.9), 41),
-        (-17.1, 15.4, (2.0, 2.4, 2.0), 53),
-        (-16.9, 20.8, (1.8, 2.1, 1.9), 67),
-        (16.9, -20.8, (1.8, 2.2, 1.9), 73),
-        (17.2, -15.4, (2.0, 2.4, 2.0), 89),
-        (16.9, -2.0, (1.6, 1.9, 1.9), 97),
-        (17.1, 2.0, (1.7, 1.8, 1.9), 103),
-        (17.2, 15.4, (2.0, 2.4, 2.1), 113),
-        (16.8, 20.8, (1.8, 2.1, 1.9), 127),
-        # Chasm margin outcrops flanking North & South edges of central basin (clear of pylons/ramps)
-        (-11.4, -18.2, (2.4, 2.0, 1.7), 141),
-        (11.4, -18.2, (2.4, 2.0, 1.7), 153),
-        (-11.2, 18.2, (2.3, 1.9, 1.4), 167),
-        (11.2, 18.2, (2.3, 1.9, 1.4), 179),
+        (-41.0, -52.0, (2.2, 2.8, 2.0), 11),
+        (-41.2, -38.0, (2.4, 3.0, 2.1), 23),
+        (-41.0, -8.0, (2.1, 2.6, 2.0), 37),
+        (-41.1, 8.0, (2.1, 2.6, 2.0), 41),
+        (-41.2, 38.0, (2.4, 3.0, 2.1), 53),
+        (-41.0, 52.0, (2.2, 2.8, 2.0), 67),
+        (41.0, -52.0, (2.2, 2.8, 2.0), 73),
+        (41.2, -38.0, (2.4, 3.0, 2.1), 89),
+        (41.0, -8.0, (2.1, 2.6, 2.0), 97),
+        (41.1, 8.0, (2.1, 2.6, 2.0), 103),
+        (41.2, 38.0, (2.4, 3.0, 2.1), 113),
+        (41.0, 52.0, (2.2, 2.8, 2.0), 127),
+        # Outer canyon corner outcrops clear of natural expansions (±24, ±44)
+        (-8.0, -55.0, (3.2, 2.4, 1.9), 141),
+        (8.0, -55.0, (3.2, 2.4, 1.9), 153),
+        (-8.0, 55.0, (3.0, 2.2, 1.6), 167),
+        (8.0, 55.0, (3.0, 2.2, 1.6), 179),
     ]
     for idx, (rx, ry, sc, sd) in enumerate(interior_cliffs):
         create_rock_cluster(f"CliffRock_{idx}", (rx, ry, 1.20), sc, sd, m_rock, subdivs=3, group=cliff_objs)
 
-    # 8. Skyline Orbital Radar Dishes & Lattice Comms Towers cleanly perched on NW & NE Terraced Mesas
-    nw_z = surrounding_terrain_height(-20.0, -31.0)
-    ne_z = surrounding_terrain_height(20.0, -31.0)
-    build_radar_station("NW_Main", -20.0, -31.0, nw_z, 1, m_concrete, m_steel, m_trim, skyline_objs)
-    build_radar_station("NE_Main", 20.0, -31.0, ne_z, -1, m_concrete, m_steel, m_trim, skyline_objs)
+    # 8. Skyline Orbital Radar Dishes & Lattice Comms Towers on NW & NE Terraced Mesas
+    nw_z = surrounding_terrain_height(-46.0, -70.0)
+    ne_z = surrounding_terrain_height(46.0, -70.0)
+    build_radar_station("NW_Main", -46.0, -70.0, nw_z, 1, m_concrete, m_steel, m_trim, skyline_objs)
+    build_radar_station("NE_Main", 46.0, -70.0, ne_z, -1, m_concrete, m_steel, m_trim, skyline_objs)
 
-    # Secondary smaller dish + lattice comms towers flanking the mesas
     for side, sx, mz in [("W", -1, nw_z), ("E", 1, ne_z)]:
-        t_z = surrounding_terrain_height(sx * 26.5, -29.5)
-        build_lattice_tower(f"MesaTower_{side}", sx * 26.5, -29.5, t_z - 0.1, 6.2, m_steel, m_trim, skyline_objs)
-        on_z = surrounding_terrain_height(sx * 35.5, -24.5)
-        os_z = surrounding_terrain_height(sx * 36.2, 14.5)
-        build_lattice_tower(f"OuterTowerN_{side}", sx * 35.5, -24.5, on_z - 0.1, 6.6, m_steel, m_trim, skyline_objs)
-        build_lattice_tower(f"OuterTowerS_{side}", sx * 36.2, 14.5, os_z - 0.1, 5.4, m_steel, m_trim, skyline_objs)
-        # Small secondary dish
-        sd_z = surrounding_terrain_height(sx * 14.8, -30.5)
-        add_cyl(f"SecDishPed_{side}", 0.7, 0.5, 1.4, 8, (sx * 14.8, -30.5, sd_z + 0.6), mat=m_steel, group=skyline_objs)
-        add_cyl(f"SecDishBowl_{side}", 0.1, 1.35, 0.35, 12, (sx * 14.8, -30.5, sd_z + 1.5), rot=(0.55, -0.35 * sx, 0), mat=m_trim, group=skyline_objs)
+        t_z = surrounding_terrain_height(sx * 64.0, -68.0)
+        build_lattice_tower(f"MesaTower_{side}", sx * 64.0, -68.0, t_z - 0.1, 7.8, m_steel, m_trim, skyline_objs)
+        on_z = surrounding_terrain_height(sx * 86.0, -52.0)
+        os_z = surrounding_terrain_height(sx * 86.0, 32.0)
+        build_lattice_tower(f"OuterTowerN_{side}", sx * 86.0, -52.0, on_z - 0.1, 8.2, m_steel, m_trim, skyline_objs)
+        build_lattice_tower(f"OuterTowerS_{side}", sx * 86.0, 32.0, os_z - 0.1, 6.8, m_steel, m_trim, skyline_objs)
+        sd_z = surrounding_terrain_height(sx * 34.0, -70.0)
+        add_cyl(f"SecDishPed_{side}", 0.85, 0.65, 1.7, 8, (sx * 34.0, -70.0, sd_z + 0.75), mat=m_steel, group=skyline_objs)
+        add_cyl(f"SecDishBowl_{side}", 0.12, 1.65, 0.42, 12, (sx * 34.0, -70.0, sd_z + 1.85), rot=(0.55, -0.35 * sx, 0), mat=m_trim, group=skyline_objs)
 
     # Batch static mesh groups cleanly to minimize draw calls
     join_group("Sector09_BasinArch", basin_objs)

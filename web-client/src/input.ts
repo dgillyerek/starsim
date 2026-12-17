@@ -1,6 +1,6 @@
 import { SoundEngine } from './audio';
 import { RtsRenderer } from './renderer';
-import { SimBridge, UnitKind } from './simBridge';
+import { BuildingKind, isHarvesterKind, ResourceKind, SimBridge, UnitKind } from './simBridge';
 
 export type CursorCommandMode = 'normal' | 'attack' | 'patrol';
 
@@ -49,10 +49,45 @@ export class RtsInput {
   selectAllPlayerUnits(): void {
     this.selectedIds.clear();
     for (const u of this.renderer.lastRenderedUnits.values()) {
-      if (u.team === 0) {
+      if (u.team === 0 && !isHarvesterKind(u.kind)) {
         this.selectedIds.add(u.id);
       }
     }
+    if (this.selectedIds.size === 0) {
+      for (const u of this.renderer.lastRenderedUnits.values()) {
+        if (u.team === 0) {
+          this.selectedIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  selectHarvesters(centerCam = false): void {
+    this.selectedIds.clear();
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const u of this.renderer.lastRenderedUnits.values()) {
+      if (u.team === 0 && isHarvesterKind(u.kind)) {
+        this.selectedIds.add(u.id);
+        sx += u.x;
+        sy += u.y;
+        count++;
+      }
+    }
+    if (centerCam && count > 0) {
+      this.renderer.centerCamera(sx / count, sy / count);
+    }
+  }
+
+  centerCameraOnHq(): void {
+    for (const b of this.renderer.lastBuildings.values()) {
+      if (b.team === 0 && b.kind === BuildingKind.CommandHQ) {
+        this.renderer.centerCamera(b.x, b.y);
+        return;
+      }
+    }
+    this.renderer.centerCamera(-62, 0);
   }
 
   pruneDeadSelections(): void {
@@ -247,6 +282,15 @@ export class RtsInput {
         this.selectAllPlayerUnits();
         return;
       }
+      if (key === 'w' && !e.ctrlKey) {
+        this.selectHarvesters(true);
+        return;
+      }
+      if (e.code === 'Home' || e.code === 'Backspace') {
+        e.preventDefault();
+        this.centerCameraOnHq();
+        return;
+      }
       if (key === 'z') {
         this.toggleShowcaseOnSelection();
         return;
@@ -366,6 +410,40 @@ export class RtsInput {
     return bestId;
   }
 
+  private pickResourceAt(clientX: number, clientY: number): { id: number; kind: number; x: number; y: number; z: number } | null {
+    const world = this.renderer.screenToGround(clientX, clientY);
+    if (!world) return null;
+    let best: { id: number; kind: number; x: number; y: number; z: number } | null = null;
+    let bestDist = Infinity;
+    for (const r of this.renderer.lastResources.values()) {
+      if (r.amountRatio <= 0.001) continue;
+      const d = Math.hypot(r.x - world.x, r.y - world.y);
+      const hitRadius = r.radius + 1.1;
+      if (d <= hitRadius && d < bestDist) {
+        bestDist = d;
+        best = { id: r.id, kind: r.kind, x: r.x, y: r.y, z: r.z };
+      }
+    }
+    return best;
+  }
+
+  private pickBuildingAt(clientX: number, clientY: number, teamFilter?: number): { id: number; x: number; y: number; z: number } | null {
+    const world = this.renderer.screenToGround(clientX, clientY);
+    if (!world) return null;
+    let best: { id: number; x: number; y: number; z: number } | null = null;
+    let bestDist = Infinity;
+    for (const b of this.renderer.lastBuildings.values()) {
+      if (teamFilter !== undefined && b.team !== teamFilter) continue;
+      const d = Math.hypot(b.x - world.x, b.y - world.y);
+      const hitRadius = b.radius + 0.8;
+      if (d <= hitRadius && d < bestDist) {
+        bestDist = d;
+        best = { id: b.id, x: b.x, y: b.y, z: b.z };
+      }
+    }
+    return best;
+  }
+
   private finishSingleSelect(clientX: number, clientY: number, shift: boolean): void {
     const picked = this.pickUnitAt(clientX, clientY, 0);
     if (picked === null) {
@@ -445,6 +523,42 @@ export class RtsInput {
       const target = this.renderer.lastRenderedUnits.get(enemyId);
       if (target) this.renderer.spawnGroundPing(target.x, target.y, 0xff4655, target.z);
       this.audio.playCommand('attack');
+      this.recordAction();
+      return;
+    }
+
+    const enemyBldg = this.pickBuildingAt(clientX, clientY, 1);
+    if (enemyBldg !== null) {
+      this.sim.cmdAttackBuilding(ids, enemyBldg.id, 0);
+      this.renderer.spawnGroundPing(enemyBldg.x, enemyBldg.y, 0xff4655, enemyBldg.z);
+      this.audio.playCommand('attack');
+      this.recordAction();
+      return;
+    }
+
+    const resNode = this.pickResourceAt(clientX, clientY);
+    if (resNode !== null) {
+      const harvIds: number[] = [];
+      const armyIds: number[] = [];
+      for (const id of ids) {
+        const u = this.renderer.lastRenderedUnits.get(id);
+        if (u && isHarvesterKind(u.kind)) harvIds.push(id);
+        else armyIds.push(id);
+      }
+      if (harvIds.length > 0) {
+        this.sim.cmdGather(harvIds, resNode.id, 0);
+      }
+      if (armyIds.length > 0) {
+        this.sim.cmdMove(armyIds, resNode.x, resNode.y, 0);
+      }
+      const pingCol =
+        resNode.kind === ResourceKind.Alloy
+          ? 0xffb845
+          : resNode.kind === ResourceKind.Flux
+            ? 0x32e6ff
+            : 0xd85eff;
+      this.renderer.spawnGroundPing(resNode.x, resNode.y, pingCol, resNode.z);
+      this.audio.playCommand('move');
       this.recordAction();
       return;
     }

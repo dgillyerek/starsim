@@ -6,16 +6,51 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
+  ArenaBounds,
+  BUILDING_STRIDE,
+  BuildingKind,
   EVENT_STRIDE,
+  Faction,
+  isHarvesterKind,
   LINK_STRIDE,
   OBSTACLE_STRIDE,
   PROJ_STRIDE,
+  RESOURCE_STRIDE,
+  ResourceKind,
   SimEventKind,
   UNIT_STRIDE,
   UnitKind,
   ZONE_STRIDE,
   ZoneKind,
 } from './simBridge';
+
+export interface RenderedResourceInfo {
+  id: number;
+  kind: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  amountRatio: number;
+  claimedBy: number;
+}
+
+export interface RenderedBuildingInfo {
+  id: number;
+  team: number;
+  faction: number;
+  kind: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  hpRatio: number;
+  shieldRatio: number;
+  targetNodeId: number;
+  trainProgress: number;
+  queueLen: number;
+  activeTrainKind: number;
+}
 
 export interface RenderedUnitInfo {
   id: number;
@@ -62,6 +97,7 @@ interface UnitVisual {
   clawR?: THREE.Object3D;
   sacNode?: THREE.Object3D;
   ventsNode?: THREE.Object3D;
+  cargoMesh?: THREE.Mesh;
   selRing: THREE.Mesh;
   teamRing: THREE.Mesh;
   holdRing: THREE.Mesh;
@@ -140,6 +176,9 @@ const MODEL_PATHS: Record<number, string> = {
   [UnitKind.NyxLasher]: '/assets/models/xenovir_nyx.glb',
   [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper.glb',
   [UnitKind.MawLeviathan]: '/assets/models/xenovir_maw.glb',
+  [UnitKind.ScavengerRig]: '/assets/models/vanguard_scavenger.glb',
+  [UnitKind.FabricatorDrone]: '/assets/models/axiom_fabricator.glb',
+  [UnitKind.SporeForager]: '/assets/models/xenovir_forager.glb',
 };
 
 const TEAM_COLORS = {
@@ -166,6 +205,19 @@ export class RtsRenderer {
   private terrainRaycastMeshes: THREE.Object3D[] = [];
   private unitVisuals = new Map<number, UnitVisual>();
   private projVisuals = new Map<number, ProjVisual>();
+  private resourceGroup = new THREE.Group();
+  private resourceVisuals = new Map<number, { root: THREE.Group; core: THREE.Object3D; ring?: THREE.Object3D; radius: number; kind: number }>();
+  private buildingGroup = new THREE.Group();
+  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number }>();
+  private sunLight!: THREE.DirectionalLight;
+  private bounds: ArenaBounds = {
+    halfW: 80,
+    halfH: 60,
+    basinEdgeX: 38,
+    plateauEdgeX: 44,
+    rampYMin: 18,
+    rampYMax: 28,
+  };
   private zoneGroup = new THREE.Group();
   private zoneMeshes: THREE.Mesh[] = [];
   private linkLines!: THREE.LineSegments;
@@ -183,8 +235,8 @@ export class RtsRenderer {
   private hpBars = new Map<number, HpBarDom>();
   private alwaysShowHp = false;
 
-  camTarget = new THREE.Vector3(0, 0, 0);
-  camDist = 42;
+  camTarget = new THREE.Vector3(-56, 0.8, 0);
+  camDist = 48;
   camYaw = 0;
   camPitch = THREE.MathUtils.degToRad(50);
   private screenShake = 0;
@@ -208,16 +260,18 @@ export class RtsRenderer {
   readonly lastRenderedUnits = new Map<number, RenderedUnitInfo>();
   readonly lastObstacles: RenderedObstacleInfo[] = [];
   readonly lastZones: RenderedZoneInfo[] = [];
+  readonly lastResources = new Map<number, RenderedResourceInfo>();
+  readonly lastBuildings = new Map<number, RenderedBuildingInfo>();
 
   constructor(canvas: HTMLCanvasElement, hpLayer: HTMLElement) {
     this.hpLayer = hpLayer;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x141926);
-    this.scene.fog = new THREE.Fog(0x192030, 56, 145);
+    this.scene.fog = new THREE.Fog(0x192030, 96, 290);
 
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 300);
+    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 520);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -256,6 +310,8 @@ export class RtsRenderer {
     this.setupBasinMist();
 
     this.scene.add(this.levelGroup);
+    this.scene.add(this.resourceGroup);
+    this.scene.add(this.buildingGroup);
     this.scene.add(this.zoneGroup);
     this.updateCameraTransform();
   }
@@ -363,7 +419,7 @@ export class RtsRenderer {
       fog: false,
       depthWrite: false,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(185, 32, 20), mat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(390, 32, 20), mat);
     this.scene.add(this.skyDome);
   }
 
@@ -675,40 +731,41 @@ export class RtsRenderer {
     const hemi = new THREE.HemisphereLight(0x9bb4de, 0x28262e, 1.05);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff0dc, 2.15);
-    sun.position.set(26, 42, 22);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
-    sun.shadow.camera.near = 8;
-    sun.shadow.camera.far = 125;
-    const d = 44;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.04;
-    this.scene.add(sun);
+    this.sunLight = new THREE.DirectionalLight(0xfff0dc, 2.15);
+    this.sunLight.position.set(26, 44, 22);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.camera.near = 8;
+    this.sunLight.shadow.camera.far = 140;
+    const d = 48;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     const rim = new THREE.DirectionalLight(0x6e92cc, 0.72);
-    rim.position.set(-32, 18, -26);
+    rim.position.set(-48, 22, -38);
     this.scene.add(rim);
 
     // Central Orbital Relay Core cyan glow
-    this.relayLight = new THREE.PointLight(0x28d6ff, 9.0, 24, 1.6);
-    this.relayLight.position.set(0, 3.2, 0);
+    this.relayLight = new THREE.PointLight(0x28d6ff, 11.0, 38, 1.5);
+    this.relayLight.position.set(0, 3.8, 0);
     this.scene.add(this.relayLight);
 
-    // 4 subtle warm tungsten ramp pools + 2 parapet midpoint pools (zero lights on starting pads)
+    // 4 subtle warm tungsten ramp pools + 2 parapet midpoint pools
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const rampLight = new THREE.PointLight(0xff9638, 3.0, 11, 1.8);
-        rampLight.position.set(sx * 16.8, 2.3, sz * 8.0);
+        const rampLight = new THREE.PointLight(0xff9638, 3.4, 16, 1.7);
+        rampLight.position.set(sx * 41.0, 2.4, sz * 23.0);
         this.scene.add(rampLight);
       }
-      const parapetLight = new THREE.PointLight(0xffa042, 2.4, 9.5, 1.8);
-      parapetLight.position.set(sx * 19.2, 3.6, 0);
+      const parapetLight = new THREE.PointLight(0xffa042, 2.6, 14, 1.7);
+      parapetLight.position.set(sx * 43.5, 3.8, 0);
       this.scene.add(parapetLight);
     }
   }
@@ -746,12 +803,12 @@ export class RtsRenderer {
   }
 
   private setupAtmosphereDust(): void {
-    const count = 140;
+    const count = 260;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 68;
-      pos[i * 3 + 1] = 0.6 + Math.random() * 5.2;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      pos[i * 3] = (Math.random() - 0.5) * 168;
+      pos[i * 3 + 1] = 0.6 + Math.random() * 6.5;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 128;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -796,9 +853,9 @@ export class RtsRenderer {
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const layers = [
-      { y: 0.12, scale: 34, opacity: 0.42, rot: 0.0 },
-      { y: 0.28, scale: 38, opacity: 0.32, rot: 1.4 },
-      { y: 0.46, scale: 42, opacity: 0.22, rot: 2.8 },
+      { y: 0.14, scale: 74, opacity: 0.36, rot: 0.0 },
+      { y: 0.32, scale: 82, opacity: 0.26, rot: 1.4 },
+      { y: 0.52, scale: 90, opacity: 0.18, rot: 2.8 },
     ];
     for (const l of layers) {
       const mat = new THREE.MeshBasicMaterial({
@@ -863,38 +920,48 @@ export class RtsRenderer {
     this.bloomPass.setSize(width, height);
   }
 
+  setArenaBounds(bounds: ArenaBounds): void {
+    this.bounds = bounds;
+  }
+
   panCamera(dx: number, dz: number): void {
-    this.camTarget.x = THREE.MathUtils.clamp(this.camTarget.x + dx, -30, 30);
-    this.camTarget.z = THREE.MathUtils.clamp(this.camTarget.z + dz, -22, 22);
+    const limX = Math.max(20, this.bounds.halfW - 4);
+    const limY = Math.max(16, this.bounds.halfH - 4);
+    this.camTarget.x = THREE.MathUtils.clamp(this.camTarget.x + dx, -limX, limX);
+    this.camTarget.z = THREE.MathUtils.clamp(this.camTarget.z + dz, -limY, limY);
     this.updateCameraTransform();
   }
 
   centerCamera(x: number, y: number): void {
+    const limX = Math.max(20, this.bounds.halfW - 4);
+    const limY = Math.max(16, this.bounds.halfH - 4);
     this.camTarget.set(
-      THREE.MathUtils.clamp(x, -30, 30),
+      THREE.MathUtils.clamp(x, -limX, limX),
       0.8,
-      THREE.MathUtils.clamp(y, -22, 22),
+      THREE.MathUtils.clamp(y, -limY, limY),
     );
     this.updateCameraTransform();
   }
 
   zoomCamera(delta: number): void {
-    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 10, 68);
+    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 12, 95);
     this.updateCameraTransform();
   }
 
   toggleShowcaseAngle(focus?: { x: number; y: number }): void {
-    const close = this.camDist < 22;
-    this.camDist = close ? 42 : 16;
+    const close = this.camDist < 24;
+    this.camDist = close ? 48 : 16;
     this.camPitch = THREE.MathUtils.degToRad(close ? 50 : 32);
     if (!close && focus) {
+      const limX = Math.max(20, this.bounds.halfW - 4);
+      const limY = Math.max(16, this.bounds.halfH - 4);
       this.camTarget.set(
-        THREE.MathUtils.clamp(focus.x, -30, 30),
+        THREE.MathUtils.clamp(focus.x, -limX, limX),
         0.9,
-        THREE.MathUtils.clamp(focus.y, -22, 22),
+        THREE.MathUtils.clamp(focus.y, -limY, limY),
       );
     } else if (close) {
-      this.camTarget.set(0, 0.8, 0);
+      this.camTarget.set(-56, 0.8, 0);
     }
     this.updateCameraTransform();
   }
@@ -910,6 +977,11 @@ export class RtsRenderer {
       this.camTarget.z + Math.cos(this.camYaw) * horiz + sz,
     );
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    if (this.sunLight) {
+      this.sunLight.target.position.set(this.camTarget.x, 0, this.camTarget.z);
+      this.sunLight.position.set(this.camTarget.x + 26, 44, this.camTarget.z + 22);
+      this.sunLight.target.updateMatrixWorld();
+    }
     if (this.skyDome) {
       this.skyDome.position.set(this.camTarget.x, 0, this.camTarget.z);
     }
@@ -1056,6 +1128,23 @@ export class RtsRenderer {
       } else if (kind === SimEventKind.PounceOrShift) {
         this.spawnRing(x, z0, y, 1.0, 0xd45aff, 0.28);
         this.spawnRing(tx, z1, y, 1.1, 0x2df5c8, 0.28);
+      } else if (kind === SimEventKind.HarvestPulse) {
+        const resKind = Math.round(rad);
+        const col =
+          resKind === ResourceKind.Alloy
+            ? 0xffb845
+            : resKind === ResourceKind.Flux
+              ? 0x32e6ff
+              : 0xd85eff;
+        this.spawnTracer(x, z0 + 0.55, y, tx, z1 + 0.65, ty, col, 0.22);
+        this.spawnSparkBurst(tx, z1 + 0.55, ty, col, 3, 2.2, 10);
+      } else if (kind === SimEventKind.BuildingPlaced) {
+        const col = team === 0 ? 0x3ba6ff : 0xff465a;
+        this.spawnRing(x, z0, y, rad * 1.4, col, 0.42);
+        this.triggerLight(x, z0 + 1.0, y, col, 4.0, 0.25);
+      } else if (kind === SimEventKind.UnitTrained) {
+        const col = team === 0 ? 0x52ff9c : 0xff6b78;
+        this.spawnRing(x, z0, y, rad * 1.6, col, 0.35);
       }
     }
   }
@@ -1282,6 +1371,23 @@ export class RtsRenderer {
       }
     }
 
+    let cargoMesh: THREE.Mesh | undefined;
+    if (kind === UnitKind.ScavengerRig) {
+      cargoMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.20, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xffb845,
+          emissive: 0xffb845,
+          emissiveIntensity: 1.1,
+          roughness: 0.25,
+          metalness: 0.2,
+        }),
+      );
+      cargoMesh.position.set(-0.28, 0.64, 0);
+      cargoMesh.visible = false;
+      modelRoot.add(cargoMesh);
+    }
+
     this.scene.add(root);
     return {
       root,
@@ -1298,6 +1404,7 @@ export class RtsRenderer {
       clawR: modelRoot.getObjectByName('ClawR'),
       sacNode: modelRoot.getObjectByName('Sac'),
       ventsNode: modelRoot.getObjectByName('Vents'),
+      cargoMesh,
       selRing,
       teamRing,
       holdRing,
@@ -1347,6 +1454,10 @@ export class RtsRenderer {
     zoneCount: number,
     linkData: Float32Array,
     linkCount: number,
+    resData: Float32Array,
+    resCount: number,
+    bldgData: Float32Array,
+    bldgCount: number,
     selectedIds: ReadonlySet<number>,
     alpha: number,
     dt: number,
@@ -1355,6 +1466,9 @@ export class RtsRenderer {
     const aliveIds = new Set<number>();
     this.lastRenderedUnits.clear();
     this.renderer.shadowMap.enabled = unitCount <= 120;
+
+    this.syncResources(resData, resCount, elapsedSec, dt);
+    this.syncBuildings(bldgData, bldgCount, elapsedSec, dt);
 
     for (let i = 0; i < unitCount; i++) {
       const off = i * UNIT_STRIDE;
@@ -1476,7 +1590,20 @@ export class RtsRenderer {
         vis.recoil = Math.max(0, vis.recoil - dt * 0.9);
       }
       if (vis.weapon) {
-        vis.weapon.position.x = (kind === UnitKind.Valkyrie ? 0.35 : 0.24) - vis.recoil;
+        vis.weapon.position.x = (kind === UnitKind.Valkyrie ? 0.35 : kind === UnitKind.ScavengerRig ? 0.48 : 0.24) - vis.recoil;
+      }
+      if (vis.cargoMesh) {
+        if (isHarvesterKind(kind) && formMode > 0) {
+          vis.cargoMesh.visible = true;
+          const col =
+            formMode === 1 ? 0xffb845 : formMode === 2 ? 0x32e6ff : 0xd85eff;
+          const mat = vis.cargoMesh.material as THREE.MeshStandardMaterial;
+          mat.color.setHex(col);
+          mat.emissive.setHex(col);
+          vis.cargoMesh.rotation.y += dt * 1.8;
+        } else {
+          vis.cargoMesh.visible = false;
+        }
       }
 
       if (vis.mixer && vis.actions) {
@@ -1506,7 +1633,8 @@ export class RtsRenderer {
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||
         kind === UnitKind.NaniteWeaver ||
-        kind === UnitKind.VesperSlinger
+        kind === UnitKind.VesperSlinger ||
+        kind === UnitKind.FabricatorDrone
           ? Math.sin(elapsedSec * 4.2 + id) * 0.09
           : !vis.mixer && isMoving
             ? Math.abs(Math.sin(animPhase * 1.5)) * 0.055
@@ -1558,10 +1686,13 @@ export class RtsRenderer {
         this.unitVisuals.delete(id);
       }
     }
-    for (const [id, dom] of this.hpBars.entries()) {
-      if (!aliveIds.has(id)) {
+    for (const [key, dom] of this.hpBars.entries()) {
+      if (key > 0 && !aliveIds.has(key)) {
         dom.root.remove();
-        this.hpBars.delete(id);
+        this.hpBars.delete(key);
+      } else if (key < 0 && !this.lastBuildings.has(-key)) {
+        dom.root.remove();
+        this.hpBars.delete(key);
       }
     }
 
@@ -1616,7 +1747,7 @@ export class RtsRenderer {
     if (this.dustPoints) {
       this.dustPoints.rotation.y = elapsedSec * 0.015;
     }
-    const relayHover = 2.75 + Math.sin(elapsedSec * 2.1) * 0.14;
+    const relayHover = 3.45 + Math.sin(elapsedSec * 2.1) * 0.16;
     if (this.relayFloatNode) {
       this.relayFloatNode.position.y = relayHover;
       this.relayFloatNode.rotation.y = elapsedSec * 0.32;
@@ -1628,7 +1759,7 @@ export class RtsRenderer {
       this.relayArcsNode.scale.setScalar(arcPulse);
     }
     if (this.relayLight) {
-      this.relayLight.intensity = 9.0 + Math.sin(elapsedSec * 5.5) * 1.2;
+      this.relayLight.intensity = 11.0 + Math.sin(elapsedSec * 5.5) * 1.5;
     }
     for (let i = 0; i < this.basinMistMeshes.length; i++) {
       this.basinMistMeshes[i].rotation.z += dt * (i % 2 === 0 ? 1 : -1) * 0.018 * (i + 1);
@@ -1642,6 +1773,356 @@ export class RtsRenderer {
     }
 
     this.composer.render();
+  }
+
+  private createResourceVisual(kind: number, radius: number): { root: THREE.Group; core: THREE.Object3D; ring?: THREE.Object3D; radius: number; kind: number } {
+    const root = new THREE.Group();
+    const core = new THREE.Group();
+    root.add(core);
+    let ring: THREE.Object3D | undefined;
+
+    if (kind === ResourceKind.Alloy) {
+      // Ferrite Alloy: Dark basalt/iron ore cluster with glowing amber metallic crystal veins
+      const matRock = new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.85, metalness: 0.35 });
+      const matGold = new THREE.MeshStandardMaterial({
+        color: 0xffb338,
+        emissive: 0xd97412,
+        emissiveIntensity: 0.95,
+        roughness: 0.28,
+        metalness: 0.65,
+      });
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.05, 0.24, 7), matRock);
+      plinth.position.y = 0.12;
+      plinth.receiveShadow = true;
+      core.add(plinth);
+      for (let k = 0; k < 5; k++) {
+        const ang = (k * Math.PI * 2) / 5 + 0.3;
+        const dist = k === 0 ? 0 : radius * 0.42;
+        const h = k === 0 ? 1.15 : 0.72 + (k % 2) * 0.24;
+        const shard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.26, h, 5), matGold);
+        shard.position.set(Math.cos(ang) * dist, h * 0.45, Math.sin(ang) * dist);
+        shard.rotation.set(Math.sin(ang) * 0.24, ang, -Math.cos(ang) * 0.24);
+        shard.castShadow = true;
+        core.add(shard);
+      }
+    } else if (kind === ResourceKind.Flux) {
+      // Plasma Flux: Ionized geothermal vent crater with cyan glowing core column
+      const matRim = new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.6, metalness: 0.72 });
+      const matGlow = new THREE.MeshStandardMaterial({
+        color: 0x45f2ff,
+        emissive: 0x18d8ff,
+        emissiveIntensity: 1.8,
+        roughness: 0.15,
+        metalness: 0.1,
+      });
+      const crater = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.78, radius * 1.02, 0.36, 8), matRim);
+      crater.position.y = 0.18;
+      crater.castShadow = true;
+      crater.receiveShadow = true;
+      core.add(crater);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 1.05, 8), matGlow);
+      spout.position.y = 0.62;
+      core.add(spout);
+      const torus = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.58, 0.06, 8, 18), matGlow);
+      torus.rotation.x = Math.PI / 2;
+      torus.position.y = 0.92;
+      ring = torus;
+      root.add(torus);
+    } else {
+      // Resonance Crystal: Tall violet-magenta crystal cluster with orbiting gold harmonic ring
+      const matBase = new THREE.MeshStandardMaterial({ color: 0x1f192d, roughness: 0.75, metalness: 0.4 });
+      const matCrys = new THREE.MeshStandardMaterial({
+        color: 0xd85eff,
+        emissive: 0x9b24ff,
+        emissiveIntensity: 1.5,
+        roughness: 0.18,
+        metalness: 0.45,
+      });
+      const matHalo = new THREE.MeshBasicMaterial({ color: 0xffd269, transparent: true, opacity: 0.85 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.86, radius * 1.04, 0.28, 6), matBase);
+      base.position.y = 0.14;
+      base.receiveShadow = true;
+      core.add(base);
+      for (let k = 0; k < 5; k++) {
+        const ang = (k * Math.PI * 2) / 5;
+        const dist = k === 0 ? 0 : radius * 0.42;
+        const h = k === 0 ? 1.55 : 0.92 + (k % 2) * 0.30;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(k === 0 ? 0.28 : 0.20, h, 5), matCrys);
+        spire.position.set(Math.cos(ang) * dist, h * 0.48 + 0.12, Math.sin(ang) * dist);
+        spire.rotation.set(Math.sin(ang) * 0.26, ang, -Math.cos(ang) * 0.26);
+        spire.castShadow = true;
+        core.add(spire);
+      }
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.65, 0.045, 6, 20), matHalo);
+      halo.rotation.x = Math.PI / 2.3;
+      halo.position.y = 1.25;
+      ring = halo;
+      root.add(halo);
+    }
+
+    this.resourceGroup.add(root);
+    return { root, core, ring, radius, kind };
+  }
+
+  private syncResources(resData: Float32Array, resCount: number, elapsedSec: number, dt: number): void {
+    this.lastResources.clear();
+    const alive = new Set<number>();
+
+    for (let i = 0; i < resCount; i++) {
+      const off = i * RESOURCE_STRIDE;
+      const id = Math.round(resData[off]);
+      const kind = Math.round(resData[off + 1]);
+      const x = resData[off + 2];
+      const y = resData[off + 3];
+      const z = resData[off + 4];
+      const radius = resData[off + 5];
+      const amountRatio = resData[off + 6];
+      const claimedBy = Math.round(resData[off + 7]);
+
+      alive.add(id);
+      this.lastResources.set(id, { id, kind, x, y, z, radius, amountRatio, claimedBy });
+
+      let vis = this.resourceVisuals.get(id);
+      if (!vis) {
+        vis = this.createResourceVisual(kind, radius);
+        this.resourceVisuals.set(id, vis);
+      }
+      vis.root.position.set(x, z, y);
+      if (amountRatio <= 0.001) {
+        vis.root.visible = false;
+      } else {
+        vis.root.visible = true;
+        const sc = 0.45 + 0.55 * amountRatio;
+        vis.core.scale.setScalar(sc);
+        if (vis.ring) {
+          vis.ring.rotation.z += dt * 1.4;
+          if (kind === ResourceKind.Flux) {
+            vis.ring.position.y = 0.85 + Math.sin(elapsedSec * 3.5 + id) * 0.14;
+          }
+        }
+      }
+    }
+
+    for (const [id, vis] of this.resourceVisuals.entries()) {
+      if (!alive.has(id)) {
+        this.resourceGroup.remove(vis.root);
+        this.resourceVisuals.delete(id);
+      }
+    }
+  }
+
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number } {
+    const root = new THREE.Group();
+    const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
+    const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
+    let spin: THREE.Object3D | undefined;
+    let orb: THREE.Object3D | undefined;
+
+    if (kind === BuildingKind.CommandHQ) {
+      if (faction === Faction.Vanguard) {
+        const matHull = new THREE.MeshStandardMaterial({ color: 0x2c3645, roughness: 0.5, metalness: 0.68 });
+        const matDark = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.6, metalness: 0.72 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.04, 1.0, 8), matDark);
+        base.position.y = 0.5;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        root.add(base);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.1, 1.35, radius * 1.1), matHull);
+        upper.position.y = 1.45;
+        upper.castShadow = true;
+        root.add(upper);
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.45, radius * 0.52, 0.25, 8), matTrim);
+        pad.position.y = 2.22;
+        root.add(pad);
+        const radarSpin = new THREE.Group();
+        radarSpin.position.set(0, 2.6, 0);
+        const dish = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.75, 0.22, 0.16), matTrim);
+        radarSpin.add(dish);
+        root.add(radarSpin);
+        spin = radarSpin;
+      } else if (faction === Faction.Axiom) {
+        const matObs = new THREE.MeshStandardMaterial({ color: 0x10131c, roughness: 0.24, metalness: 0.85 });
+        const matGold = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.28, metalness: 0.88 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.8, radius * 1.0, 0.5, 6), matObs);
+        base.position.y = 0.25;
+        root.add(base);
+        for (let k = 0; k < 4; k++) {
+          const ang = (k * Math.PI) / 2 + Math.PI / 4;
+          const pylon = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.4, 4), matObs);
+          pylon.position.set(Math.cos(ang) * radius * 0.65, 1.2, Math.sin(ang) * radius * 0.65);
+          pylon.rotation.set(Math.sin(ang) * 0.25, ang, -Math.cos(ang) * 0.25);
+          pylon.castShadow = true;
+          root.add(pylon);
+        }
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.82, 0), matTrim);
+        core.position.y = 2.25;
+        orb = core;
+        root.add(core);
+        const gyro = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.55, 0.10, 8, 24), matGold);
+        gyro.position.y = 2.25;
+        spin = gyro;
+        root.add(gyro);
+      } else {
+        // Xenovir Brood Hive
+        const matChitin = new THREE.MeshStandardMaterial({ color: 0x2a123a, roughness: 0.42, metalness: 0.22 });
+        const matSac = new THREE.MeshStandardMaterial({ color: 0x24f0c2, emissive: 0x16c89e, emissiveIntensity: 1.4, roughness: 0.25 });
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.86, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), matChitin);
+        dome.scale.y = 0.9;
+        dome.castShadow = true;
+        root.add(dome);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), matSac);
+        crown.position.y = 2.05;
+        orb = crown;
+        root.add(crown);
+        for (let k = 0; k < 6; k++) {
+          const ang = (k * Math.PI * 2) / 6;
+          const rib = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.85, 5), matChitin);
+          rib.position.set(Math.cos(ang) * radius * 0.72, 0.85, Math.sin(ang) * radius * 0.72);
+          rib.rotation.set(Math.sin(ang) * 0.45, ang, -Math.cos(ang) * 0.45);
+          root.add(rib);
+        }
+      }
+    } else if (kind === BuildingKind.SiphonPylon) {
+      const matObs = new THREE.MeshStandardMaterial({ color: 0x141923, roughness: 0.26, metalness: 0.84 });
+      const matCyan = new THREE.MeshStandardMaterial({ color: 0x3ef2ff, emissive: 0x20d6ff, emissiveIntensity: 1.9, roughness: 0.15 });
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.62, 0.5, 6), matObs);
+      ped.position.y = 0.25;
+      root.add(ped);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.30, 1.45, 4), matObs);
+      spire.position.y = 1.1;
+      spire.castShadow = true;
+      root.add(spire);
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), matCyan);
+      crystal.position.y = 2.05;
+      orb = crystal;
+      root.add(crystal);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 6, 16), matTrim);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 1.5;
+      spin = ring;
+      root.add(ring);
+    } else {
+      // Xenovir BloomTendril
+      const matChitin = new THREE.MeshStandardMaterial({ color: 0x2b123e, roughness: 0.42, metalness: 0.2 });
+      const matBulb = new THREE.MeshStandardMaterial({ color: 0x2df5c8, emissive: 0x1dd8ae, emissiveIntensity: 1.5, roughness: 0.25 });
+      const mound = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), matChitin);
+      mound.scale.set(1.1, 0.55, 1.1);
+      mound.position.y = 0.15;
+      root.add(mound);
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.30, 1.25, 7), matChitin);
+      stalk.position.y = 0.8;
+      stalk.castShadow = true;
+      root.add(stalk);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), matBulb);
+      bulb.position.y = 1.52;
+      orb = bulb;
+      root.add(bulb);
+    }
+
+    const baseRing = new THREE.Mesh(this.thinRingGeo, new THREE.MeshBasicMaterial({ color: teamCol, side: THREE.DoubleSide, transparent: true, opacity: 0.5, depthWrite: false }));
+    baseRing.rotation.x = -Math.PI / 2;
+    baseRing.scale.setScalar(radius * 1.08);
+    baseRing.position.y = 0.04;
+    root.add(baseRing);
+
+    this.buildingGroup.add(root);
+    return { root, spin, orb, team, kind, faction };
+  }
+
+  private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number): void {
+    this.lastBuildings.clear();
+    const alive = new Set<number>();
+
+    for (let i = 0; i < bldgCount; i++) {
+      const off = i * BUILDING_STRIDE;
+      const id = Math.round(bldgData[off]);
+      const team = Math.round(bldgData[off + 1]);
+      const faction = Math.round(bldgData[off + 2]);
+      const kind = Math.round(bldgData[off + 3]);
+      const x = bldgData[off + 4];
+      const y = bldgData[off + 5];
+      const z = bldgData[off + 6];
+      const radius = bldgData[off + 7];
+      const hpRatio = bldgData[off + 8];
+      const shieldRatio = bldgData[off + 9];
+      const targetNodeId = Math.round(bldgData[off + 10]);
+      const trainProgress = bldgData[off + 11];
+      const queueLen = Math.round(bldgData[off + 12]);
+      const activeTrainKind = Math.round(bldgData[off + 13]);
+
+      alive.add(id);
+      this.lastBuildings.set(id, {
+        id,
+        team,
+        faction,
+        kind,
+        x,
+        y,
+        z,
+        radius,
+        hpRatio,
+        shieldRatio,
+        targetNodeId,
+        trainProgress,
+        queueLen,
+        activeTrainKind,
+      });
+
+      let vis = this.buildingVisuals.get(id);
+      if (vis && (vis.team !== team || vis.kind !== kind || vis.faction !== faction)) {
+        this.buildingGroup.remove(vis.root);
+        this.buildingVisuals.delete(id);
+        vis = undefined;
+      }
+      if (!vis) {
+        vis = this.createBuildingVisual(team, faction, kind, radius);
+        this.buildingVisuals.set(id, vis);
+      }
+      vis.root.position.set(x, z, y);
+      if (vis.spin) {
+        vis.spin.rotation.y += dt * 1.4;
+        if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ) {
+          vis.spin.rotation.x += dt * 0.9;
+        }
+      }
+      if (vis.orb) {
+        if (kind === BuildingKind.BloomTendril || faction === Faction.Xenovir) {
+          const p = 1.0 + Math.sin(elapsedSec * 4.5 + id) * 0.10;
+          vis.orb.scale.setScalar(p);
+        } else {
+          vis.orb.rotation.y -= dt * 2.0;
+        }
+      }
+
+      const hasShield = faction === Faction.Axiom;
+      const showHp = this.alwaysShowHp || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99) || kind === BuildingKind.CommandHQ;
+      const hpDom = this.getOrCreateHpBar(-id, team, hasShield);
+      if (showHp) {
+        const hOffset = kind === BuildingKind.CommandHQ ? 3.2 : 2.3;
+        const scr = this.worldToScreen(x, z + hOffset, y);
+        if (scr.visible) {
+          hpDom.root.style.display = 'block';
+          const barW = kind === BuildingKind.CommandHQ ? 64 : 34;
+          hpDom.root.style.width = `${barW}px`;
+          hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
+          hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
+          if (hasShield) {
+            hpDom.shieldFill.style.width = `${Math.round(shieldRatio * 100)}%`;
+          }
+        } else {
+          hpDom.root.style.display = 'none';
+        }
+      } else {
+        hpDom.root.style.display = 'none';
+      }
+    }
+
+    for (const [id, vis] of this.buildingVisuals.entries()) {
+      if (!alive.has(id)) {
+        this.buildingGroup.remove(vis.root);
+        this.buildingVisuals.delete(id);
+      }
+    }
   }
 
   private updateGroundZones(zoneData: Float32Array, zoneCount: number, elapsedSec: number): void {
@@ -1813,6 +2294,16 @@ export class RtsRenderer {
       dom.root.remove();
     }
     this.hpBars.clear();
+    for (const vis of this.resourceVisuals.values()) {
+      this.resourceGroup.remove(vis.root);
+    }
+    this.resourceVisuals.clear();
+    this.lastResources.clear();
+    for (const vis of this.buildingVisuals.values()) {
+      this.buildingGroup.remove(vis.root);
+    }
+    this.buildingVisuals.clear();
+    this.lastBuildings.clear();
     for (const pv of this.projVisuals.values()) {
       this.scene.remove(pv.mesh);
       (pv.mesh.material as THREE.Material).dispose();

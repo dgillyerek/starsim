@@ -1,18 +1,21 @@
+use crate::economy::find_building_idx_by_id;
 use crate::fixed::Fx;
 use crate::spatial::SpatialGrid;
 use crate::steering::MoveIntent;
 use crate::terrain::{steer_waypoint_for_cliffs, terrain_height};
 use crate::types::{
-    AttackPhase, DT, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent, SimEventKind,
-    TuningParams, Unit, UnitKind, ZoneKind,
+    AttackPhase, Building, DT, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent,
+    SimEventKind, TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind,
 };
 
 pub fn step_combat_and_orders(
     tick: u32,
     units: &mut Vec<Unit>,
+    buildings: &mut [Building],
     projectiles: &mut Vec<Projectile>,
     zones: &mut Vec<GroundZone>,
     mesh_links: &mut Vec<MeshLink>,
+    economies: &[TeamEconomy; 2],
     next_unit_id: &mut u32,
     next_proj_id: &mut u32,
     grid: &SpatialGrid,
@@ -106,6 +109,7 @@ pub fn step_combat_and_orders(
 
     // 1. Tick unit timers, shield/bloom regen, orders, and target acquisition
     let mut chosen_targets: Vec<Option<usize>> = vec![None; n];
+    let mut chosen_building_targets: Vec<Option<usize>> = vec![None; n];
     let mut mites_to_spawn: Vec<(u8, Fx, Fx, i32)> = Vec::new();
     let mut team_mites = [0usize; 2];
     for u in units.iter() {
@@ -289,6 +293,41 @@ pub fn step_combat_and_orders(
                             is_attacking_move: true,
                         };
                     }
+                } else if !units[i].kind.is_harvester() {
+                    if let Some(bi) = find_best_enemy_building(ux, uy, uteam, stats.aggro_range, buildings) {
+                        chosen_building_targets[i] = Some(bi);
+                        let tx = buildings[bi].x;
+                        let ty = buildings[bi].y;
+                        let eff_range = compute_eff_range(
+                            base_range,
+                            stats.radius,
+                            buildings[bi].radius,
+                            uz,
+                            buildings[bi].z,
+                        );
+                        let dx = tx.sub(ux);
+                        let dy = ty.sub(uy);
+                        if Fx::within_dist(dx, dy, eff_range) {
+                            intents[i].active = false;
+                        } else {
+                            let (wx, wy) = if can_fly_cliffs {
+                                (tx, ty)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: true,
+                            };
+                        }
+                    } else {
+                        intents[i].active = false;
+                    }
                 } else {
                     intents[i].active = false;
                 }
@@ -363,26 +402,64 @@ pub fn step_combat_and_orders(
                         };
                     }
                 } else {
-                    let dx = x.sub(ux);
-                    let dy = y.sub(uy);
-                    if Fx::within_dist(dx, dy, Fx::from_ratio(50, 100)) {
-                        units[i].order = Order::Idle;
-                        intents[i].active = false;
+                    let enemy_b = if !units[i].kind.is_harvester() {
+                        find_best_enemy_building(ux, uy, uteam, stats.aggro_range, buildings)
                     } else {
-                        let (wx, wy) = if can_fly_cliffs {
-                            (x, y)
+                        None
+                    };
+                    if let Some(bi) = enemy_b {
+                        chosen_building_targets[i] = Some(bi);
+                        let tx = buildings[bi].x;
+                        let ty = buildings[bi].y;
+                        let eff_range = compute_eff_range(
+                            base_range,
+                            stats.radius,
+                            buildings[bi].radius,
+                            uz,
+                            buildings[bi].z,
+                        );
+                        let dx = tx.sub(ux);
+                        let dy = ty.sub(uy);
+                        if Fx::within_dist(dx, dy, eff_range) {
+                            intents[i].active = false;
                         } else {
-                            steer_waypoint_for_cliffs(ux, uy, x, y)
-                        };
-                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                        intents[i] = MoveIntent {
-                            active: true,
-                            dir_x: nx,
-                            dir_y: ny,
-                            target_x: wx,
-                            target_y: wy,
-                            is_attacking_move: true,
-                        };
+                            let (wx, wy) = if can_fly_cliffs {
+                                (tx, ty)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: true,
+                            };
+                        }
+                    } else {
+                        let dx = x.sub(ux);
+                        let dy = y.sub(uy);
+                        if Fx::within_dist(dx, dy, Fx::from_ratio(50, 100)) {
+                            units[i].order = Order::Idle;
+                            intents[i].active = false;
+                        } else {
+                            let (wx, wy) = if can_fly_cliffs {
+                                (x, y)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, x, y)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: true,
+                            };
+                        }
                     }
                 }
             }
@@ -497,11 +574,58 @@ pub fn step_combat_and_orders(
                     };
                 }
             }
+            Order::Gather { .. } => {
+                // Movement and harvesting loop handled by economy::step_economy
+                intents[i].active = false;
+            }
+            Order::AttackBuilding { building_id } => {
+                if let Some(bi) = find_building_idx_by_id(buildings, building_id) {
+                    if buildings[bi].alive && buildings[bi].team != uteam {
+                        chosen_building_targets[i] = Some(bi);
+                        let tx = buildings[bi].x;
+                        let ty = buildings[bi].y;
+                        let eff_range = compute_eff_range(
+                            base_range,
+                            stats.radius,
+                            buildings[bi].radius,
+                            uz,
+                            buildings[bi].z,
+                        );
+                        let dx = tx.sub(ux);
+                        let dy = ty.sub(uy);
+                        if Fx::within_dist(dx, dy, eff_range) {
+                            intents[i].active = false;
+                        } else {
+                            let (wx, wy) = if can_fly_cliffs {
+                                (tx, ty)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: true,
+                            };
+                        }
+                    } else {
+                        units[i].order = Order::Idle;
+                        intents[i].active = false;
+                    }
+                } else {
+                    units[i].order = Order::Idle;
+                    intents[i].active = false;
+                }
+            }
         }
     }
 
     // 2. Step Attack State Machine (Windup -> Damage Point -> Backswing)
     let mut pending_hits: Vec<(usize, Fx)> = Vec::new();
+    let mut pending_building_hits: Vec<(usize, Fx)> = Vec::new();
 
     for i in 0..n {
         if !units[i].alive {
@@ -563,6 +687,7 @@ pub fn step_combat_and_orders(
                         i,
                         ti,
                         units,
+                        economies,
                         projectiles,
                         next_proj_id,
                         events,
@@ -607,6 +732,64 @@ pub fn step_combat_and_orders(
                                 units[i].attack_phase = AttackPhase::Windup {
                                     ticks_left: scaled_dp,
                                     target_id: units[ti].id,
+                                };
+                            }
+                        }
+                    } else if let Some(bi) = chosen_building_targets[i] {
+                        if buildings[bi].alive {
+                            let dx = buildings[bi].x.sub(units[i].x);
+                            let dy = buildings[bi].y.sub(units[i].y);
+                            let eff_r = compute_eff_range(
+                                base_range,
+                                stats.radius,
+                                buildings[bi].radius,
+                                units[i].z,
+                                buildings[bi].z,
+                            );
+                            if Fx::within_dist(dx, dy, eff_r) {
+                                units[i].facing = Fx::angle_from_vec(dx, dy);
+                                let dmg = scaled_unit_damage(&units[i], economies);
+                                if units[i].kind == UnitKind::Valkyrie {
+                                    events.push(SimEvent {
+                                        kind: SimEventKind::RailBeam,
+                                        team: units[i].team,
+                                        x: units[i].x,
+                                        y: units[i].y,
+                                        tx: buildings[bi].x,
+                                        ty: buildings[bi].y,
+                                        radius: units[i].z.add(Fx::from_ratio(6, 10)),
+                                        value: dmg,
+                                    });
+                                } else {
+                                    events.push(SimEvent {
+                                        kind: SimEventKind::ShotFired,
+                                        team: units[i].team,
+                                        x: units[i].x,
+                                        y: units[i].y,
+                                        tx: buildings[bi].x,
+                                        ty: buildings[bi].y,
+                                        radius: Fx::from_int(units[i].kind as i32),
+                                        value: dmg,
+                                    });
+                                }
+                                events.push(SimEvent {
+                                    kind: SimEventKind::HitImpact,
+                                    team: units[i].team,
+                                    x: buildings[bi].x,
+                                    y: buildings[bi].y,
+                                    tx: units[i].x,
+                                    ty: units[i].y,
+                                    radius: Fx::from_ratio(45, 100),
+                                    value: dmg,
+                                });
+                                pending_building_hits.push((bi, dmg));
+                                units[i].weapon_cooldown = units[i].effective_cooldown();
+                                units[i].attack_phase = if stats.backswing > 0 {
+                                    AttackPhase::Backswing {
+                                        ticks_left: stats.backswing,
+                                    }
+                                } else {
+                                    AttackPhase::Ready
                                 };
                             }
                         }
@@ -703,9 +886,40 @@ pub fn step_combat_and_orders(
     }
     projectiles.retain(|p| p.alive);
 
-    // 4. Apply Damage
+    // 4. Apply Damage (including Armor upgrades & Building damage)
     for (ti, dmg) in pending_hits {
-        apply_damage(ti, dmg, units, events, kill_counts);
+        apply_damage(ti, dmg, units, economies, events, kill_counts);
+    }
+    for (bi, dmg) in pending_building_hits {
+        if !buildings[bi].alive {
+            continue;
+        }
+        let mut rem = dmg;
+        if buildings[bi].shield.0 > 0 {
+            buildings[bi].shield_regen_delay = 240;
+            if buildings[bi].shield >= rem {
+                buildings[bi].shield = buildings[bi].shield.sub(rem);
+                continue;
+            } else {
+                rem = rem.sub(buildings[bi].shield);
+                buildings[bi].shield = Fx::ZERO;
+            }
+        }
+        buildings[bi].hp = buildings[bi].hp.sub(rem);
+        if buildings[bi].hp.0 <= 0 {
+            buildings[bi].hp = Fx::ZERO;
+            buildings[bi].alive = false;
+            events.push(SimEvent {
+                kind: SimEventKind::SplashExplosion,
+                team: buildings[bi].team,
+                x: buildings[bi].x,
+                y: buildings[bi].y,
+                tx: buildings[bi].x,
+                ty: buildings[bi].y,
+                radius: buildings[bi].radius.add(Fx::from_ratio(12, 10)),
+                value: Fx::from_int(50),
+            });
+        }
     }
 
     // 5. Spawn fabricated Razor-Mites
@@ -741,10 +955,27 @@ fn emitted_for_clamping(links: &mut Vec<MeshLink>, a: &Unit, b: &Unit) {
     });
 }
 
+fn scaled_unit_damage(att: &Unit, economies: &[TeamEconomy; 2]) -> Fx {
+    let stats = att.kind.stats();
+    let mut dmg = stats.damage;
+    if att.kind == UnitKind::VectorDrone && att.mesh_links >= 3 {
+        dmg = dmg.add(Fx::from_int(3)); // Axiom Harmonic Link bonus
+    }
+    if att.kind == UnitKind::Tessera && att.form_mode == 1 {
+        dmg = dmg.add(Fx::from_int(4)); // Relay Disruptor Lance bonus
+    }
+    let w_lvl = economies[att.team as usize].weapon_level as i32;
+    if w_lvl > 0 {
+        dmg = dmg.mul(Fx::from_ratio(100 + w_lvl * 15, 100));
+    }
+    dmg
+}
+
 fn fire_weapon(
     attacker_idx: usize,
     target_idx: usize,
     units: &[Unit],
+    economies: &[TeamEconomy; 2],
     projectiles: &mut Vec<Projectile>,
     next_proj_id: &mut u32,
     events: &mut Vec<SimEvent>,
@@ -753,14 +984,7 @@ fn fire_weapon(
     let att = &units[attacker_idx];
     let tgt = &units[target_idx];
     let stats = att.kind.stats();
-
-    let mut dmg = stats.damage;
-    if att.kind == UnitKind::VectorDrone && att.mesh_links >= 3 {
-        dmg = dmg.add(Fx::from_int(3)); // Axiom Harmonic Link bonus
-    }
-    if att.kind == UnitKind::Tessera && att.form_mode == 1 {
-        dmg = dmg.add(Fx::from_int(4)); // Relay Disruptor Lance bonus
-    }
+    let dmg = scaled_unit_damage(att, economies);
 
     // Special Weapon: Vanguard Valkyrie piercing hyper-velocity rail slug!
     if att.kind == UnitKind::Valkyrie {
@@ -861,6 +1085,7 @@ pub fn apply_damage(
     unit_idx: usize,
     raw_damage: Fx,
     units: &mut [Unit],
+    economies: &[TeamEconomy; 2],
     events: &mut Vec<SimEvent>,
     kill_counts: &mut [u32; 2],
 ) {
@@ -889,7 +1114,8 @@ pub fn apply_damage(
         }
     }
 
-    let armor = u.kind.stats().armor;
+    let armor_bonus = Fx::from_int(economies[u.team as usize].armor_level as i32);
+    let armor = u.kind.stats().armor.add(armor_bonus);
     let dmg = rem.sub(armor).max(Fx::HALF);
     u.hp = u.hp.sub(dmg);
 
@@ -945,6 +1171,34 @@ fn point_within_segment(px: Fx, py: Fx, ax: Fx, ay: Fx, bx: Fx, by: Fx, max_dist
     let proj_x = ax.add(Fx(((abx.0 as i64 * t_q10) >> 10) as i32));
     let proj_y = ay.add(Fx(((aby.0 as i64 * t_q10) >> 10) as i32));
     Fx::within_dist(px.sub(proj_x), py.sub(proj_y), max_dist)
+}
+
+fn find_best_enemy_building(
+    ux: Fx,
+    uy: Fx,
+    uteam: u8,
+    scan_radius: Fx,
+    buildings: &[Building],
+) -> Option<usize> {
+    let mut best_idx: Option<usize> = None;
+    let mut best_score = i64::MAX;
+    for (bi, b) in buildings.iter().enumerate() {
+        if !b.alive || b.team == uteam {
+            continue;
+        }
+        let dx = b.x.sub(ux);
+        let dy = b.y.sub(uy);
+        let eff_scan = scan_radius.add(b.radius);
+        if !Fx::within_dist(dx, dy, eff_scan) {
+            continue;
+        }
+        let d2 = Fx::dist_sq_i64(dx, dy);
+        if d2 < best_score {
+            best_score = d2;
+            best_idx = Some(bi);
+        }
+    }
+    best_idx
 }
 
 fn find_best_enemy(
