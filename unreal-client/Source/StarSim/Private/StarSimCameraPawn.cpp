@@ -12,8 +12,8 @@ AStarSimCameraPawn::AStarSimCameraPawn()
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 	SpringArm->SetupAttachment(RootScene);
 	// Face North (-Y) -> South (+Y) view: Yaw = -90 puts camera on South side looking North,
-	// or Yaw = -90 with Pitch = -52 aligns Screen-Right = +X (East), Screen-Down = +Y (South).
-	SpringArm->SetRelativeRotation(FRotator(-52.f, -90.f, 0.f));
+	// or Yaw = -90 with Pitch = -60 aligns Screen-Right = +X (East), Screen-Down = +Y (South).
+	SpringArm->SetRelativeRotation(FRotator(-60.f, -90.f, 0.f));
 	SpringArm->TargetArmLength = 4200.f;
 	SpringArm->bDoCollisionTest = false;
 	SpringArm->bEnableCameraLag = true;
@@ -58,7 +58,7 @@ void AStarSimCameraPawn::ToggleShowcaseAngle(FVector FocusWorld)
 	else
 	{
 		SpringArm->TargetArmLength = 4200.f;
-		SpringArm->SetRelativeRotation(FRotator(-52.f, -90.f, 0.f));
+		SpringArm->SetRelativeRotation(FRotator(-60.f, -90.f, 0.f));
 		CenterOnWorld(FVector(0.f, 0.f, 80.f));
 	}
 }

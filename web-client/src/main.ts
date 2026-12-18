@@ -40,6 +40,7 @@ async function bootstrap(): Promise<void> {
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
     renderer.clearTransientState();
+    input.selectedIds.clear();
     renderer.centerCamera(-56, 0);
     accumulator = 0;
 
@@ -67,7 +68,6 @@ async function bootstrap(): Promise<void> {
       0,
       0,
     );
-    input.selectAllPlayerUnits();
   };
 
   const togglePause = () => {

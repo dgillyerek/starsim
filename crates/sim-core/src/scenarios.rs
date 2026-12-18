@@ -342,7 +342,9 @@ pub fn step_ai_director(
     if tuning.ai_aggressiveness.0 <= 20 {
         return None;
     }
-    if tick < 90 || (tick % 24 != 0) {
+    // Wait 1 minute (60s * 60 ticks/s = 3600 ticks) before launching enemy attacks in the test scene
+    const AI_ATTACK_DELAY_TICKS: u32 = 3600;
+    if tick < AI_ATTACK_DELAY_TICKS || (tick % 24 != 0) {
         return None;
     }
 

@@ -413,6 +413,7 @@ void AStarSimManager::SyncUnits(float Alpha)
 						RingComp->SetMaterial(0, NewEntry.RingMat);
 					}
 				}
+				RingComp->SetVisibility(false);
 				RingComp->SetupAttachment(Root);
 				RingComp->RegisterComponent();
 
@@ -458,14 +459,16 @@ void AStarSimManager::SyncUnits(float Alpha)
 			if (Entry->RingMesh)
 			{
 				const bool bSel = SelectedIds.Contains(Id);
-				Entry->RingMesh->SetVisibility(bSel || Team == 1);
-				const float S = bSel ? (Radius * 2.55f) : (Radius * 1.85f);
-				Entry->RingMesh->SetRelativeScale3D(FVector(S, S, 0.025f));
-				if (Entry->RingMat)
+				Entry->RingMesh->SetVisibility(bSel);
+				if (bSel)
 				{
-					const FLinearColor Col = bSel ? FLinearColor(0.25f, 1.0f, 0.55f) : FLinearColor(1.0f, 0.22f, 0.32f);
-					Entry->RingMat->SetVectorParameterValue(TEXT("Color"), Col);
-					Entry->RingMat->SetScalarParameterValue(TEXT("Intensity"), bSel ? 4.0f : 2.2f);
+					const float S = Radius * 2.55f;
+					Entry->RingMesh->SetRelativeScale3D(FVector(S, S, 0.025f));
+					if (Entry->RingMat)
+					{
+						Entry->RingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.25f, 1.0f, 0.55f));
+						Entry->RingMat->SetScalarParameterValue(TEXT("Intensity"), 4.0f);
+					}
 				}
 			}
 		}

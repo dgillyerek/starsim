@@ -255,7 +255,11 @@ export class RtsInput {
         return;
       }
       if (key === 'escape') {
-        this.setCursorMode('normal');
+        if (this.cursorMode !== 'normal') {
+          this.setCursorMode('normal');
+        } else {
+          this.selectedIds.clear();
+        }
         return;
       }
       if (key === 'a' && !e.ctrlKey) {

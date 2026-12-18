@@ -919,4 +919,81 @@ mod tests {
             assert_eq!(s1.state_hash(), s2.state_hash(), "Diverged at tick {}", tick);
         }
     }
+
+    #[test]
+    fn test_units_do_not_auto_attack_when_idle_or_hold() {
+        let mut sim = Simulation::new(0, 2, 1);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        let p_idle = Unit::new(1, 0, UnitKind::Ranger, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
+        let mut p_hold = Unit::new(2, 0, UnitKind::Ranger, Fx::ZERO, Fx::from_int(2), Fx::ZERO, 0);
+        p_hold.order = Order::HoldPosition;
+        let e_idle = Unit::new(3, 1, UnitKind::NyxLasher, Fx::from_int(3), Fx::ZERO, Fx::ZERO, 2048);
+        let mut e_hold = Unit::new(4, 1, UnitKind::NyxLasher, Fx::from_int(3), Fx::from_int(2), Fx::ZERO, 2048);
+        e_hold.order = Order::HoldPosition;
+
+        sim.units.push(p_idle);
+        sim.units.push(p_hold);
+        sim.units.push(e_idle);
+        sim.units.push(e_hold);
+
+        for _ in 0..60 {
+            sim.step();
+        }
+        assert!(sim.projectiles.is_empty(), "Idle/Hold units should not fire projectiles");
+        assert_eq!(sim.units[0].hp, UnitKind::Ranger.stats().max_hp);
+        assert_eq!(sim.units[1].hp, UnitKind::Ranger.stats().max_hp);
+        assert_eq!(sim.units[2].hp, UnitKind::NyxLasher.stats().max_hp);
+        assert_eq!(sim.units[3].hp, UnitKind::NyxLasher.stats().max_hp);
+
+        sim.cmd_attack_target(0, &[1], 3);
+        for _ in 0..30 {
+            sim.step();
+        }
+        assert!(
+            sim.units[2].hp < UnitKind::NyxLasher.stats().max_hp,
+            "Explicit attack target command should still deal damage"
+        );
+    }
+
+    #[test]
+    fn test_enemy_ai_waits_one_minute_before_attacking() {
+        let mut sim = Simulation::new(0, 2, 1337);
+        for _ in 0..3599 {
+            sim.step();
+        }
+
+        for u in &sim.units {
+            if u.team == 1 && !u.kind.is_harvester() {
+                assert!(
+                    !matches!(
+                        u.order,
+                        Order::AttackMove { .. } | Order::AttackTarget { .. } | Order::AttackBuilding { .. }
+                    ),
+                    "Enemy unit {} should not have an attack order before 1 minute (tick {})",
+                    u.id,
+                    sim.tick
+                );
+            }
+            if u.team == 0 {
+                assert_eq!(
+                    u.hp,
+                    u.kind.stats().max_hp,
+                    "Player unit {} should remain at full HP before 1 minute",
+                    u.id
+                );
+            }
+        }
+
+        sim.step(); // tick == 3600
+        let any_attacking = sim.units.iter().any(|u| {
+            u.alive && u.team == 1 && !u.kind.is_harvester() && matches!(u.order, Order::AttackMove { .. })
+        });
+        assert!(
+            any_attacking,
+            "Enemy combat units should receive AttackMove orders at 1 minute (tick 3600)"
+        );
+    }
 }

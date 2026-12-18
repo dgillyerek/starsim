@@ -194,8 +194,17 @@ pub fn step_combat_and_orders(
         let stats = units[i].kind.stats();
         let can_fly_cliffs = units[i].kind.hovers() || units[i].pounce_ticks > 0;
 
-        // NaniteWeaver auto-fabrication of Razor-Mites when enemies are nearby
-        if units[i].kind == UnitKind::NaniteWeaver && units[i].emp_silenced_ticks == 0 {
+        // NaniteWeaver auto-fabrication of Razor-Mites when executing an attack/patrol order and enemies are nearby
+        if units[i].kind == UnitKind::NaniteWeaver
+            && units[i].emp_silenced_ticks == 0
+            && matches!(
+                units[i].order,
+                Order::AttackMove { .. }
+                    | Order::AttackTarget { .. }
+                    | Order::AttackBuilding { .. }
+                    | Order::Patrol { .. }
+            )
+        {
             if units[i].spawn_timer > 0 {
                 units[i].spawn_timer -= 1;
             } else if team_mites[uteam as usize] < 24 {
@@ -251,112 +260,9 @@ pub fn step_combat_and_orders(
                 }
             }
             Order::Idle => {
-                let target_idx = find_best_enemy(
-                    ux,
-                    uy,
-                    uteam,
-                    stats.aggro_range,
-                    stats.min_range,
-                    units,
-                    grid,
-                    scratch_neighbors,
-                );
-                chosen_targets[i] = target_idx;
-                if let Some(ti) = target_idx {
-                    let tx = units[ti].x;
-                    let ty = units[ti].y;
-                    let tz = units[ti].z;
-                    let eff_range = compute_eff_range(
-                        base_range,
-                        stats.radius,
-                        units[ti].kind.stats().radius,
-                        uz,
-                        tz,
-                    );
-                    let dx = tx.sub(ux);
-                    let dy = ty.sub(uy);
-                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
-                        intents[i].active = false;
-                    } else {
-                        let (wx, wy) = if can_fly_cliffs {
-                            (tx, ty)
-                        } else {
-                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                        };
-                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                        intents[i] = MoveIntent {
-                            active: true,
-                            dir_x: nx,
-                            dir_y: ny,
-                            target_x: wx,
-                            target_y: wy,
-                            is_attacking_move: true,
-                        };
-                    }
-                } else if !units[i].kind.is_harvester() {
-                    if let Some(bi) = find_best_enemy_building(ux, uy, uteam, stats.aggro_range, buildings) {
-                        chosen_building_targets[i] = Some(bi);
-                        let tx = buildings[bi].x;
-                        let ty = buildings[bi].y;
-                        let eff_range = compute_eff_range(
-                            base_range,
-                            stats.radius,
-                            buildings[bi].radius,
-                            uz,
-                            buildings[bi].z,
-                        );
-                        let dx = tx.sub(ux);
-                        let dy = ty.sub(uy);
-                        if Fx::within_dist(dx, dy, eff_range) {
-                            intents[i].active = false;
-                        } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (tx, ty)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: true,
-                            };
-                        }
-                    } else {
-                        intents[i].active = false;
-                    }
-                } else {
-                    intents[i].active = false;
-                }
+                intents[i].active = false;
             }
             Order::HoldPosition => {
-                let target_idx = find_best_enemy(
-                    ux,
-                    uy,
-                    uteam,
-                    base_range.add(Fx::from_int(3)),
-                    stats.min_range,
-                    units,
-                    grid,
-                    scratch_neighbors,
-                );
-                if let Some(ti) = target_idx {
-                    let eff_range = compute_eff_range(
-                        base_range,
-                        stats.radius,
-                        units[ti].kind.stats().radius,
-                        uz,
-                        units[ti].z,
-                    );
-                    let dx = units[ti].x.sub(ux);
-                    let dy = units[ti].y.sub(uy);
-                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
-                        chosen_targets[i] = Some(ti);
-                    }
-                }
                 intents[i].active = false;
             }
             Order::AttackMove { x, y } => {

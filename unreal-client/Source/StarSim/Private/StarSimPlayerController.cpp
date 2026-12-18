@@ -22,7 +22,8 @@ void AStarSimPlayerController::BeginPlay()
 	SetInputMode(InputMode);
 
 	SimManager = FindSimManager();
-	OnSelectAll();
+	SelectedUnitIds.Empty();
+	SyncSelectionToManager();
 }
 
 void AStarSimPlayerController::SetupInputComponent()
@@ -268,7 +269,8 @@ void AStarSimPlayerController::OnRestartMatch()
 	if (SimManager)
 	{
 		SimManager->RestartMatchup(SimManager->GetPlayerFaction(), SimManager->GetEnemyFaction(), 1337);
-		OnSelectAll();
+		SelectedUnitIds.Empty();
+		SyncSelectionToManager();
 	}
 }
 
@@ -278,7 +280,8 @@ void AStarSimPlayerController::SetPlayerRace(int32 FactionId)
 	if (SimManager)
 	{
 		SimManager->RestartMatchup(FactionId, SimManager->GetEnemyFaction(), 1337);
-		OnSelectAll();
+		SelectedUnitIds.Empty();
+		SyncSelectionToManager();
 	}
 }
 
@@ -288,7 +291,8 @@ void AStarSimPlayerController::SetEnemyRace(int32 FactionId)
 	if (SimManager)
 	{
 		SimManager->RestartMatchup(SimManager->GetPlayerFaction(), FactionId, 1337);
-		OnSelectAll();
+		SelectedUnitIds.Empty();
+		SyncSelectionToManager();
 	}
 }
 

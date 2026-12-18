@@ -35,3 +35,7 @@ unity-client/UserSettings/
 *.blend1
 .DS_Store
 Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
