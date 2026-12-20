@@ -6,7 +6,7 @@ using UnityEngine;
 namespace StarSim
 {
     /// Attach to a GameObject in a Unity URP scene alongside the imported `sector09.glb`
-    /// and the character + faction building `.glb` prefabs from `Assets/Models/`.
+    /// and the character + faction building + resource node `.glb` prefabs from `Assets/Models/`.
     public class StarSimRunner : MonoBehaviour
     {
         public uint playerFaction = 0; // 0=Vanguard, 1=Axiom, 2=Xenovir
@@ -21,15 +21,21 @@ namespace StarSim
         /// Faction Command HQ models (CommandHQ is shared BuildingKind 0).
         public GameObject axiomHqPrefab;
         public GameObject xenovirHqPrefab;
+        /// Indexed by ResourceKind: 0=Ferrite Alloy, 1=Plasma Flux, 2=Resonance Crystal.
+        /// Prefabs: resource_ferrite_alloy, resource_plasma_flux, resource_resonance_crystal.
+        public GameObject[] resourcePrefabs = new GameObject[3];
 
         private const float TickSec = 1f / 60f;
         private float _accum;
         private float[] _unitBuf = new float[256 * StarSimNative.UnitStride];
         private float[] _buildingBuf = new float[32 * StarSimNative.BuildingStride];
+        private float[] _resourceBuf = new float[40 * StarSimNative.ResourceStride];
         private readonly Dictionary<int, GameObject> _views = new Dictionary<int, GameObject>();
         private readonly Dictionary<int, GameObject> _buildingViews = new Dictionary<int, GameObject>();
+        private readonly Dictionary<int, GameObject> _resourceViews = new Dictionary<int, GameObject>();
         private readonly HashSet<int> _aliveScratch = new HashSet<int>();
         private readonly HashSet<int> _aliveBuildings = new HashSet<int>();
+        private readonly HashSet<int> _aliveResources = new HashSet<int>();
 
         void Start()
         {
@@ -48,6 +54,7 @@ namespace StarSim
             float alpha = Mathf.Clamp01(_accum / TickSec);
             SyncUnits(alpha);
             SyncBuildings();
+            SyncResources();
         }
 
         private void SyncUnits(float alpha)
@@ -176,6 +183,78 @@ namespace StarSim
             foreach (int id in toRemove)
             {
                 _buildingViews.Remove(id);
+            }
+        }
+
+        private void SyncResources()
+        {
+            int count = (int)StarSimNative.sim_get_resources_count();
+            int needed = count * StarSimNative.ResourceStride;
+            if (_resourceBuf.Length < needed)
+            {
+                _resourceBuf = new float[needed];
+            }
+
+            IntPtr ptr = StarSimNative.sim_get_resources_ptr();
+            if (count > 0 && ptr != IntPtr.Zero)
+            {
+                Marshal.Copy(ptr, _resourceBuf, 0, needed);
+            }
+
+            _aliveResources.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * StarSimNative.ResourceStride;
+                int id = Mathf.RoundToInt(_resourceBuf[off]);
+                int kind = Mathf.RoundToInt(_resourceBuf[off + 1]);
+                float x = _resourceBuf[off + 2];
+                float y = _resourceBuf[off + 3];
+                float z = _resourceBuf[off + 4];
+                float radius = _resourceBuf[off + 5];
+                float amountRatio = _resourceBuf[off + 6];
+
+                if (amountRatio <= 0.001f)
+                {
+                    if (_resourceViews.TryGetValue(id, out var depleted))
+                    {
+                        depleted.SetActive(false);
+                    }
+                    continue;
+                }
+
+                _aliveResources.Add(id);
+                if (!_resourceViews.TryGetValue(id, out var go))
+                {
+                    GameObject prefab = null;
+                    if (resourcePrefabs != null && kind >= 0 && kind < resourcePrefabs.Length)
+                    {
+                        prefab = resourcePrefabs[kind];
+                    }
+                    go = prefab != null ? Instantiate(prefab) : GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    go.name = $"Resource_{id}_Kind{kind}";
+                    _resourceViews[id] = go;
+                }
+
+                go.SetActive(true);
+                go.transform.position = new Vector3(x, z, y);
+                go.transform.rotation = Quaternion.identity;
+                // Normalized GLBs have larger horizontal extent 2.0; shrink with remaining amount.
+                float sc = radius * (0.45f + 0.55f * Mathf.Clamp01(amountRatio));
+                go.transform.localScale = Vector3.one * sc;
+            }
+
+            var toRemove = new List<int>();
+            foreach (var kv in _resourceViews)
+            {
+                if (!_aliveResources.Contains(kv.Key))
+                {
+                    Destroy(kv.Value);
+                    toRemove.Add(kv.Key);
+                }
+            }
+            foreach (int id in toRemove)
+            {
+                _resourceViews.Remove(id);
             }
         }
     }

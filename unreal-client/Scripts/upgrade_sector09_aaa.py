@@ -34,6 +34,11 @@ FACTION_HQ_NAMES = [
     ("AxiomHqStaticMesh", "axiom_hq_consensus_spire"),
     ("XenovirHqStaticMesh", "xenovir_hq_brood_ark"),
 ]
+RESOURCE_NAMES = [
+    (0, "resource_ferrite_alloy"),
+    (1, "resource_plasma_flux"),
+    (2, "resource_resonance_crystal"),
+]
 
 TEX_DIR = os.path.join(PROJECT_DIR, "Content", "Textures", "Sector09")
 
@@ -477,6 +482,10 @@ def main():
         glb = os.path.join(MODELS_DIR, f"{bname}.glb")
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{bname}", bname)
+    for _, rname in RESOURCE_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{rname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{rname}", rname)
     unreal.EditorAssetLibrary.save_directory("/Game/Models", only_if_is_dirty=False, recursive=True)
 
     # 2. Enable Nanite on Sector 09 meshes and unit models
@@ -644,6 +653,14 @@ def main():
                 if hq_meshes:
                     act.set_editor_property(prop_name, hq_meshes[0])
                     unreal.log(f"Re-wired StarSimManager.{prop_name} -> {hq_meshes[0].get_name()}")
+            resource_map = {}
+            for kind_id, rname in RESOURCE_NAMES:
+                res_meshes = find_static_meshes(f"/Game/Models/{rname}")
+                if res_meshes:
+                    resource_map[kind_id] = res_meshes[0]
+            if resource_map:
+                act.set_editor_property("ResourceStaticMeshes", resource_map)
+                unreal.log(f"Re-wired StarSimManager.ResourceStaticMeshes ({len(resource_map)} entries)")
 
     unreal.log(f"Reassigned {reassigned} material slots across Sector 09 StaticMeshActors")
     level_sub.save_current_level()

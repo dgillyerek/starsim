@@ -39,6 +39,13 @@ static const TCHAR* GBuildingMeshPaths[9] = {
 	TEXT("/Game/Models/xenovir_t3_chrysalis_pit.xenovir_t3_chrysalis_pit"),
 };
 
+/** ResourceKind -> imported normalized resource node meshes (Content/Models). */
+static const TCHAR* GResourceMeshPaths[3] = {
+	TEXT("/Game/Models/resource_ferrite_alloy.resource_ferrite_alloy"),
+	TEXT("/Game/Models/resource_plasma_flux.resource_plasma_flux"),
+	TEXT("/Game/Models/resource_resonance_crystal.resource_resonance_crystal"),
+};
+
 AStarSimManager::AStarSimManager()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -103,6 +110,16 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 	if (!XenovirHqStaticMesh)
 	{
 		XenovirHqStaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Models/xenovir_hq_brood_ark.xenovir_hq_brood_ark"));
+	}
+	for (int32 k = 0; k < 3; k++)
+	{
+		if (!ResourceStaticMeshes.Contains(k) || !ResourceStaticMeshes[k])
+		{
+			if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, GResourceMeshPaths[k]))
+			{
+				ResourceStaticMeshes.Add(k, Loaded);
+			}
+		}
 	}
 }
 

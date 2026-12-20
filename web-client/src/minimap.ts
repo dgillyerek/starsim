@@ -213,7 +213,7 @@ export class TacticalMinimap {
       ctx.fill();
     }
 
-    // Resource Nodes (Alloy amber, Flux cyan, Resonance violet-gold)
+    // Resource Nodes (Ferrite Alloy amber, Plasma Flux cyan, Resonance Crystal violet-gold)
     for (const r of resources.values()) {
       if (r.amountRatio <= 0.001) continue;
       const { px, py } = this.worldToPx(r.x, r.y);

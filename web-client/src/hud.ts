@@ -134,9 +134,9 @@ export class HudController {
       </div>
 
       <div id="resource-strip" class="resource-strip">
-        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><i class="res-dot"></i>Alloy <b id="res-alloy">200</b></span>
-        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><i class="res-dot"></i>Flux <b id="res-flux">80</b></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><i class="res-dot"></i>Resonance <b id="res-res">40</b></span>
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><i class="res-dot"></i>Ferrite Alloy <b id="res-alloy">200</b></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><i class="res-dot"></i>Plasma Flux <b id="res-flux">80</b></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><i class="res-dot"></i>Resonance Crystal <b id="res-res">40</b></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
         <span class="res-style" id="res-style">Shuttle Rigs</span>
       </div>
