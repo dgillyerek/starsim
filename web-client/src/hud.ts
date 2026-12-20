@@ -455,7 +455,7 @@ export class HudController {
       const extra = activeQueues.length > 1 ? ` · ${activeQueues.length} lines` : '';
       this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(lead.trainProgress * 100)}%) · Q:${lead.queueLen}${extra}`;
     } else {
-      this.hqQueueEl.textContent = this.currentFaction === Faction.Vanguard ? 'Production Ready' : 'HQ Ready';
+      this.hqQueueEl.textContent = 'Production Ready';
     }
 
     const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];

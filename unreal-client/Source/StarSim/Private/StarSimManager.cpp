@@ -26,13 +26,17 @@ static const TCHAR* GUnitMeshPaths[10] = {
 	TEXT("/Game/Models/xenovir_maw.xenovir_maw"),
 };
 
-/** BuildingKind -> imported Vanguard production meshes (normalized GLB sources in Content/Models). */
-static const TCHAR* GVanguardBuildingMeshPaths[5] = {
+/** BuildingKind -> imported production meshes (normalized GLB sources in Content/Models). */
+static const TCHAR* GBuildingMeshPaths[9] = {
 	TEXT("/Game/Models/vanguard_hq_ares_lander.vanguard_hq_ares_lander"),
-	nullptr, // SiphonPylon (Axiom)
-	nullptr, // BloomTendril (Xenovir)
+	nullptr, // SiphonPylon (Axiom extractor)
+	nullptr, // BloomTendril (Xenovir extractor)
 	TEXT("/Game/Models/vanguard_t12_drop_armory.vanguard_t12_drop_armory"),
 	TEXT("/Game/Models/vanguard_t3_strider_gantry.vanguard_t3_strider_gantry"),
+	TEXT("/Game/Models/axiom_t12_chassis_compiler.axiom_t12_chassis_compiler"),
+	TEXT("/Game/Models/axiom_t3_singularity_forge.axiom_t3_singularity_forge"),
+	TEXT("/Game/Models/xenovir_t12_gestation_polyp.xenovir_t12_gestation_polyp"),
+	TEXT("/Game/Models/xenovir_t3_chrysalis_pit.xenovir_t3_chrysalis_pit"),
 };
 
 AStarSimManager::AStarSimManager()
@@ -82,15 +86,23 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			}
 		}
 	}
-	for (int32 k = 0; k < 5; k++)
+	for (int32 k = 0; k < 9; k++)
 	{
-		if (GVanguardBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
+		if (GBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
 		{
-			if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, GVanguardBuildingMeshPaths[k]))
+			if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, GBuildingMeshPaths[k]))
 			{
 				BuildingStaticMeshes.Add(k, Loaded);
 			}
 		}
+	}
+	if (!AxiomHqStaticMesh)
+	{
+		AxiomHqStaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Models/axiom_hq_consensus_spire.axiom_hq_consensus_spire"));
+	}
+	if (!XenovirHqStaticMesh)
+	{
+		XenovirHqStaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Models/xenovir_hq_brood_ark.xenovir_hq_brood_ark"));
 	}
 }
 

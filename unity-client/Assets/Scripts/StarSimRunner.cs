@@ -6,15 +6,21 @@ using UnityEngine;
 namespace StarSim
 {
     /// Attach to a GameObject in a Unity URP scene alongside the imported `sector09.glb`
-    /// and the character + Vanguard building `.glb` prefabs from `Assets/Models/`.
+    /// and the character + faction building `.glb` prefabs from `Assets/Models/`.
     public class StarSimRunner : MonoBehaviour
     {
         public uint playerFaction = 0; // 0=Vanguard, 1=Axiom, 2=Xenovir
         public uint enemyFaction = 2;
         public GameObject[] unitPrefabs = new GameObject[13];
-        /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry.
-        /// Vanguard slots: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
-        public GameObject[] buildingPrefabs = new GameObject[5];
+        /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry,
+        /// 5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit.
+        /// Vanguard: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
+        /// Axiom production: axiom_t12_chassis_compiler, axiom_t3_singularity_forge.
+        /// Xenovir production: xenovir_t12_gestation_polyp, xenovir_t3_chrysalis_pit.
+        public GameObject[] buildingPrefabs = new GameObject[9];
+        /// Faction Command HQ models (CommandHQ is shared BuildingKind 0).
+        public GameObject axiomHqPrefab;
+        public GameObject xenovirHqPrefab;
 
         private const float TickSec = 1f / 60f;
         private float _accum;
@@ -136,7 +142,13 @@ namespace StarSim
                 if (!_buildingViews.TryGetValue(id, out var go))
                 {
                     GameObject prefab = null;
-                    if (faction == 0 && buildingPrefabs != null && kind >= 0 && kind < buildingPrefabs.Length)
+                    if (kind == StarSimNative.BuildingCommandHQ)
+                    {
+                        if (faction == 1) prefab = axiomHqPrefab;
+                        else if (faction == 2) prefab = xenovirHqPrefab;
+                        else if (buildingPrefabs != null && buildingPrefabs.Length > 0) prefab = buildingPrefabs[0];
+                    }
+                    else if (buildingPrefabs != null && kind >= 0 && kind < buildingPrefabs.Length)
                     {
                         prefab = buildingPrefabs[kind];
                     }
@@ -146,7 +158,7 @@ namespace StarSim
                 }
 
                 go.transform.position = new Vector3(x, z, y);
-                // Normalized Vanguard GLBs face +X; west team looks toward the basin.
+                // Normalized building GLBs face +X; west team looks toward the basin.
                 float yaw = team == 0 ? 0f : 180f;
                 go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
                 go.transform.localScale = Vector3.one * radius;

@@ -41,21 +41,33 @@ export const BuildingKind = {
   BloomTendril: 2,
   DropArmory: 3,
   StriderGantry: 4,
+  ChassisCompiler: 5,
+  SingularityForge: 6,
+  GestationPolyp: 7,
+  ChrysalisPit: 8,
 } as const;
 
 export function isProductionBuilding(kind: number): boolean {
   return (
     kind === BuildingKind.CommandHQ ||
     kind === BuildingKind.DropArmory ||
-    kind === BuildingKind.StriderGantry
+    kind === BuildingKind.StriderGantry ||
+    kind === BuildingKind.ChassisCompiler ||
+    kind === BuildingKind.SingularityForge ||
+    kind === BuildingKind.GestationPolyp ||
+    kind === BuildingKind.ChrysalisPit
   );
 }
 
 export function producerKindForUnit(faction: number, unitKind: number): number {
-  if (faction !== Faction.Vanguard) return BuildingKind.CommandHQ;
   if (isHarvesterKind(unitKind)) return BuildingKind.CommandHQ;
-  if (unitKind === UnitKind.Valkyrie) return BuildingKind.StriderGantry;
-  return BuildingKind.DropArmory;
+  if (faction === Faction.Vanguard) {
+    return unitKind === UnitKind.Valkyrie ? BuildingKind.StriderGantry : BuildingKind.DropArmory;
+  }
+  if (faction === Faction.Axiom) {
+    return unitKind === UnitKind.NaniteWeaver ? BuildingKind.SingularityForge : BuildingKind.ChassisCompiler;
+  }
+  return unitKind === UnitKind.MawLeviathan ? BuildingKind.ChrysalisPit : BuildingKind.GestationPolyp;
 }
 
 export function isHarvesterKind(kind: number): boolean {

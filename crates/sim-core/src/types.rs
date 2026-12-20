@@ -530,6 +530,14 @@ pub enum BuildingKind {
     DropArmory = 3,
     /// Vanguard T3 production: Valkyrie Walker.
     StriderGantry = 4,
+    /// Axiom T1/T2 production: Vector Drone + Tessera.
+    ChassisCompiler = 5,
+    /// Axiom T3 production: Nanite Weaver.
+    SingularityForge = 6,
+    /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
+    GestationPolyp = 7,
+    /// Xenovir T3 production: Maw Leviathan.
+    ChrysalisPit = 8,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -547,31 +555,58 @@ impl BuildingKind {
             2 => Some(Self::BloomTendril),
             3 => Some(Self::DropArmory),
             4 => Some(Self::StriderGantry),
+            5 => Some(Self::ChassisCompiler),
+            6 => Some(Self::SingularityForge),
+            7 => Some(Self::GestationPolyp),
+            8 => Some(Self::ChrysalisPit),
             _ => None,
         }
     }
 
     pub const fn is_production(self) -> bool {
-        matches!(self, Self::CommandHQ | Self::DropArmory | Self::StriderGantry)
+        matches!(
+            self,
+            Self::CommandHQ
+                | Self::DropArmory
+                | Self::StriderGantry
+                | Self::ChassisCompiler
+                | Self::SingularityForge
+                | Self::GestationPolyp
+                | Self::ChrysalisPit
+        )
     }
 
     pub const fn is_extractor(self) -> bool {
         matches!(self, Self::SiphonPylon | Self::BloomTendril)
     }
 
-    /// Which structure queues `kind` for `faction`. Axiom/Xenovir still train from HQ.
+    /// Which structure queues `kind` for `faction`. Harvesters stay on Command HQ.
     pub const fn producer_for(faction: Faction, kind: UnitKind) -> Self {
+        if kind.is_harvester() {
+            return Self::CommandHQ;
+        }
         match faction {
             Faction::Vanguard => {
-                if kind.is_harvester() {
-                    Self::CommandHQ
-                } else if matches!(kind, UnitKind::Valkyrie) {
+                if matches!(kind, UnitKind::Valkyrie) {
                     Self::StriderGantry
                 } else {
                     Self::DropArmory
                 }
             }
-            Faction::Axiom | Faction::Xenovir => Self::CommandHQ,
+            Faction::Axiom => {
+                if matches!(kind, UnitKind::NaniteWeaver) {
+                    Self::SingularityForge
+                } else {
+                    Self::ChassisCompiler
+                }
+            }
+            Faction::Xenovir => {
+                if matches!(kind, UnitKind::MawLeviathan) {
+                    Self::ChrysalisPit
+                } else {
+                    Self::GestationPolyp
+                }
+            }
         }
     }
 
@@ -602,6 +637,34 @@ impl BuildingKind {
                 max_shield: Fx::ZERO,
             },
             Self::StriderGantry => BuildingStats {
+                radius: Fx::from_ratio(30, 10),
+                max_hp: Fx::from_int(1300),
+                max_shield: Fx::ZERO,
+            },
+            Self::ChassisCompiler => BuildingStats {
+                radius: Fx::from_ratio(24, 10),
+                max_hp: Fx::from_int(1100),
+                max_shield: if matches!(faction, Faction::Axiom) {
+                    Fx::from_int(280)
+                } else {
+                    Fx::ZERO
+                },
+            },
+            Self::SingularityForge => BuildingStats {
+                radius: Fx::from_ratio(30, 10),
+                max_hp: Fx::from_int(1300),
+                max_shield: if matches!(faction, Faction::Axiom) {
+                    Fx::from_int(320)
+                } else {
+                    Fx::ZERO
+                },
+            },
+            Self::GestationPolyp => BuildingStats {
+                radius: Fx::from_ratio(24, 10),
+                max_hp: Fx::from_int(1100),
+                max_shield: Fx::ZERO,
+            },
+            Self::ChrysalisPit => BuildingStats {
                 radius: Fx::from_ratio(30, 10),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,

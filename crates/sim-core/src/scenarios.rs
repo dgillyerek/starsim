@@ -124,26 +124,31 @@ pub fn setup_matchup(
             alive: true,
         });
 
-        // Vanguard T1/T2 Drop Armory (north) and T3 Strider Gantry (south), facing the basin.
-        if faction == Faction::Vanguard {
-            let toward_center = if hq_x < 0 { 1 } else { -1 };
-            spawn_vanguard_production_building(
-                buildings,
-                next_building_id,
-                team,
-                BuildingKind::DropArmory,
-                hq_x + toward_center * 5,
-                9,
-            );
-            spawn_vanguard_production_building(
-                buildings,
-                next_building_id,
-                team,
-                BuildingKind::StriderGantry,
-                hq_x + toward_center * 5,
-                -9,
-            );
-        }
+        // T1/T2 production (north) and T3 production (south), facing the basin.
+        let toward_center = if hq_x < 0 { 1 } else { -1 };
+        let (t12, t3) = match faction {
+            Faction::Vanguard => (BuildingKind::DropArmory, BuildingKind::StriderGantry),
+            Faction::Axiom => (BuildingKind::ChassisCompiler, BuildingKind::SingularityForge),
+            Faction::Xenovir => (BuildingKind::GestationPolyp, BuildingKind::ChrysalisPit),
+        };
+        spawn_production_building(
+            buildings,
+            next_building_id,
+            team,
+            faction,
+            t12,
+            hq_x + toward_center * 5,
+            9,
+        );
+        spawn_production_building(
+            buildings,
+            next_building_id,
+            team,
+            faction,
+            t3,
+            hq_x + toward_center * 5,
+            -9,
+        );
     }
 
     // 4. Starting Harvesters (already gathering 1 Alloy, 1 Flux, 1 Resonance) + Starter Combat Force
@@ -163,15 +168,16 @@ pub fn setup_matchup(
     }
 }
 
-fn spawn_vanguard_production_building(
+fn spawn_production_building(
     buildings: &mut Vec<Building>,
     next_building_id: &mut u32,
     team: u8,
+    faction: Faction,
     kind: BuildingKind,
     x_i: i32,
     y_i: i32,
 ) {
-    let stats = kind.stats(Faction::Vanguard);
+    let stats = kind.stats(faction);
     let x = Fx::from_int(x_i);
     let y = Fx::from_int(y_i);
     let z = terrain_height(x, y);
@@ -180,7 +186,7 @@ fn spawn_vanguard_production_building(
     buildings.push(Building {
         id: bid,
         team,
-        faction: Faction::Vanguard,
+        faction,
         kind,
         x,
         y,
@@ -388,7 +394,7 @@ pub fn step_ai_director(
             }
         }
 
-        // Train units from the matching producer (Vanguard Armory/Gantry, otherwise HQ)
+        // Train units from the matching producer (T1/T2 + T3 buildings, harvesters on HQ)
         // and research upgrades from Team 1 HQ.
         {
             let roster = UnitKind::trainable_roster(enemy_faction);
