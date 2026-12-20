@@ -776,13 +776,20 @@ mod tests {
     #[test]
     fn test_sector09_terrain_ramps_and_cliffs() {
         assert_eq!(terrain_height(Fx::ZERO, Fx::ZERO), Fx::ZERO);
-        assert_eq!(terrain_height(Fx::from_int(-62), Fx::ZERO), Fx::from_ratio(24, 10));
-        assert_eq!(terrain_height(Fx::from_int(62), Fx::ZERO), Fx::from_ratio(24, 10));
-        // Mid-ramp (x = 41.0, y = 23.0) should be half height = 1.2
-        let mid_h = terrain_height(Fx::from_int(41), Fx::from_int(23));
-        assert_eq!(mid_h, Fx::from_ratio(12, 10));
-        assert!(!terrain::is_cliff_blocked(Fx::from_int(41), Fx::from_int(23)));
-        assert!(terrain::is_cliff_blocked(Fx::from_int(41), Fx::ZERO));
+        assert_eq!(terrain_height(Fx::from_int(-46), Fx::ZERO), Fx::from_ratio(32, 10));
+        assert_eq!(terrain_height(Fx::from_int(46), Fx::ZERO), Fx::from_ratio(32, 10));
+        // Diagonal bridge mid (18.4, 18.4) -> diag_u ~ 26.0 -> half height ~ 1.6 & unblocked
+        let mid_h = terrain_height(Fx::from_ratio(184, 10), Fx::from_ratio(184, 10));
+        assert!(
+            mid_h >= Fx::from_ratio(14, 10) && mid_h <= Fx::from_ratio(18, 10),
+            "Mid diagonal bridge height should be ~1.6, got {:?}",
+            mid_h
+        );
+        assert!(!terrain::is_cliff_blocked(Fx::from_ratio(184, 10), Fx::from_ratio(184, 10)));
+        // Chasm moat at (26, 0) must be blocked
+        assert!(terrain::is_cliff_blocked(Fx::from_int(26), Fx::ZERO));
+        // N/S crater void at (0, 26) must be blocked
+        assert!(terrain::is_cliff_blocked(Fx::ZERO, Fx::from_int(26)));
     }
 
     #[test]
@@ -823,20 +830,20 @@ mod tests {
     #[test]
     fn test_xenovir_bio_bloom_zone_and_pounce() {
         let mut sim = Simulation::new(2, 0, 11);
-        // Nyx Lasher on West plateau near cliff at (-45, 0) pounces across cliff to (-37, 0)
+        // Nyx Lasher on West bastion near chasm lip at (-34, 0) pounces across chasm toward (-27, 0)
         let nyx_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::NyxLasher).unwrap().id;
-        sim.cmd_move(0, &[nyx_id], Fx::from_int(-45), Fx::ZERO);
+        sim.cmd_move(0, &[nyx_id], Fx::from_int(-34), Fx::ZERO);
         for _ in 0..40 {
             sim.step();
         }
-        sim.cmd_ability(0, &[nyx_id], Fx::from_int(-37), Fx::ZERO);
+        sim.cmd_ability(0, &[nyx_id], Fx::from_int(-26), Fx::ZERO);
         let u = sim.units.iter().find(|u| u.id == nyx_id).unwrap();
         assert!(u.pounce_ticks > 0);
-        assert!(u.x > Fx::from_int(-42), "Shadow Pounce should leap past cliff ridge");
+        assert!(u.x > Fx::from_int(-32), "Shadow Pounce should leap past chasm edge");
 
         // Vesper Spore Surge spawns a BioBloom zone
         let vesper_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::VesperSlinger).unwrap().id;
-        sim.cmd_ability(0, &[vesper_id], Fx::from_int(-40), Fx::ZERO);
+        sim.cmd_ability(0, &[vesper_id], Fx::from_int(-30), Fx::ZERO);
         assert!(!sim.zones.is_empty());
     }
 

@@ -212,12 +212,12 @@ export class RtsRenderer {
   private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number }>();
   private sunLight!: THREE.DirectionalLight;
   private bounds: ArenaBounds = {
-    halfW: 80,
-    halfH: 60,
-    basinEdgeX: 38,
-    plateauEdgeX: 44,
-    rampYMin: 18,
-    rampYMax: 28,
+    halfW: 60,
+    halfH: 42,
+    basinEdgeX: 20,
+    plateauEdgeX: 32,
+    rampYMin: 14,
+    rampYMax: 24,
   };
   private zoneGroup = new THREE.Group();
   private zoneMeshes: THREE.Mesh[] = [];
@@ -236,10 +236,10 @@ export class RtsRenderer {
   private hpBars = new Map<number, HpBarDom>();
   private alwaysShowHp = false;
 
-  camTarget = new THREE.Vector3(-56, 0.8, 0);
+  camTarget = new THREE.Vector3(-42, 1.2, 0);
   camDist = 28;
   camYaw = 0;
-  camPitch = THREE.MathUtils.degToRad(58);
+  camPitch = THREE.MathUtils.degToRad(56);
   private screenShake = 0;
 
   private ringGeo = new THREE.RingGeometry(0.84, 1.0, 28);
@@ -284,24 +284,24 @@ export class RtsRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.12;
 
     // Procedural equirectangular twilight HDRI -> PMREM for realistic metallic/roughness reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const hdriTex = this.createTwilightHdriEnv();
     const envTex = pmrem.fromEquirectangular(hdriTex).texture;
     this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.90;
+    this.scene.environmentIntensity = 0.85;
     hdriTex.dispose();
     pmrem.dispose();
 
     this.microWearMap = this.createMicroWearTexture();
     this.matShadowDisc.map = this.createSoftShadowTexture();
 
-    // Selective HDR Bloom pipeline (only intense core/arcs/VFX/lamp halos bloom, matte stone stays crisp)
+    // Selective HDR Bloom pipeline (threshold 1.08 prevents white ceramic units over-blooming; emissives glow crisply)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.88);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.44, 0.52, 1.08);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -370,75 +370,24 @@ export class RtsRenderer {
   }
 
   private setupSkyDome(): void {
-    const w = 1024;
-    const h = 512;
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d')!;
+    // Load real generated twilight ringed-planet equirectangular skybox (2048x1024)
+    const texLoader = new THREE.TextureLoader();
+    const skyTex = texLoader.load('/assets/textures/sector09/sector09_skybox.png');
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    skyTex.wrapS = THREE.RepeatWrapping;
+    skyTex.wrapT = THREE.ClampToEdgeWrapping;
+    skyTex.minFilter = THREE.LinearFilter;
+    skyTex.magFilter = THREE.LinearFilter;
 
-    // Twilight indigo zenith -> violet-slate mid-sky -> dusty horizon matching FogExp2
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0.0, '#12192e');
-    grad.addColorStop(0.32, '#232e4d');
-    grad.addColorStop(0.48, '#384568');
-    grad.addColorStop(0.56, '#404c6d');
-    grad.addColorStop(0.75, '#192238');
-    grad.addColorStop(1.0, '#0e1220');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Faint stars in upper twilight sky
-    for (let i = 0; i < 240; i++) {
-      const sx = ((i * 397 + 53) % w);
-      const sy = ((i * 193 + 17) % (h * 0.42));
-      const a = 0.14 + ((i * 31) % 10) * 0.04;
-      ctx.fillStyle = `rgba(215, 228, 255, ${a.toFixed(2)})`;
-      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
-    }
-
-    // Sweeping planetary ring arc matching Sector 09 key art
-    ctx.save();
-    ctx.translate(w * 0.54, h * 0.15);
-    ctx.rotate(-0.34);
-    for (const [rw, rh, alpha, lw] of [
-      [355, 98, 0.18, 18],
-      [330, 89, 0.13, 7],
-      [382, 108, 0.10, 9],
-    ] as const) {
-      ctx.strokeStyle = `rgba(176, 198, 238, ${alpha})`;
-      ctx.lineWidth = lw;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rw, rh, 0, 0.14, Math.PI - 0.14);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Distant hazy mountain range silhouettes along the horizon
-    ctx.fillStyle = '#293148';
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.56);
-    for (let x = 0; x <= w; x += 16) {
-      const ridge =
-        Math.sin(x * 0.015) * 14 +
-        Math.cos(x * 0.043 + 1.2) * 8 +
-        Math.sin(x * 0.09) * 4;
-      ctx.lineTo(x, h * 0.51 - Math.abs(ridge));
-    }
-    ctx.lineTo(w, h * 0.62);
-    ctx.lineTo(0, h * 0.62);
-    ctx.closePath();
-    ctx.fill();
-
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshBasicMaterial({
-      map: tex,
+      map: skyTex,
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(390, 32, 20), mat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(410, 40, 24), mat);
+    // Align planetary ring arc squarely across the northern horizon (-Z)
+    this.skyDome.rotation.y = Math.PI * 0.5;
     this.scene.add(this.skyDome);
   }
 
@@ -580,20 +529,53 @@ export class RtsRenderer {
     const archAo = this.loadBakedMap(texLoader, 'sector09_arch_ao.png', false);
     const archLm = this.loadBakedMap(texLoader, 'sector09_arch_lightmap.png', true);
     const macroMap = this.loadBakedMap(texLoader, 'sector09_macro.png', true);
+    const splatMap = this.loadBakedMap(texLoader, 'sector09_splat.png', false);
 
-    const applyTerrainMacro = (mat: THREE.MeshStandardMaterial) => {
-      mat.customProgramCacheKey = () => 'sector09-terrain-macro-v1';
+    const applyTerrainSplatAndMacro = (mat: THREE.MeshStandardMaterial) => {
+      mat.customProgramCacheKey = () => 'sector09-terrain-splat-macro-v2';
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uMacroMap = { value: macroMap };
+        shader.uniforms.uSplatMap = { value: splatMap };
+        shader.uniforms.uDirtMap = { value: dirtSet.map };
+        shader.uniforms.uPlatMap = { value: plateauSet.map };
+        shader.uniforms.uBasinMap = { value: basinSet.map };
+        shader.uniforms.uCliffMap = { value: cliffSet.map };
         shader.fragmentShader = shader.fragmentShader
           .replace(
             '#include <lightmap_pars_fragment>',
-            `#include <lightmap_pars_fragment>\nuniform sampler2D uMacroMap;`,
+            `#include <lightmap_pars_fragment>
+            uniform sampler2D uMacroMap;
+            uniform sampler2D uSplatMap;
+            uniform sampler2D uDirtMap;
+            uniform sampler2D uPlatMap;
+            uniform sampler2D uBasinMap;
+            uniform sampler2D uCliffMap;`,
           )
           .replace(
             '#include <map_fragment>',
             `#include <map_fragment>
-            #ifdef USE_LIGHTMAP
+            #if defined(USE_LIGHTMAP) && defined(USE_MAP)
+              vec4 splat = texture2D( uSplatMap, vLightMapUv );
+              vec3 cDirt  = texture2D( uDirtMap,  vMapUv * 1.15 ).rgb;
+              vec3 cPlat  = texture2D( uPlatMap,  vMapUv * 0.85 ).rgb;
+              vec3 cBasin = texture2D( uBasinMap, vMapUv * 0.90 ).rgb;
+              vec3 cCliff = texture2D( uCliffMap, vMapUv * 0.65 ).rgb;
+              // Subtle height/contrast-biased blending so volcanic dirt settles into concrete seams
+              float hDirt  = dot(cDirt,  vec3(0.3, 0.59, 0.11));
+              float hPlat  = dot(cPlat,  vec3(0.3, 0.59, 0.11));
+              float hBasin = dot(cBasin, vec3(0.3, 0.59, 0.11));
+              float hCliff = dot(cCliff, vec3(0.3, 0.59, 0.11));
+              vec4 hw = vec4(
+                splat.r * (0.45 + hDirt),
+                splat.g * (0.45 + hPlat),
+                splat.b * (0.45 + hBasin),
+                splat.a * (0.45 + hCliff)
+              );
+              float hwMax = max(max(hw.r, hw.g), max(hw.b, hw.a));
+              hw = max(hw - vec4(hwMax * 0.35), vec4(0.0));
+              hw /= max(1e-4, hw.r + hw.g + hw.b + hw.a);
+              vec3 blended = cDirt * hw.r + cPlat * hw.g + cBasin * hw.b + cCliff * hw.a;
+              diffuseColor.rgb = mix( diffuseColor.rgb, blended, 0.82 );
               vec4 macroSample = texture2D( uMacroMap, vLightMapUv );
               diffuseColor.rgb = mix( diffuseColor.rgb, macroSample.rgb, macroSample.a );
             #endif`,
@@ -617,9 +599,26 @@ export class RtsRenderer {
           }
 
           const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const hasUv1 = Boolean(mesh.geometry.attributes.uv1);
+          const isHeroScanMesh = mesh.name.startsWith('HeroEnv_') && srcMats.some((m) => m instanceof THREE.MeshStandardMaterial && m.name.startsWith('HeroEnv_'));
           const outMats = srcMats.map((origMat) => {
             if (!(origMat instanceof THREE.MeshStandardMaterial)) return origMat;
-            const cacheKey = `${origMat.name}_${isTerrain ? 'T' : 'A'}`;
+            // Preserve embedded baked PBR textures from real 3D photogrammetry cliff/boulder scans
+            if (isHeroScanMesh || origMat.name.startsWith('HeroEnv_')) {
+              const scanKey = `SCAN_${origMat.name}`;
+              const cachedScan = clonedMatCache.get(scanKey);
+              if (cachedScan) return cachedScan;
+              const sm = origMat.clone();
+              sm.roughness = 0.90;
+              sm.metalness = 0.05;
+              sm.envMapIntensity = 0.68;
+              if (sm.normalMap) sm.normalScale.set(1.25, 1.25);
+              sm.needsUpdate = true;
+              clonedMatCache.set(scanKey, sm);
+              return sm;
+            }
+            const useLm = isTerrain || hasUv1;
+            const cacheKey = `${origMat.name}_${isTerrain ? 'T' : useLm ? 'A' : 'P'}`;
             const cached = clonedMatCache.get(cacheKey);
             if (cached) return cached;
 
@@ -631,129 +630,161 @@ export class RtsRenderer {
               mat.color.setHex(0xffffff);
               mat.map = basinSet.map;
               mat.normalMap = basinSet.normal;
-              mat.normalScale.set(1.0, 1.0);
+              mat.normalScale.set(1.15, 1.15);
               mat.roughnessMap = basinSet.rough;
-              mat.roughness = 0.85;
-              mat.metalness = 0.24;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.80;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = isTerrain ? 1.65 : 1.45;
-              mat.envMapIntensity = 0.95;
-              if (isTerrain) applyTerrainMacro(mat);
+              mat.roughness = 0.78;
+              mat.metalness = 0.28;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.82;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = isTerrain ? 2.05 : 1.85;
+                mat.envMapIntensity = 1.08;
+              } else {
+                mat.envMapIntensity = 1.22;
+              }
+              if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
             } else if (mat.name === 'PlateauPlate') {
               mat.color.setHex(0xffffff);
               mat.map = plateauSet.map;
               mat.normalMap = plateauSet.normal;
-              mat.normalScale.set(0.95, 0.95);
+              mat.normalScale.set(1.08, 1.08);
               mat.roughnessMap = plateauSet.rough;
-              mat.roughness = 0.92;
-              mat.metalness = 0.10;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.80;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = isTerrain ? 1.65 : 1.45;
-              mat.envMapIntensity = 0.78;
-              if (isTerrain) applyTerrainMacro(mat);
+              mat.roughness = 0.88;
+              mat.metalness = 0.12;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.82;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = isTerrain ? 2.08 : 1.88;
+                mat.envMapIntensity = 0.88;
+              } else {
+                mat.envMapIntensity = 1.12;
+              }
+              if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
             } else if (mat.name === 'RampGrate') {
-              mat.color.setHex(0xffffff);
+              mat.color.setHex(0xe8eef6);
               mat.map = rampSet.map;
               mat.normalMap = rampSet.normal;
-              mat.normalScale.set(1.15, 1.15);
+              mat.normalScale.set(1.40, 1.40);
               mat.roughnessMap = rampSet.rough;
-              mat.roughness = 0.72;
-              mat.metalness = 0.62;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.80;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = isTerrain ? 1.65 : 1.50;
-              mat.envMapIntensity = 1.05;
-              if (isTerrain) applyTerrainMacro(mat);
+              mat.roughness = 0.54;
+              mat.metalness = 0.52;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.72;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = isTerrain ? 2.15 : 2.15;
+                mat.envMapIntensity = 1.48;
+              } else {
+                mat.envMapIntensity = 1.48;
+              }
+              if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
             } else if (mat.name === 'BasaltCliff' || mat.name === 'StructBasalt') {
               mat.color.setHex(0xffffff);
               mat.map = cliffSet.map;
               mat.normalMap = cliffSet.normal;
-              mat.normalScale.set(1.35, 1.35);
+              mat.normalScale.set(1.50, 1.50);
               mat.roughnessMap = cliffSet.rough;
-              mat.roughness = 0.95;
-              mat.metalness = 0.06;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.82;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = isTerrain ? 1.60 : 1.45;
-              mat.envMapIntensity = 0.65;
-              if (isTerrain) applyTerrainMacro(mat);
+              mat.roughness = 0.94;
+              mat.metalness = 0.05;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.84;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = isTerrain ? 1.72 : 1.55;
+                mat.envMapIntensity = 0.70;
+              } else {
+                mat.envMapIntensity = 1.05;
+              }
+              if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
             } else if (mat.name === 'DirtGround') {
               mat.color.setHex(0xffffff);
               mat.map = dirtSet.map;
               mat.normalMap = dirtSet.normal;
-              mat.normalScale.set(1.1, 1.1);
+              mat.normalScale.set(1.30, 1.30);
               mat.roughnessMap = dirtSet.rough;
-              mat.roughness = 0.96;
+              mat.roughness = 0.95;
               mat.metalness = 0.03;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.80;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = 1.62;
-              mat.envMapIntensity = 0.55;
-              if (isTerrain) applyTerrainMacro(mat);
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.80;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = 1.85;
+                mat.envMapIntensity = 0.58;
+              } else {
+                mat.envMapIntensity = 0.98;
+              }
+              if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
             } else if (mat.name === 'StructConcrete') {
               mat.color.setHex(0xffffff);
               mat.map = concreteSet.map;
               mat.normalMap = concreteSet.normal;
-              mat.normalScale.set(0.9, 0.9);
+              mat.normalScale.set(0.95, 0.95);
               mat.roughnessMap = concreteSet.rough;
-              mat.roughness = 0.90;
+              mat.roughness = 0.88;
               mat.metalness = 0.08;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.80;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = 1.45;
-              mat.envMapIntensity = 0.70;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.80;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = 1.62;
+                mat.envMapIntensity = 0.74;
+              } else {
+                mat.envMapIntensity = 1.15;
+              }
               mat.needsUpdate = true;
             } else if (mat.name === 'StructSteel' || mat.name === 'StructTrim') {
-              mat.color.setHex(mat.name === 'StructTrim' ? 0xdce2ec : 0xc8d0dc);
+              mat.color.setHex(mat.name === 'StructTrim' ? 0xe4eaf4 : 0xd0d8e4);
               mat.map = steelSet.map;
               mat.normalMap = steelSet.normal;
-              mat.normalScale.set(0.85, 0.85);
+              mat.normalScale.set(0.90, 0.90);
               mat.roughnessMap = steelSet.rough;
-              mat.roughness = mat.name === 'StructTrim' ? 0.58 : 0.65;
+              mat.roughness = mat.name === 'StructTrim' ? 0.52 : 0.60;
               mat.metalness = 0.72;
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.78;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = 1.45;
-              mat.envMapIntensity = 1.15;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.76;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = 1.62;
+                mat.envMapIntensity = 1.24;
+              } else {
+                mat.envMapIntensity = 1.32;
+              }
               mat.needsUpdate = true;
             } else if (mat.name === 'StructObsidian') {
-              mat.aoMap = aoTex;
-              mat.aoMapIntensity = 0.78;
-              mat.lightMap = lmTex;
-              mat.lightMapIntensity = 1.45;
-              mat.envMapIntensity = 1.15;
+              if (useLm) {
+                mat.aoMap = aoTex;
+                mat.aoMapIntensity = 0.78;
+                mat.lightMap = lmTex;
+                mat.lightMapIntensity = 1.45;
+                mat.envMapIntensity = 1.15;
+              } else {
+                mat.envMapIntensity = 1.25;
+              }
               mat.needsUpdate = true;
             } else if (mat.name === 'RelayObsidian') {
               mat.map = cliffSet.map;
               mat.normalMap = cliffSet.normal;
-              mat.normalScale.set(0.8, 0.8);
+              mat.normalScale.set(0.85, 0.85);
               mat.roughnessMap = cliffSet.rough;
-              mat.roughness = 0.36;
-              mat.metalness = 0.42;
-              mat.envMapIntensity = 1.15;
+              mat.roughness = 0.30;
+              mat.metalness = 0.48;
+              mat.envMapIntensity = 1.30;
               mat.needsUpdate = true;
             } else if (mat.name === 'GlowCyan') {
-              mat.emissiveIntensity = 2.1;
+              mat.emissiveIntensity = 5.2;
               mat.toneMapped = false;
             } else if (mat.name === 'RelayArc') {
-              mat.emissiveIntensity = 3.2;
+              mat.emissiveIntensity = 6.2;
               mat.toneMapped = false;
             } else if (mat.name === 'GlowAmber') {
-              mat.emissiveIntensity = 2.3;
+              mat.emissiveIntensity = 3.4;
               mat.toneMapped = false;
             }
 
@@ -769,50 +800,85 @@ export class RtsRenderer {
       this.relayArcsNode = root.getObjectByName('RelayCore_Arcs');
       this.levelGroup.add(root);
 
-      // Volumetric plasma halo & vertical energy spire for Central Relay Core
+      // Multi-layered plasma flare & vertical wispy energy spire centered inside open obsidian cavity (y=4.6)
       const cyanGlowTex = this.createRadialGlowTexture(
-        'rgba(220, 252, 255, 0.95)',
-        'rgba(40, 218, 255, 0.42)',
+        'rgba(240, 254, 255, 1.0)',
+        'rgba(52, 224, 255, 0.56)',
         'rgba(10, 140, 210, 0.0)',
       );
       const haloMat = new THREE.SpriteMaterial({
         map: cyanGlowTex,
-        color: 0x4ae6ff,
+        color: 0x5cecff,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.92,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       this.coreHaloSprite = new THREE.Sprite(haloMat);
-      this.coreHaloSprite.position.set(0, 3.6, 0);
-      this.coreHaloSprite.scale.set(9.5, 9.5, 1);
+      this.coreHaloSprite.position.set(0, 4.6, 0);
+      this.coreHaloSprite.scale.set(7.6, 7.6, 1);
       this.levelGroup.add(this.coreHaloSprite);
 
-      const spireGeo = new THREE.CylinderGeometry(0.12, 1.35, 14.5, 16, 1, true);
-      const spireMat = new THREE.MeshBasicMaterial({
-        color: 0x35dfff,
+      // Feathered vertical cyan plasma ribbons (crossed planes + inner energy cone)
+      const spireTex = (() => {
+        const cv = document.createElement('canvas');
+        cv.width = 128;
+        cv.height = 256;
+        const ctx = cv.getContext('2d')!;
+        const img = ctx.createImageData(128, 256);
+        for (let y = 0; y < 256; y++) {
+          const v = y / 255; // 0=top, 1=bottom
+          const vert = Math.sin(Math.pow(1 - v, 0.72) * Math.PI);
+          for (let x = 0; x < 128; x++) {
+            const u = (x / 127) * 2 - 1;
+            const horiz = Math.exp(-u * u * 6.5);
+            const wisp = 0.7 + 0.3 * this.fbmPixel(x * 0.07, y * 0.035, 31.4);
+            const a = Math.max(0, Math.min(1, vert * horiz * wisp));
+            const i = (y * 128 + x) * 4;
+            img.data[i] = Math.round(135 + 110 * horiz);
+            img.data[i + 1] = Math.round(235 + 20 * horiz);
+            img.data[i + 2] = 255;
+            img.data[i + 3] = Math.round(a * 215);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        const t = new THREE.CanvasTexture(cv);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      })();
+      const ribbonMat = new THREE.MeshBasicMaterial({
+        map: spireTex,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.62,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      this.coreSpireMesh = new THREE.Mesh(spireGeo, spireMat);
+      const spireGeo = new THREE.PlaneGeometry(4.2, 16.5);
+      this.coreSpireMesh = new THREE.Mesh(spireGeo, ribbonMat);
       this.coreSpireMesh.position.set(0, 9.2, 0);
       this.levelGroup.add(this.coreSpireMesh);
+      const ribbonB = new THREE.Mesh(spireGeo, ribbonMat);
+      ribbonB.position.set(0, 9.2, 0);
+      ribbonB.rotation.y = Math.PI * 0.5;
+      this.levelGroup.add(ribbonB);
+      const ribbonC = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 15.0), ribbonMat);
+      ribbonC.position.set(0, 8.8, 0);
+      ribbonC.rotation.y = Math.PI * 0.25;
+      this.levelGroup.add(ribbonC);
 
-      // Warm amber atmospheric halo sprites on ramp entrance lamps & key parapet bollards
+      // Crisp pinpoint ivory-amber lantern cores (baked lightmap + point lights handle golden deck pools!)
       const amberGlowTex = this.createRadialGlowTexture(
-        'rgba(255, 225, 160, 0.90)',
-        'rgba(255, 140, 42, 0.34)',
-        'rgba(255, 90, 10, 0.0)',
+        'rgba(255, 246, 212, 0.98)',
+        'rgba(255, 164, 58, 0.52)',
+        'rgba(255, 92, 14, 0.0)',
       );
       const addAmberHalo = (x: number, y: number, z: number, scale: number) => {
         const sp = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: amberGlowTex,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.92,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           }),
@@ -821,23 +887,28 @@ export class RtsRenderer {
         sp.scale.set(scale, scale, 1);
         this.levelGroup.add(sp);
       };
+      const invS2 = 0.70710678;
       for (const sx of [-1, 1]) {
-        for (const ry of [-23.0, 23.0]) {
-          for (const edge of [-5.15, 5.15]) {
-            addAmberHalo(sx * 38.05, 1.12, ry + edge, 1.65);
-            addAmberHalo(sx * 43.95, 3.52, ry + edge, 1.65);
+        for (const sy of [-1, 1]) {
+          const ux = sx * invS2;
+          const uy = sy * invS2;
+          const tx = -uy;
+          const ty = ux;
+          for (const sideS of [-1, 1]) {
+            // Corner & mid-span diagonal bridge sconces (24 crisp pinpoint lanterns)
+            addAmberHalo(ux * 19.88 + tx * sideS * 4.60, 1.24, uy * 19.88 + ty * sideS * 4.60, 0.72);
+            addAmberHalo(ux * 26.00 + tx * sideS * 4.60, 2.84, uy * 26.00 + ty * sideS * 4.60, 0.68);
+            addAmberHalo(ux * 32.12 + tx * sideS * 4.60, 4.44, uy * 32.12 + ty * sideS * 4.60, 0.74);
           }
         }
-        for (const span of [
-          [-56.0, -28.4],
-          [-17.6, 17.6],
-          [28.4, 56.0],
-        ]) {
-          const ylen = span[1] - span[0];
-          const steps = Math.max(3, Math.round(ylen / 7.5) + 1);
-          for (let b = 0; b < steps; b++) {
-            const by = span[0] + 0.6 + (ylen - 1.2) * (b / Math.max(1, steps - 1));
-            addAmberHalo(sx * 43.7, 3.92, by, 1.35);
+        // Inner bastion parapet pinpoint lanterns along chasm lip
+        for (const lz of [-13.0, -7.8, -2.6, 2.6, 7.8, 13.0]) {
+          addAmberHalo(sx * 32.0, 4.92, lz, 0.70);
+        }
+        // Outer bastion corner pinpoint lanterns
+        for (const sy of [-1, 1]) {
+          for (const lx of [22.0, 29.0, 36.0, 43.0, 50.0]) {
+            addAmberHalo(sx * lx, 4.92, sy * 36.5, 0.66);
           }
         }
       }
@@ -869,10 +940,10 @@ export class RtsRenderer {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0x88a4dc, 0x242938, 0.78);
+    const hemi = new THREE.HemisphereLight(0x88a4dc, 0x161b28, 0.44);
     this.scene.add(hemi);
 
-    this.sunLight = new THREE.DirectionalLight(0xdce8ff, 1.75);
+    this.sunLight = new THREE.DirectionalLight(0xd4e4ff, 1.48);
     this.sunLight.position.set(30, 38, 24);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -898,15 +969,15 @@ export class RtsRenderer {
     this.relayLight.position.set(0, 4.0, 0);
     this.scene.add(this.relayLight);
 
-    // Warm tungsten ramp & parapet pools so moving units catch amber lamp light
+    // Warm tungsten pools along all 4 diagonal bridges & inner bastion parapets
     for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const rampLight = new THREE.PointLight(0xff9434, 4.2, 18, 1.7);
-        rampLight.position.set(sx * 41.0, 2.5, sz * 23.0);
-        this.scene.add(rampLight);
+      for (const sy of [-1, 1]) {
+        const bridgeLight = new THREE.PointLight(0xff9434, 6.2, 20, 1.65);
+        bridgeLight.position.set(sx * 18.4, 3.2, sy * 18.4);
+        this.scene.add(bridgeLight);
       }
-      const parapetLight = new THREE.PointLight(0xff9a3c, 3.2, 15, 1.7);
-      parapetLight.position.set(sx * 43.5, 3.9, 0);
+      const parapetLight = new THREE.PointLight(0xff9838, 4.8, 18, 1.65);
+      parapetLight.position.set(sx * 32.0, 4.9, 0);
       this.scene.add(parapetLight);
     }
   }
@@ -964,24 +1035,22 @@ export class RtsRenderer {
   }
 
   private setupBasinMist(): void {
-    const buildMistTex = (rMin: number, rMax: number, rgb: [number, number, number], maxAlpha: number) => {
-      const size = 512;
+    const buildPuffTex = (rgb: [number, number, number], maxAlpha: number, seed: number) => {
+      const size = 256;
       const cv = document.createElement('canvas');
       cv.width = cv.height = size;
       const ctx = cv.getContext('2d')!;
       const img = ctx.createImageData(size, size);
       const half = size * 0.5;
-      const rMid = (rMin + rMax) * 0.5;
-      const rHalf = (rMax - rMin) * 0.5;
-
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
           const dx = (x - half) / half;
           const dy = (y - half) / half;
           const r = Math.hypot(dx, dy);
-          const ringMask = Math.max(0, 1 - Math.abs(r - rMid) / rHalf) * (r < 0.98 ? 1 : 0);
-          const wisp = this.fbmPixel(x * 0.018, y * 0.018, 17.3);
-          const alpha = Math.max(0, Math.min(1, ringMask * (wisp * 1.25 - 0.10)));
+          const falloff = Math.max(0, 1 - r);
+          const smooth = falloff * falloff * (3 - 2 * falloff);
+          const wisp = this.fbmPixel(x * 0.028, y * 0.028, seed);
+          const alpha = Math.max(0, Math.min(1, smooth * (wisp * 1.45 - 0.14)));
           const idx = (y * size + x) * 4;
           img.data[idx] = rgb[0];
           img.data[idx + 1] = rgb[1];
@@ -995,48 +1064,68 @@ export class RtsRenderer {
       return t;
     };
 
-    // Cool chasm & gorge mist layers drifting under the bridges & around the octagonal platform
-    const outerTex = buildMistTex(0.45, 0.96, [110, 148, 192], 130);
-    const outerLayers = [
-      { y: -0.65, scale: 96, opacity: 0.42, rot: 0.0 },
-      { y: 0.16, scale: 86, opacity: 0.34, rot: 1.4 },
-      { y: 0.48, scale: 94, opacity: 0.22, rot: 2.8 },
-    ];
-    for (const l of outerLayers) {
+    // STRICTLY hollow chasm mist ring: ZERO mist over the central octagon deck (r < 19.8)!
+    const smokyTex = buildPuffTex([126, 152, 186], 150, 17.3);
+    const cyanWispTex = buildPuffTex([84, 198, 240], 125, 43.1);
+
+    const numRing = 28;
+    for (let i = 0; i < numRing; i++) {
+      const ang = (i / numRing) * Math.PI * 2;
+      const isInner = i % 2 === 0;
+      const r = isInner ? 23.6 : 27.6;
+      const y = isInner ? -1.8 - (i % 3) * 0.85 : -1.05 - (i % 4) * 0.75;
+      const sz = isInner ? 12.5 : 15.0;
       const mat = new THREE.MeshBasicMaterial({
-        map: outerTex,
+        map: isInner ? cyanWispTex : smokyTex,
         transparent: true,
-        opacity: l.opacity,
+        opacity: isInner ? 0.34 : 0.44,
         depthWrite: false,
         blending: THREE.NormalBlending,
       });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(l.scale, l.scale), mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.rotation.z = l.rot;
-      mesh.position.set(0, l.y, 0);
-      this.scene.add(mesh);
-      this.basinMistMeshes.push(mesh);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = i * 1.37;
+      m.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
+      this.scene.add(m);
+      this.basinMistMeshes.push(m);
     }
 
-    // Cyan-illuminated vapor swirling directly around the central Relay Core & inner ring
-    const cyanTex = buildMistTex(0.18, 0.85, [62, 224, 255], 115);
-    for (const l of [
-      { y: 0.22, scale: 34, opacity: 0.28, rot: 0.5 },
-      { y: 0.46, scale: 42, opacity: 0.18, rot: 2.1 },
-    ]) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: cyanTex,
-        transparent: true,
-        opacity: l.opacity,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(l.scale, l.scale), mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.rotation.z = l.rot;
-      mesh.position.set(0, l.y, 0);
-      this.scene.add(mesh);
-      this.basinMistMeshes.push(mesh);
+    // Extra deep swirling chasm vapor tucked tightly in the N/S void pockets (never overlapping octagon!)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-25.5, 25.5]) {
+        const m = new THREE.Mesh(
+          new THREE.PlaneGeometry(16.0, 14.0),
+          new THREE.MeshBasicMaterial({
+            map: smokyTex,
+            transparent: true,
+            opacity: 0.48,
+            depthWrite: false,
+            blending: THREE.NormalBlending,
+          }),
+        );
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = sx * sz * 0.1;
+        m.position.set(sx * 9.5, -1.55, sz);
+        this.scene.add(m);
+        this.basinMistMeshes.push(m);
+      }
+      // Side chasm pockets directly beneath inner bastion walls
+      for (const sz of [-8.0, 8.0]) {
+        const mSide = new THREE.Mesh(
+          new THREE.PlaneGeometry(13.0, 16.0),
+          new THREE.MeshBasicMaterial({
+            map: cyanWispTex,
+            transparent: true,
+            opacity: 0.30,
+            depthWrite: false,
+            blending: THREE.NormalBlending,
+          }),
+        );
+        mSide.rotation.x = -Math.PI / 2;
+        mSide.position.set(sx * 26.2, -2.1, sz);
+        this.scene.add(mSide);
+        this.basinMistMeshes.push(mSide);
+      }
     }
   }
 
@@ -1114,20 +1203,18 @@ export class RtsRenderer {
     this.updateCameraTransform();
   }
 
-  toggleShowcaseAngle(focus?: { x: number; y: number }): void {
-    const close = this.camDist < 19;
-    this.camDist = close ? 28 : 12;
-    this.camPitch = THREE.MathUtils.degToRad(close ? 58 : 32);
-    if (!close && focus) {
-      const limX = Math.max(20, this.bounds.halfW - 4);
-      const limY = Math.max(16, this.bounds.halfH - 4);
-      this.camTarget.set(
-        THREE.MathUtils.clamp(focus.x, -limX, limX),
-        0.9,
-        THREE.MathUtils.clamp(focus.y, -limY, limY),
-      );
-    } else if (close) {
-      this.camTarget.set(-56, 0.8, 0);
+  toggleShowcaseAngle(_focus?: { x: number; y: number }): void {
+    const heroView = this.camDist > 42 && Math.abs(this.camTarget.x) < 10;
+    if (heroView) {
+      // Return to tactical RTS view on West Command Bastion
+      this.camDist = 28;
+      this.camPitch = THREE.MathUtils.degToRad(56);
+      this.camTarget.set(-42, 1.2, 0);
+    } else {
+      // Exact sector09_keyart.jpg Hero Composition Framing (south rim boulders through north radar mesas + ringed skybox!)
+      this.camDist = 72;
+      this.camPitch = THREE.MathUtils.degToRad(25);
+      this.camTarget.set(0, 4.2, -5.0);
     }
     this.updateCameraTransform();
   }
@@ -1904,31 +1991,31 @@ export class RtsRenderer {
     if (this.dustPoints) {
       this.dustPoints.rotation.y = elapsedSec * 0.015;
     }
-    const relayHover = 3.45 + Math.sin(elapsedSec * 2.1) * 0.16;
+    const relayHover = 4.60 + Math.sin(elapsedSec * 2.1) * 0.14;
     if (this.relayFloatNode) {
       this.relayFloatNode.position.y = relayHover;
       this.relayFloatNode.rotation.y = elapsedSec * 0.32;
     }
     if (this.relayArcsNode) {
       this.relayArcsNode.position.y = relayHover;
-      this.relayArcsNode.rotation.y = elapsedSec * 1.85;
-      const arcPulse = 0.96 + Math.sin(elapsedSec * 28.0) * 0.045;
+      this.relayArcsNode.rotation.y = elapsedSec * 2.15;
+      const arcPulse = 0.94 + Math.sin(elapsedSec * 31.0) * 0.06;
       this.relayArcsNode.scale.setScalar(arcPulse);
     }
     if (this.relayLight) {
-      this.relayLight.intensity = 18.0 + Math.sin(elapsedSec * 5.5) * 2.2;
+      this.relayLight.intensity = 24.0 + Math.sin(elapsedSec * 5.8) * 3.0;
     }
     if (this.coreHaloSprite) {
-      const hScale = 9.5 + Math.sin(elapsedSec * 3.8) * 0.65;
+      const hScale = 7.8 + Math.sin(elapsedSec * 4.2) * 0.65;
       this.coreHaloSprite.scale.set(hScale, hScale, 1);
-      this.coreHaloSprite.position.y = relayHover + 0.15;
+      this.coreHaloSprite.position.y = relayHover + 0.05;
     }
     if (this.coreSpireMesh) {
       (this.coreSpireMesh.material as THREE.MeshBasicMaterial).opacity =
-        0.14 + Math.sin(elapsedSec * 6.2) * 0.04;
+        0.54 + Math.sin(elapsedSec * 5.2) * 0.10;
     }
     for (let i = 0; i < this.basinMistMeshes.length; i++) {
-      this.basinMistMeshes[i].rotation.z += dt * (i % 2 === 0 ? 1 : -1) * 0.018 * (i + 1);
+      this.basinMistMeshes[i].rotation.z += dt * (i % 2 === 0 ? 1 : -1) * (0.010 + (i % 5) * 0.005);
     }
 
     this.stepVfx(dt);

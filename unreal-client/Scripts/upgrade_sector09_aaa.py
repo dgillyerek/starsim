@@ -16,7 +16,92 @@ UNIT_NAMES = [
     (7, "xenovir_nyx"),
     (8, "xenovir_vesper"),
     (9, "xenovir_maw"),
+    (10, "vanguard_scavenger"),
+    (11, "axiom_fabricator"),
+    (12, "xenovir_forager"),
 ]
+
+TEX_DIR = os.path.join(PROJECT_DIR, "Content", "Textures", "Sector09")
+
+
+def import_texture_png(filepath, dest_name, is_normal=False, is_linear=False):
+    pkg = f"/Game/Textures/Sector09/{dest_name}"
+    unreal.EditorAssetLibrary.make_directory("/Game/Textures/Sector09")
+    if unreal.EditorAssetLibrary.does_asset_exist(pkg):
+        tex = unreal.EditorAssetLibrary.load_asset(pkg)
+    else:
+        task = unreal.AssetImportTask()
+        task.filename = filepath
+        task.destination_path = "/Game/Textures/Sector09"
+        task.destination_name = dest_name
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        tex = unreal.EditorAssetLibrary.load_asset(pkg)
+    if tex:
+        try:
+            if is_normal:
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                tex.set_editor_property("srgb", False)
+            elif is_linear:
+                tex.set_editor_property("srgb", False)
+            unreal.EditorAssetLibrary.save_loaded_asset(tex)
+        except Exception as exc:
+            unreal.log_warning(f"Texture property skipped on {dest_name}: {exc}")
+    return tex
+
+
+def build_photogrammetry_material(mat_name, tex_slug, uv_tile=0.0022, metallic_val=0.08, normal_str=1.0, rough_mult=1.0):
+    mat = get_or_create_material(mat_name)
+    albedo_p = os.path.join(TEX_DIR, f"{tex_slug}_albedo.png")
+    normal_p = os.path.join(TEX_DIR, f"{tex_slug}_normal_dx.png")
+    rough_p = os.path.join(TEX_DIR, f"{tex_slug}_roughness.png")
+
+    t_alb = import_texture_png(albedo_p, f"T_{tex_slug}_Albedo") if os.path.isfile(albedo_p) else None
+    t_nor = import_texture_png(normal_p, f"T_{tex_slug}_Normal", is_normal=True) if os.path.isfile(normal_p) else None
+    t_rgh = import_texture_png(rough_p, f"T_{tex_slug}_Roughness", is_linear=True) if os.path.isfile(rough_p) else None
+
+    tc = expr(mat, unreal.MaterialExpressionTextureCoordinate, -920, -40, u_tiling=uv_tile, v_tiling=uv_tile)
+
+    if t_alb:
+        s_alb = expr(mat, unreal.MaterialExpressionTextureSample, -560, -280, texture=t_alb)
+        conn(tc, "", s_alb, "UVs")
+        conn_prop(s_alb, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    else:
+        c = expr(mat, unreal.MaterialExpressionConstant3Vector, -420, -280, constant=unreal.LinearColor(0.08, 0.09, 0.11, 1.0))
+        conn_prop(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    if t_nor:
+        s_nor = expr(mat, unreal.MaterialExpressionTextureSample, -560, 20, texture=t_nor, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        conn(tc, "", s_nor, "UVs")
+        if abs(normal_str - 1.0) > 0.05:
+            fn = expr(mat, unreal.MaterialExpressionFlattenNormal, -280, 20)
+            c_flat = expr(mat, unreal.MaterialExpressionConstant, -500, 180, r=1.0 - normal_str)
+            conn(s_nor, "RGB", fn, "Normal")
+            conn(c_flat, "", fn, "Flatness")
+            conn_prop(fn, "", unreal.MaterialProperty.MP_NORMAL)
+        else:
+            conn_prop(s_nor, "RGB", unreal.MaterialProperty.MP_NORMAL)
+
+    if t_rgh:
+        s_rgh = expr(mat, unreal.MaterialExpressionTextureSample, -560, 300, texture=t_rgh, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        conn(tc, "", s_rgh, "UVs")
+        if abs(rough_mult - 1.0) > 0.05:
+            rm = expr(mat, unreal.MaterialExpressionMultiply, -280, 300)
+            rc = expr(mat, unreal.MaterialExpressionConstant, -500, 440, r=rough_mult)
+            conn(s_rgh, "R", rm, "A")
+            conn(rc, "", rm, "B")
+            conn_prop(rm, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        else:
+            conn_prop(s_rgh, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    metal = expr(mat, unreal.MaterialExpressionConstant, -280, -120, r=metallic_val)
+    conn_prop(metal, "", unreal.MaterialProperty.MP_METALLIC)
+
+    unreal.MaterialEditingLibrary.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    return mat
 
 
 def import_glb(filepath, dest_path, dest_name):
@@ -376,9 +461,14 @@ def main():
     enable_nanite_on_path("/Game/Levels/sector09/StaticMeshes")
     enable_nanite_on_path("/Game/Models")
 
-    # 3. Build procedural AAA Master PBR & VFX materials (Level + Weathered Vanguard Units)
-    m_basalt = build_basalt_cliff_material()
-    m_deck = build_armored_deck_material()
+    # 3. Build real 2K photogrammetry PBR Master Materials & VFX materials
+    m_basalt = build_photogrammetry_material("M_Sector09_BasaltCliff", "basalt_cliff", uv_tile=1.0, metallic_val=0.05, normal_str=1.0, rough_mult=1.02)
+    m_dirt = build_photogrammetry_material("M_Sector09_VolcanicDirt", "volcanic_dirt", uv_tile=1.0, metallic_val=0.04, normal_str=1.0, rough_mult=1.04)
+    m_plateau = build_photogrammetry_material("M_Sector09_PlateauPlate", "plateau_plate", uv_tile=1.0, metallic_val=0.12, normal_str=1.0, rough_mult=1.0)
+    m_basin = build_photogrammetry_material("M_Sector09_BasinDeck", "basin_deck", uv_tile=1.0, metallic_val=0.26, normal_str=1.0, rough_mult=0.92)
+    m_ramp = build_photogrammetry_material("M_Sector09_RampGrate", "ramp_grate", uv_tile=1.0, metallic_val=0.68, normal_str=1.0, rough_mult=0.84)
+    m_concrete = build_photogrammetry_material("M_Sector09_StructConcrete", "struct_concrete", uv_tile=1.0, metallic_val=0.10, normal_str=1.0, rough_mult=0.98)
+    m_steel = build_photogrammetry_material("M_Sector09_StructSteel", "struct_steel", uv_tile=1.0, metallic_val=0.78, normal_str=1.0, rough_mult=0.86)
     m_obsidian = build_obsidian_armor_material()
     m_cyan = build_relay_core_material()
     m_amber = build_hazard_amber_material()
@@ -422,15 +512,16 @@ def main():
     mat_lookup = {
         "BasaltCliff": m_basalt,
         "StructBasalt": m_basalt,
-        "DirtGround": m_basalt,
-        "BasinDeck": m_deck,
-        "PlateauPlate": m_deck,
-        "RampGrate": m_deck,
-        "StructConcrete": m_deck,
-        "PadStencil": m_deck,
-        "StructSteel": m_deck,
+        "DirtGround": m_dirt,
+        "BasinDeck": m_basin,
+        "PlateauPlate": m_plateau,
+        "RampGrate": m_ramp,
+        "StructConcrete": m_concrete,
+        "PadStencil": m_plateau,
+        "StructSteel": m_steel,
+        "StructTrim": m_steel,
         "StructObsidian": m_obsidian,
-        "StructTrim": m_obsidian,
+        "RelayObsidian": m_obsidian,
         "GlowCyan": m_cyan,
         "RelayArc": m_cyan,
         "GlowAmber": m_amber,
@@ -452,6 +543,9 @@ def main():
             for idx in range(num_mats):
                 cur = smc.get_material(idx)
                 cur_name = cur.get_name() if cur else ""
+                # Preserve imported baked PBR materials on real 3D photogrammetry cliff/boulder scans
+                if cur_name.startswith("HeroEnv_"):
+                    continue
                 for key, target_mat in mat_lookup.items():
                     if key.lower() in cur_name.lower():
                         smc.set_material(idx, target_mat)

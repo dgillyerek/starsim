@@ -3,8 +3,8 @@ use crate::fixed::Fx;
 pub const TICK_HZ: i32 = 60;
 pub const DT: Fx = Fx::from_ratio(1, TICK_HZ);
 
-pub const ARENA_HALF_W: Fx = Fx::from_int(80);
-pub const ARENA_HALF_H: Fx = Fx::from_int(60);
+pub const ARENA_HALF_W: Fx = Fx::from_int(60);
+pub const ARENA_HALF_H: Fx = Fx::from_int(42);
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]

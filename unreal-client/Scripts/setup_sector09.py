@@ -16,6 +16,9 @@ UNIT_NAMES = [
     (7, "xenovir_nyx"),
     (8, "xenovir_vesper"),
     (9, "xenovir_maw"),
+    (10, "vanguard_scavenger"),
+    (11, "axiom_fabricator"),
+    (12, "xenovir_forager"),
 ]
 
 
@@ -74,48 +77,74 @@ def setup_level():
     elif not level_sub.new_level("/Game/Maps/Sector09"):
         unreal.log_warning("new_level returned False, continuing in current world")
 
-    # 3. Spawn Orbital Twilight Lighting & Atmospheric Fog
-    sun = editor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 1200), unreal.Rotator(-42, -35, 0))
+    # 3. Spawn Orbital Twilight Lighting & Volumetric Atmospheric Fog (matching sector09_keyart.jpg)
+    sun = editor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 2400), unreal.Rotator(-38, -32, 0))
     sun.set_actor_label("TwilightSun")
     sun_comp = sun.light_component
-    sun_comp.set_intensity(4.5)
-    sun_comp.set_light_color(unreal.LinearColor(1.0, 0.90, 0.78, 1.0))
+    sun_comp.set_intensity(2.6)
+    sun_comp.set_light_color(unreal.LinearColor(0.72, 0.84, 1.0, 1.0))
     sun_comp.set_atmosphere_sun_light(True)
 
-    sky = editor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 1000), unreal.Rotator(0, 0, 0))
+    sky = editor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 1200), unreal.Rotator(0, 0, 0))
     sky.set_actor_label("TwilightSkyLight")
-    sky.light_component.set_intensity(1.2)
+    sky.light_component.set_intensity(0.95)
+    sky.light_component.set_light_color(unreal.LinearColor(0.55, 0.68, 0.96, 1.0))
 
     editor_sub.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
 
-    fog = editor_sub.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 120), unreal.Rotator(0, 0, 0))
+    fog = editor_sub.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 180), unreal.Rotator(0, 0, 0))
     fog.set_actor_label("BasinAtmosphericFog")
     fog_comp = fog.component
-    fog_comp.set_fog_density(0.008)
-    fog_comp.set_fog_inscattering_color(unreal.LinearColor(0.06, 0.14, 0.26, 1.0))
+    fog_comp.set_fog_density(0.012)
+    fog_comp.set_fog_inscattering_color(unreal.LinearColor(0.055, 0.11, 0.24, 1.0))
 
     ppv = editor_sub.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     ppv.set_actor_label("Sector09_PostProcess")
     ppv.unbound = True
 
-    # Central glowing cyan Orbital Relay Core point light + 4 warm amber ramp lights
-    relay_light = editor_sub.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 320), unreal.Rotator(0, 0, 0))
+    # Central glowing cyan Orbital Relay Core point lights + warm amber diagonal bridge & bastion lights (120x84 concept layout)
+    relay_light = editor_sub.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 460), unreal.Rotator(0, 0, 0))
     relay_light.set_actor_label("RelayCore_CyanLight")
-    relay_light.light_component.set_intensity(18000.0)
-    relay_light.light_component.set_attenuation_radius(2400.0)
-    relay_light.light_component.set_light_color(unreal.LinearColor(0.15, 0.85, 1.0, 1.0))
+    relay_light.light_component.set_intensity(48000.0)
+    relay_light.light_component.set_attenuation_radius(4200.0)
+    relay_light.light_component.set_light_color(unreal.LinearColor(0.14, 0.90, 1.0, 1.0))
+
+    relay_chasm = editor_sub.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 120), unreal.Rotator(0, 0, 0))
+    relay_chasm.set_actor_label("RelayCore_ChasmBounce")
+    relay_chasm.light_component.set_intensity(18000.0)
+    relay_chasm.light_component.set_attenuation_radius(3400.0)
+    relay_chasm.light_component.set_light_color(unreal.LinearColor(0.10, 0.82, 1.0, 1.0))
 
     for sx in (-1, 1):
         for sy in (-1, 1):
             rl = editor_sub.spawn_actor_from_class(
                 unreal.PointLight,
-                unreal.Vector(sx * 1700.0, sy * 800.0, 260.0),
+                unreal.Vector(sx * 1840.0, sy * 1840.0, 380.0),
                 unreal.Rotator(0, 0, 0),
             )
-            rl.set_actor_label(f"RampLight_{sx}_{sy}")
-            rl.light_component.set_intensity(6500.0)
-            rl.light_component.set_attenuation_radius(1100.0)
-            rl.light_component.set_light_color(unreal.LinearColor(1.0, 0.58, 0.12, 1.0))
+            rl.set_actor_label(f"DiagBridgeLight_{sx}_{sy}")
+            rl.light_component.set_intensity(18000.0)
+            rl.light_component.set_attenuation_radius(2200.0)
+            rl.light_component.set_light_color(unreal.LinearColor(1.0, 0.54, 0.14, 1.0))
+        pl = editor_sub.spawn_actor_from_class(
+            unreal.PointLight,
+            unreal.Vector(sx * 3200.0, 0.0, 460.0),
+            unreal.Rotator(0, 0, 0),
+        )
+        pl.set_actor_label(f"BastionParapetLight_{sx}")
+        pl.light_component.set_intensity(14000.0)
+        pl.light_component.set_attenuation_radius(1900.0)
+        pl.light_component.set_light_color(unreal.LinearColor(1.0, 0.56, 0.16, 1.0))
+        for sy in (-1, 1):
+            bl = editor_sub.spawn_actor_from_class(
+                unreal.PointLight,
+                unreal.Vector(sx * 3200.0, sy * 2400.0, 460.0),
+                unreal.Rotator(0, 0, 0),
+            )
+            bl.set_actor_label(f"BastionCornerLight_{sx}_{sy}")
+            bl.light_component.set_intensity(11000.0)
+            bl.light_component.set_attenuation_radius(1700.0)
+            bl.light_component.set_light_color(unreal.LinearColor(1.0, 0.56, 0.16, 1.0))
 
     # 4. Spawn imported Sector 09 meshes
     level_meshes = find_static_meshes_in_path("/Game/Levels")

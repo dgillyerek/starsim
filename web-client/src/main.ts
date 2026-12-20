@@ -41,7 +41,7 @@ async function bootstrap(): Promise<void> {
     renderer.setObstacles(obs.data, obs.count);
     renderer.clearTransientState();
     input.selectedIds.clear();
-    renderer.centerCamera(-56, 0);
+    renderer.centerCamera(-42, 0);
     accumulator = 0;
 
     const units = sim.getUnitsView();

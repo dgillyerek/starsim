@@ -28,12 +28,12 @@ export class TacticalMinimap {
   private isDraggingCamera = false;
   private pings: MinimapPing[] = [];
   private bounds: ArenaBounds = {
-    halfW: 80,
-    halfH: 60,
-    basinEdgeX: 38,
-    plateauEdgeX: 44,
-    rampYMin: 18,
-    rampYMax: 28,
+    halfW: 60,
+    halfH: 42,
+    basinEdgeX: 20,
+    plateauEdgeX: 32,
+    rampYMin: 14,
+    rampYMax: 24,
   };
 
   constructor(private canvas: HTMLCanvasElement, private cb: MinimapCallbacks) {
@@ -123,30 +123,80 @@ export class TacticalMinimap {
     const W = this.canvas.width;
     const H = this.canvas.height;
     const arenaW = this.bounds.halfW * 2;
-    const arenaH = this.bounds.halfH * 2;
-    const cliffMid = 0.5 * (this.bounds.basinEdgeX + this.bounds.plateauEdgeX);
 
-    // Sector 09 Basin (darker) vs West & East High-Ground Plateaus (slightly lighter)
-    ctx.fillStyle = '#0b1019';
+    // Sector 09 exact concept layout: dark volcanic chasm, central octagon, 4 diagonal bridges, C-shaped twin bastions
+    ctx.fillStyle = '#090d16';
     ctx.fillRect(0, 0, W, H);
 
-    const plateauW = ((this.bounds.halfW - cliffMid) / arenaW) * W;
-    ctx.fillStyle = '#182233';
-    ctx.fillRect(0, 0, plateauW, H);
-    ctx.fillRect(W - plateauW, 0, plateauW, H);
+    // West & East C-shaped Twin-Bastion high-ground concrete plateaus
+    ctx.fillStyle = '#1b2638';
+    const bTop = this.worldToPx(0, -36.5).py;
+    const bBot = this.worldToPx(0, 36.5).py;
+    const wOut = this.worldToPx(-56.5, 0).px;
+    const wIn = this.worldToPx(-20, 0).px;
+    const wMid = this.worldToPx(-32, 0).px;
+    const cTop = this.worldToPx(0, -13.3).py;
+    const cBot = this.worldToPx(0, 13.3).py;
+    const wN = this.worldToPx(-20, -32).py;
+    const wS = this.worldToPx(-20, 32).py;
+    // West bastion polygon
+    ctx.beginPath();
+    ctx.moveTo(wOut, bTop);
+    ctx.lineTo(wIn, bTop);
+    ctx.lineTo(wIn, wN);
+    ctx.lineTo(wMid, cTop);
+    ctx.lineTo(wMid, cBot);
+    ctx.lineTo(wIn, wS);
+    ctx.lineTo(wIn, bBot);
+    ctx.lineTo(wOut, bBot);
+    ctx.closePath();
+    ctx.fill();
+    // East bastion polygon
+    const eOut = this.worldToPx(56.5, 0).px;
+    const eIn = this.worldToPx(20, 0).px;
+    const eMid = this.worldToPx(32, 0).px;
+    ctx.beginPath();
+    ctx.moveTo(eOut, bTop);
+    ctx.lineTo(eIn, bTop);
+    ctx.lineTo(eIn, wN);
+    ctx.lineTo(eMid, cTop);
+    ctx.lineTo(eMid, cBot);
+    ctx.lineTo(eIn, wS);
+    ctx.lineTo(eIn, bBot);
+    ctx.lineTo(eOut, bBot);
+    ctx.closePath();
+    ctx.fill();
 
-    // 4 Armored Ramps bridging plateaus & basin
-    ctx.fillStyle = '#293954';
-    const rampX0 = this.worldToPx(-this.bounds.plateauEdgeX, 0).px;
-    const rampX1 = this.worldToPx(this.bounds.basinEdgeX, 0).px;
-    const rampW = ((this.bounds.plateauEdgeX - this.bounds.basinEdgeX) / arenaW) * W;
-    const northY = this.worldToPx(0, -this.bounds.rampYMax).py;
-    const southY = this.worldToPx(0, this.bounds.rampYMin).py;
-    const rampH = ((this.bounds.rampYMax - this.bounds.rampYMin) / arenaH) * H;
-    ctx.fillRect(rampX0, northY, rampW, rampH);
-    ctx.fillRect(rampX0, southY, rampW, rampH);
-    ctx.fillRect(rampX1, northY, rampW, rampH);
-    ctx.fillRect(rampX1, southY, rampW, rampH);
+    // Central sunken octagonal Relay Platform
+    ctx.fillStyle = '#121d2e';
+    ctx.strokeStyle = '#2dc4f0';
+    ctx.lineWidth = 1.0;
+    const rOct = 20.0;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = Math.PI / 8 + (k * Math.PI) / 4;
+      const rad = rOct / Math.cos(Math.PI / 8);
+      const pt = this.worldToPx(Math.cos(a) * rad, Math.sin(a) * rad);
+      if (k === 0) ctx.moveTo(pt.px, pt.py);
+      else ctx.lineTo(pt.px, pt.py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 4 Diagonal 45° Armored Bridges spanning the chasm moat
+    ctx.strokeStyle = '#476288';
+    ctx.lineWidth = Math.max(4, (8.4 / arenaW) * W);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const p0 = this.worldToPx(sx * 14.1, sy * 14.1);
+        const p1 = this.worldToPx(sx * 22.8, sy * 22.8);
+        ctx.beginPath();
+        ctx.moveTo(p0.px, p0.py);
+        ctx.lineTo(p1.px, p1.py);
+        ctx.stroke();
+      }
+    }
 
     // Active ground zones (BioBloom, Phalanx, Relay)
     for (const z of zones) {

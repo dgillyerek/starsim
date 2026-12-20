@@ -39,3 +39,9 @@ Thumbs.db
 # Python
 __pycache__/
 *.pyc
+
+# Raw Poly Haven caches & duplicate env-prop copies (re-fetchable via scripts/)
+assets/textures/raw_pbr/
+assets/models/env/photogrammetry/
+web-client/public/assets/models/env/
+unreal-client/Content/Models/Env/

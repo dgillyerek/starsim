@@ -87,7 +87,7 @@ export class RtsInput {
         return;
       }
     }
-    this.renderer.centerCamera(-62, 0);
+    this.renderer.centerCamera(-46, 0);
   }
 
   pruneDeadSelections(): void {

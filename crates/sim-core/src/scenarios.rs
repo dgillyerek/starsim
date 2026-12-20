@@ -30,31 +30,15 @@ pub fn setup_matchup(
     *next_node_id = 1;
     let mut rng = Rng32::new(seed);
 
-    // 1. Obstacles: Central Fractured Orbital Relay Core, 2 Relay Pylons, 4 Diagonal Cover Pillars
+    // 1. Obstacles: Hero Central Fractured Orbital Relay Core at (0, 0) (clean iconic octagonal deck)
     obstacles.push(Obstacle {
         x: Fx::ZERO,
         y: Fx::ZERO,
-        radius: Fx::from_ratio(42, 10),
-        height: Fx::from_ratio(55, 10),
+        radius: Fx::from_ratio(44, 10),
+        height: Fx::from_ratio(85, 10),
     });
-    for py in [-24, 24] {
-        obstacles.push(Obstacle {
-            x: Fx::ZERO,
-            y: Fx::from_int(py),
-            radius: Fx::from_ratio(24, 10),
-            height: Fx::from_ratio(38, 10),
-        });
-    }
-    for (px, py) in [(-20, -14), (-20, 14), (20, -14), (20, 14)] {
-        obstacles.push(Obstacle {
-            x: Fx::from_int(px),
-            y: Fx::from_int(py),
-            radius: Fx::from_int(2),
-            height: Fx::from_ratio(32, 10),
-        });
-    }
 
-    // 2. Resource Nodes (34 nodes: West Main, East Main, 4 Natural Expansions, Central Contested Basin)
+    // 2. Resource Nodes (26 nodes: West Main, East Main, 4 Bastion Expansion Pads, 4 Central Contested Spires)
     let mut add_node = |kind: ResourceKind, x_i: i32, y_i: i32, amount: i32, radius_num: i32| {
         let x = Fx::from_int(x_i);
         let y = Fx::from_int(y_i);
@@ -74,39 +58,37 @@ pub fn setup_matchup(
         });
     };
 
-    // West & East Main Base Resource Arcs
+    // West & East Main Base Resource Arcs tucked cleanly behind each Command HQ at (±46, 0)
     for sx in [-1, 1] {
-        for wy in [-10, -5, 5, 10] {
-            add_node(ResourceKind::Alloy, sx * 71, wy, 1500, 95);
+        for wy in [-8, -4, 4, 8] {
+            add_node(ResourceKind::Alloy, sx * 53, wy, 1500, 95);
         }
-        for fy in [-12, 12] {
-            add_node(ResourceKind::Flux, sx * 65, fy, 1100, 100);
+        for fy in [-11, 11] {
+            add_node(ResourceKind::Flux, sx * 49, fy, 1100, 100);
         }
-        let res_y = if sx < 0 { -13 } else { 13 };
-        add_node(ResourceKind::Resonance, sx * 67, res_y, 650, 95);
+        let res_y = if sx < 0 { -10 } else { 10 };
+        add_node(ResourceKind::Resonance, sx * 52, res_y, 650, 95);
     }
 
-    // 4 Natural Expansion Coves at (±24, ±44)
+    // 4 Bastion Expansion Pads (NW/SW/NE/SE) placed cleanly around outer rim of each octagonal helipad
     for sx in [-1, 1] {
         for sy in [-1, 1] {
-            let ex = sx * 24;
-            let ey = sy * 44;
-            add_node(ResourceKind::Alloy, ex - sx * 4, ey - sy * 3, 1400, 95);
-            add_node(ResourceKind::Alloy, ex - sx * 4, ey + sy * 3, 1400, 95);
-            add_node(ResourceKind::Flux, ex + sx * 4, ey, 1000, 100);
-            add_node(ResourceKind::Resonance, ex, ey + sy * 5, 900, 105);
+            add_node(ResourceKind::Alloy, sx * 47, sy * 29, 1400, 95);
+            add_node(ResourceKind::Alloy, sx * 41, sy * 32, 1400, 95);
+            add_node(ResourceKind::Flux, sx * 30, sy * 31, 1000, 100);
+            add_node(ResourceKind::Resonance, sx * 48, sy * 20, 900, 105);
         }
     }
 
-    // 4 High-Yield Central Orbital Relay Basin Contested Resonance Spires
-    for (cx, cy) in [(-10, -10), (-10, 10), (10, -10), (10, 10)] {
-        add_node(ResourceKind::Resonance, cx, cy, 1800, 115);
+    // 4 High-Yield Central Contested Resonance Spires on the sunken octagonal deck
+    for (cx, cy) in [(-11, 0), (11, 0), (0, -11), (0, 11)] {
+        add_node(ResourceKind::Resonance, cx, cy, 1800, 110);
     }
 
-    // 3. Command HQs on West (-62, 0) & East (+62, 0) High-Ground Plateaus
+    // 3. Command HQs on West (-46, 0) & East (+46, 0) Twin-Bastion Plateaus
     for (team, faction, hq_x) in [
-        (0u8, player_faction, -62),
-        (1u8, enemy_faction, 62),
+        (0u8, player_faction, -46),
+        (1u8, enemy_faction, 46),
     ] {
         let x = Fx::from_int(hq_x);
         let y = Fx::ZERO;
@@ -169,26 +151,26 @@ fn spawn_faction_force(
     side_sign: Fx, // -1 for West (Team 0), +1 for East (Team 1)
     facing: i32,
 ) {
-    // 3 Starting Harvesters around HQ (positioned cleanly on the side of their node)
+    // 3 Starting Harvesters around HQ (positioned cleanly behind HQ toward resources)
     let harvester_kind = UnitKind::harvester_for(faction);
-    let hx = side_sign.mul(Fx::from_ratio(665, 10));
+    let hx = side_sign.mul(Fx::from_ratio(495, 10));
     let targets = [
         (
-            side_sign.mul(Fx::from_int(67)),
-            if side_sign.0 < 0 { Fx::from_int(-13) } else { Fx::from_int(-12) },
-            Fx::from_int(-5),
+            side_sign.mul(Fx::from_int(52)),
+            if side_sign.0 < 0 { Fx::from_int(-10) } else { Fx::from_int(-11) },
+            Fx::from_int(-4),
             if side_sign.0 < 0 { ResourceKind::Resonance } else { ResourceKind::Flux },
         ),
         (
-            side_sign.mul(Fx::from_int(71)),
-            Fx::from_int(-5),
+            side_sign.mul(Fx::from_int(53)),
+            Fx::from_int(-4),
             Fx::ZERO,
             ResourceKind::Alloy,
         ),
         (
-            side_sign.mul(Fx::from_int(65)),
-            if side_sign.0 < 0 { Fx::from_int(12) } else { Fx::from_int(13) },
-            Fx::from_int(5),
+            side_sign.mul(Fx::from_int(49)),
+            if side_sign.0 < 0 { Fx::from_int(11) } else { Fx::from_int(10) },
+            Fx::from_int(4),
             if side_sign.0 < 0 { ResourceKind::Flux } else { ResourceKind::Resonance },
         ),
     ];
@@ -204,10 +186,10 @@ fn spawn_faction_force(
         units.push(u);
     }
 
-    // Starter Combat Force near West/East Plateau Lip
-    let front_x = side_sign.mul(Fx::from_int(48));
-    let mid_x = side_sign.mul(Fx::from_int(51));
-    let back_x = side_sign.mul(Fx::from_int(54));
+    // Starter Combat Force staged forward on West/East Bastion lip overlooking the chasm
+    let front_x = side_sign.mul(Fx::from_int(35));
+    let mid_x = side_sign.mul(Fx::from_int(38));
+    let back_x = side_sign.mul(Fx::from_int(41));
 
     match faction {
         Faction::Vanguard => {
@@ -379,11 +361,11 @@ pub fn step_ai_director(
         let aggro_push = tick >= 720 || ai_combat_alive >= 6;
         let (target_x, target_y) = if !aggro_push {
             // Contest central Resonance basin first
-            (Fx::from_int(14), if idx % 2 == 0 { Fx::from_int(-14) } else { Fx::from_int(14) })
-        } else if u.x > Fx::from_int(38) && tuning.ai_aggressiveness > Fx::from_ratio(7, 10) {
+            (Fx::from_int(10), Fx::ZERO)
+        } else if u.x > Fx::from_int(32) && tuning.ai_aggressiveness > Fx::from_ratio(7, 10) {
             (
-                Fx::from_int(14),
-                if idx % 2 == 0 { Fx::from_int(-23) } else { Fx::from_int(23) },
+                Fx::from_int(18),
+                if idx % 2 == 0 { Fx::from_int(-18) } else { Fx::from_int(18) },
             )
         } else {
             (com_x, com_y)
