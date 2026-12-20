@@ -657,7 +657,13 @@ pub fn step_economy(
                 }
             }
 
-            BuildingKind::CommandHQ | BuildingKind::DropArmory | BuildingKind::StriderGantry => {
+            BuildingKind::CommandHQ
+            | BuildingKind::DropArmory
+            | BuildingKind::StriderGantry
+            | BuildingKind::ChassisCompiler
+            | BuildingKind::SingularityForge
+            | BuildingKind::GestationPolyp
+            | BuildingKind::ChrysalisPit => {
                 if !buildings[bi].train_queue.is_empty() {
                     if buildings[bi].train_ticks_left == 0 {
                         let next_k = buildings[bi].train_queue[0];

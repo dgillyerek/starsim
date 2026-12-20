@@ -21,11 +21,20 @@ UNIT_NAMES = [
     (12, "xenovir_forager"),
 ]
 
-# BuildingKind -> normalized Vanguard production GLBs (CommandHQ / DropArmory / StriderGantry)
+# BuildingKind -> normalized faction production GLBs.
+# CommandHQ (0) is Vanguard in this map; Axiom/Xenovir HQs are wired separately.
 BUILDING_NAMES = [
     (0, "vanguard_hq_ares_lander"),
     (3, "vanguard_t12_drop_armory"),
     (4, "vanguard_t3_strider_gantry"),
+    (5, "axiom_t12_chassis_compiler"),
+    (6, "axiom_t3_singularity_forge"),
+    (7, "xenovir_t12_gestation_polyp"),
+    (8, "xenovir_t3_chrysalis_pit"),
+]
+FACTION_HQ_NAMES = [
+    ("AxiomHqStaticMesh", "axiom_hq_consensus_spire"),
+    ("XenovirHqStaticMesh", "xenovir_hq_brood_ark"),
 ]
 
 
@@ -69,6 +78,10 @@ def setup_level():
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{uname}", uname)
     for _, bname in BUILDING_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{bname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{bname}", bname)
+    for _, bname in FACTION_HQ_NAMES:
         glb = os.path.join(MODELS_DIR, f"{bname}.glb")
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{bname}", bname)
@@ -187,6 +200,11 @@ def setup_level():
                 building_map[kind_id] = bld_meshes[0]
                 unreal.log(f"  Wired BuildingKind {kind_id} ({bname}) -> {bld_meshes[0].get_path_name()} ({len(bld_meshes)} submeshes)")
         mgr.set_editor_property("BuildingStaticMeshes", building_map)
+        for prop_name, bname in FACTION_HQ_NAMES:
+            hq_meshes = find_static_meshes_in_path(f"/Game/Models/{bname}")
+            if hq_meshes:
+                mgr.set_editor_property(prop_name, hq_meshes[0])
+                unreal.log(f"  Wired {prop_name} ({bname}) -> {hq_meshes[0].get_path_name()}")
     else:
         unreal.log_error("Could not find /Script/StarSim.StarSimManager! Make sure StarSimEditor compiled first.")
 

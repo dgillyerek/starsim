@@ -23,6 +23,10 @@ public:
 	static constexpr int32 BuildingBloomTendril = 2;
 	static constexpr int32 BuildingDropArmory = 3;
 	static constexpr int32 BuildingStriderGantry = 4;
+	static constexpr int32 BuildingChassisCompiler = 5;
+	static constexpr int32 BuildingSingularityForge = 6;
+	static constexpr int32 BuildingGestationPolyp = 7;
+	static constexpr int32 BuildingChrysalisPit = 8;
 
 	static bool Load();
 	static void Unload();

@@ -23,6 +23,10 @@ namespace StarSim
         public const int BuildingBloomTendril = 2;
         public const int BuildingDropArmory = 3;
         public const int BuildingStriderGantry = 4;
+        public const int BuildingChassisCompiler = 5;
+        public const int BuildingSingularityForge = 6;
+        public const int BuildingGestationPolyp = 7;
+        public const int BuildingChrysalisPit = 8;
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void sim_init_matchup(uint playerFaction, uint enemyFaction, uint seed);

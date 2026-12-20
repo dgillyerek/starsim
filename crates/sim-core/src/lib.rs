@@ -981,6 +981,172 @@ mod tests {
     }
 
     #[test]
+    fn test_axiom_production_buildings_in_sector09() {
+        let sim = Simulation::new(1, 0, 606);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Axiom HQ");
+        let compiler = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::ChassisCompiler)
+            .expect("Axiom Chassis Compiler");
+        let forge = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::SingularityForge)
+            .expect("Axiom Singularity Forge");
+        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Axiom).radius);
+        assert_eq!(compiler.max_hp, Fx::from_int(1100));
+        assert_eq!(compiler.max_shield, Fx::from_int(280));
+        assert_eq!(forge.max_hp, Fx::from_int(1300));
+        assert_eq!(forge.max_shield, Fx::from_int(320));
+        assert!(compiler.y.0 > 0, "Chassis Compiler should sit north of HQ");
+        assert!(forge.y.0 < 0, "Singularity Forge should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::VectorDrone as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Vector Drone should queue on the Chassis Compiler"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::NaniteWeaver as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Nanite Weaver should queue on the Singularity Forge"
+        );
+        assert!(sim.cmd_train(0, UnitKind::FabricatorDrone as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
+
+        if let Some(compiler) = sim
+            .buildings
+            .iter_mut()
+            .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+        {
+            compiler.alive = false;
+        }
+        assert!(sim.cmd_train(0, UnitKind::Tessera as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            2,
+            "T2 Tessera should fall back to Command HQ when the Chassis Compiler is destroyed"
+        );
+    }
+
+    #[test]
+    fn test_xenovir_production_buildings_in_sector09() {
+        let sim = Simulation::new(2, 1, 707);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Xenovir HQ");
+        let polyp = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::GestationPolyp)
+            .expect("Xenovir Gestation Polyp");
+        let pit = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::ChrysalisPit)
+            .expect("Xenovir Chrysalis Pit");
+        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Xenovir).radius);
+        assert_eq!(polyp.max_hp, Fx::from_int(1100));
+        assert_eq!(pit.max_hp, Fx::from_int(1300));
+        assert!(polyp.y.0 > 0, "Gestation Polyp should sit north of HQ");
+        assert!(pit.y.0 < 0, "Chrysalis Pit should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::NyxLasher as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Nyx Lasher should queue on the Gestation Polyp"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::MawLeviathan as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::ChrysalisPit && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Maw Leviathan should queue on the Chrysalis Pit"
+        );
+        assert!(sim.cmd_train(0, UnitKind::SporeForager as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
+
+        if let Some(polyp) = sim
+            .buildings
+            .iter_mut()
+            .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+        {
+            polyp.alive = false;
+        }
+        assert!(sim.cmd_train(0, UnitKind::VesperSlinger as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            2,
+            "T2 Vesper Slinger should fall back to Command HQ when the Gestation Polyp is destroyed"
+        );
+    }
+
+    #[test]
     fn test_3race_bit_exact_determinism() {
         let mut s1 = Simulation::new(0, 2, 4242);
         let mut s2 = Simulation::new(0, 2, 4242);

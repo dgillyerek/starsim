@@ -25,6 +25,14 @@ BUILDING_NAMES = [
     (0, "vanguard_hq_ares_lander"),
     (3, "vanguard_t12_drop_armory"),
     (4, "vanguard_t3_strider_gantry"),
+    (5, "axiom_t12_chassis_compiler"),
+    (6, "axiom_t3_singularity_forge"),
+    (7, "xenovir_t12_gestation_polyp"),
+    (8, "xenovir_t3_chrysalis_pit"),
+]
+FACTION_HQ_NAMES = [
+    ("AxiomHqStaticMesh", "axiom_hq_consensus_spire"),
+    ("XenovirHqStaticMesh", "xenovir_hq_brood_ark"),
 ]
 
 TEX_DIR = os.path.join(PROJECT_DIR, "Content", "Textures", "Sector09")
@@ -465,6 +473,10 @@ def main():
         glb = os.path.join(MODELS_DIR, f"{bname}.glb")
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{bname}", bname)
+    for _, bname in FACTION_HQ_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{bname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{bname}", bname)
     unreal.EditorAssetLibrary.save_directory("/Game/Models", only_if_is_dirty=False, recursive=True)
 
     # 2. Enable Nanite on Sector 09 meshes and unit models
@@ -619,6 +631,19 @@ def main():
             act.set_editor_property("UnitWalkAnims", walk_map)
             act.set_editor_property("UnitAttackAnims", attack_map)
             unreal.log(f"Re-wired StarSimManager Skeletal ({len(skel_map)} meshes, idle={len(idle_map)}, walk={len(walk_map)}, attack={len(attack_map)})")
+            building_map = {}
+            for kind_id, bname in BUILDING_NAMES:
+                bld_meshes = find_static_meshes(f"/Game/Models/{bname}")
+                if bld_meshes:
+                    building_map[kind_id] = bld_meshes[0]
+            if building_map:
+                act.set_editor_property("BuildingStaticMeshes", building_map)
+                unreal.log(f"Re-wired StarSimManager.BuildingStaticMeshes ({len(building_map)} entries)")
+            for prop_name, bname in FACTION_HQ_NAMES:
+                hq_meshes = find_static_meshes(f"/Game/Models/{bname}")
+                if hq_meshes:
+                    act.set_editor_property(prop_name, hq_meshes[0])
+                    unreal.log(f"Re-wired StarSimManager.{prop_name} -> {hq_meshes[0].get_name()}")
 
     unreal.log(f"Reassigned {reassigned} material slots across Sector 09 StaticMeshActors")
     level_sub.save_current_level()
