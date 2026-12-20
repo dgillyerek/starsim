@@ -680,13 +680,13 @@ def setup_cycles_lighting(lights_list, amber_lamps):
     bpy.context.collection.objects.link(sun_o)
     lights_list.append(sun_o)
 
-    # Intense central cyan Relay Core cluster bouncing upward onto chasm & bridges
-    add_point("CoreCyanMain", (0.0, 0.0, 4.6), (0.14, 0.90, 1.0), 42000.0, radius=2.1)
-    add_point("CoreCyanLow", (0.0, 0.0, 1.4), (0.16, 0.92, 1.0), 14000.0, radius=1.5)
-    # 8 radial conduit glow pools
+    # Controlled central cyan Relay Core lighting (dark charcoal-slate deck contrast matching sector09_keyart.jpg)
+    add_point("CoreCyanMain", (0.0, 0.0, 4.6), (0.10, 0.78, 1.0), 10500.0, radius=1.9)
+    add_point("CoreCyanLow", (0.0, 0.0, 1.4), (0.12, 0.80, 1.0), 3400.0, radius=1.4)
+    # Subtle radial conduit rim glow (doesn't flood the dark octagonal deck)
     for k in range(8):
         ang = k * (math.pi / 4.0)
-        add_point(f"ConduitGlowPt_{k}", (math.cos(ang) * 12.2, math.sin(ang) * 12.2, 0.85), (0.14, 0.90, 1.0), 850.0, radius=0.85)
+        add_point(f"ConduitGlowPt_{k}", (math.cos(ang) * 12.2, math.sin(ang) * 12.2, 0.85), (0.10, 0.78, 1.0), 150.0, radius=0.55)
 
     # Warm amber pools at EVERY fortified parapet, bridge sconce, & cliff-base tunnel alcove
     amber_col = (1.0, 0.54, 0.16)
@@ -838,8 +838,8 @@ def build_sector09():
     m_trim = make_mat("StructTrim", (0.26, 0.28, 0.31), metallic=0.68, roughness=0.38)
     m_obsidian = make_mat("StructObsidian", (0.04, 0.05, 0.068), metallic=0.38, roughness=0.32)
     m_relay_obs = make_mat("RelayObsidian", (0.035, 0.045, 0.065), metallic=0.45, roughness=0.26)
-    m_cyan = make_mat("GlowCyan", (0.14, 0.92, 1.0), metallic=0.1, roughness=0.12, emission=(0.20, 0.94, 1.0), emission_strength=5.0)
-    m_arc = make_mat("RelayArc", (0.62, 0.98, 1.0), metallic=0.05, roughness=0.1, emission=(0.52, 0.97, 1.0), emission_strength=6.0)
+    m_cyan = make_mat("GlowCyan", (0.10, 0.78, 1.0), metallic=0.1, roughness=0.12, emission=(0.10, 0.78, 1.0), emission_strength=1.8)
+    m_arc = make_mat("RelayArc", (0.42, 0.92, 1.0), metallic=0.05, roughness=0.1, emission=(0.35, 0.90, 1.0), emission_strength=2.6)
     m_amber = make_mat("GlowAmber", (1.0, 0.68, 0.26), metallic=0.05, roughness=0.2, emission=(1.0, 0.56, 0.18), emission_strength=4.2)
 
     temp_tex_nodes = []
@@ -881,7 +881,7 @@ def build_sector09():
         add_box(f"OctSkirt_{k}", (seg_len + 0.5, 1.10, 9.6), (mx, my, -4.75), rot=(0, 0, ang), mat=m_concrete, bevel=0.05, group=basin_objs)
         add_box(f"OctWallBelt_{k}", (seg_len + 0.6, 1.38, 0.44), (mx * 1.01, my * 1.01, -1.65), rot=(0, 0, ang), mat=m_trim, bevel=0.04, group=basin_objs)
         add_box(f"OctCurb_{k}", (seg_len + 0.6, 0.92, 0.46), (mx, my, 0.18), rot=(0, 0, ang), mat=m_trim, bevel=0.04, group=basin_objs)
-        add_box(f"OctCyanEdge_{k}", (seg_len * 0.78, 0.20, 0.10), (mx * 0.955, my * 0.955, 0.38), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
+        add_box(f"OctCyanEdge_{k}", (seg_len * 0.78, 0.09, 0.07), (mx * 0.955, my * 0.955, 0.34), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
         # Vertical concrete/steel ribs + glowing cyan recessed chasm vents between ribs
         for rb in range(7):
             rt = (rb + 0.5) / 7.0
@@ -927,7 +927,7 @@ def build_sector09():
         tx, ty = -math.sin(ang), math.cos(ang)
         add_box(f"InnerRingFrame_{k}", (seg_len + 0.1, 1.12, 0.08), (mx, my, 0.04), rot=(0, 0, ang), mat=m_steel, group=basin_objs)
         for roff in (-0.24, 0.24):
-            add_box(f"InnerRingGlow_{k}_{roff}", (seg_len - 0.14, 0.19, 0.105), (mx + tx * roff, my - ty * roff, 0.052), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
+            add_box(f"InnerRingGlow_{k}_{roff}", (seg_len - 0.14, 0.14, 0.095), (mx + tx * roff, my - ty * roff, 0.048), rot=(0, 0, ang), mat=m_cyan, group=basin_objs)
 
     # 8 Wide Recessed Twin-Rail Cyan Energy Conduit Channels (4 cardinal + 4 diagonal into bridges!)
     for k in range(8):
@@ -943,7 +943,7 @@ def build_sector09():
             add_box(f"CondLip_{k}_{side_c}", (c_len, 0.22, 0.12), (ux * rm + tx * side_c, uy * rm + ty * side_c, 0.06), rot=(0, 0, rot_z), mat=m_trim, bevel=0.02, group=basin_objs)
         # Twin glowing cyan rails separated by dark center steel spine
         for rail_o in (-0.28, 0.28):
-            add_box(f"CondGlow_{k}_{rail_o}", (c_len - 0.18, 0.24, 0.098), (ux * rm + tx * rail_o, uy * rm + ty * rail_o, 0.049), rot=(0, 0, rot_z), mat=m_cyan, group=basin_objs)
+            add_box(f"CondGlow_{k}_{rail_o}", (c_len - 0.18, 0.17, 0.092), (ux * rm + tx * rail_o, uy * rm + ty * rail_o, 0.046), rot=(0, 0, rot_z), mat=m_cyan, group=basin_objs)
         # Cross-grate clamps + outer armored junction box cap
         for bi in range(5):
             rb = r0 + c_len * (0.12 + bi * 0.19)
@@ -1167,10 +1167,10 @@ def build_sector09():
             continue
         r_c = 28.8 if (k % 2 == 0) else 31.2
         cliff_placements.append((ca * r_c, sa * r_c, -6.8 if k % 2 == 0 else -5.4, (1.28, 1.18, 1.38), k * 0.62, "a" if k % 2 == 0 else "b"))
-    # Complete multi-tier North & South chasm crater wall coverage (eliminates vertical heightmap strip at y=-21..-32!)
-    for cx_n in (-16.5, -10.5, -4.5, 0.0, 4.5, 10.5, 16.5):
-        cliff_placements.append((cx_n, -27.2, -3.8, (1.72, 1.50, 2.05), cx_n * 0.29, "a" if int(abs(cx_n)) % 2 == 0 else "b"))
-        cliff_placements.append((cx_n, -31.2, -3.2, (1.72, 1.52, 2.05), -cx_n * 0.23, "b"))
+    # Complete multi-tier North & South chasm crater wall coverage (completely hides vertical heightmap drop at y=-21..-34!)
+    for cx_n in (-18.0, -12.0, -6.0, 0.0, 6.0, 12.0, 18.0):
+        cliff_placements.append((cx_n, -27.2, -3.8, (1.78, 1.55, 2.08), cx_n * 0.29, "a" if int(abs(cx_n)) % 2 == 0 else "b"))
+        cliff_placements.append((cx_n, -31.8, -1.6, (1.88, 1.65, 2.18), -cx_n * 0.23, "b" if int(abs(cx_n)) % 2 == 0 else "a"))
     for cx_s in (-18.0, -12.5, -6.5, 0.0, 6.5, 12.5, 18.0):
         cliff_placements.append((cx_s, 28.8, -6.4, (1.35, 1.20, 1.44), -cx_s * 0.33, "b" if int(abs(cx_s)) % 2 == 0 else "a"))
     # East & West inner chasm rock shelves directly beneath BastionInner seawall skirts

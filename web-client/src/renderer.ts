@@ -298,10 +298,10 @@ export class RtsRenderer {
     this.microWearMap = this.createMicroWearTexture();
     this.matShadowDisc.map = this.createSoftShadowTexture();
 
-    // Selective HDR Bloom pipeline (threshold 1.08 prevents white ceramic units over-blooming; emissives glow crisply)
+    // Tighter selective HDR Bloom (keeps central octagon & conduits crisp cyan without white blowout)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.44, 0.52, 1.08);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.26, 0.40, 1.15);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -592,6 +592,14 @@ export class RtsRenderer {
           const mesh = obj as THREE.Mesh;
           const isTerrain = mesh.name.includes('Terrain');
           const isRampDeck = mesh.name.includes('RampDeck');
+          if (mesh.name === 'RelayCore_Orb') {
+            // Hide hard opaque sphere; soft additive plasma halo + ribbons + arcs form the core burst
+            mesh.visible = false;
+            return;
+          }
+          if (mesh.name.includes('RelayCore')) {
+            mesh.geometry.computeVertexNormals();
+          }
           mesh.receiveShadow = true;
           mesh.castShadow = !isTerrain;
           if (isTerrain || isRampDeck) {
@@ -627,21 +635,21 @@ export class RtsRenderer {
             const lmTex = isTerrain ? terrainLm : archLm;
 
             if (mat.name === 'BasinDeck') {
-              mat.color.setHex(0xffffff);
+              mat.color.setHex(0xb4beca);
               mat.map = basinSet.map;
               mat.normalMap = basinSet.normal;
               mat.normalScale.set(1.15, 1.15);
               mat.roughnessMap = basinSet.rough;
-              mat.roughness = 0.78;
-              mat.metalness = 0.28;
+              mat.roughness = 0.72;
+              mat.metalness = 0.22;
               if (useLm) {
                 mat.aoMap = aoTex;
-                mat.aoMapIntensity = 0.82;
+                mat.aoMapIntensity = 0.80;
                 mat.lightMap = lmTex;
-                mat.lightMapIntensity = isTerrain ? 2.05 : 1.85;
-                mat.envMapIntensity = 1.08;
+                mat.lightMapIntensity = isTerrain ? 1.55 : 1.50;
+                mat.envMapIntensity = 0.90;
               } else {
-                mat.envMapIntensity = 1.22;
+                mat.envMapIntensity = 1.05;
               }
               if (isTerrain) applyTerrainSplatAndMacro(mat);
               mat.needsUpdate = true;
@@ -769,22 +777,25 @@ export class RtsRenderer {
               }
               mat.needsUpdate = true;
             } else if (mat.name === 'RelayObsidian') {
+              mat.color.setHex(0x6c7c92);
               mat.map = cliffSet.map;
               mat.normalMap = cliffSet.normal;
-              mat.normalScale.set(0.85, 0.85);
+              mat.normalScale.set(0.95, 0.95);
               mat.roughnessMap = cliffSet.rough;
-              mat.roughness = 0.30;
-              mat.metalness = 0.48;
-              mat.envMapIntensity = 1.30;
+              mat.roughness = 0.42;
+              mat.metalness = 0.35;
+              mat.envMapIntensity = 0.92;
               mat.needsUpdate = true;
             } else if (mat.name === 'GlowCyan') {
-              mat.emissiveIntensity = 5.2;
+              mat.emissive.setRGB(0.06, 0.72, 1.0);
+              mat.emissiveIntensity = 1.25;
               mat.toneMapped = false;
             } else if (mat.name === 'RelayArc') {
-              mat.emissiveIntensity = 6.2;
+              mat.emissive.setRGB(0.22, 0.85, 1.0);
+              mat.emissiveIntensity = 1.85;
               mat.toneMapped = false;
             } else if (mat.name === 'GlowAmber') {
-              mat.emissiveIntensity = 3.4;
+              mat.emissiveIntensity = 2.6;
               mat.toneMapped = false;
             }
 
@@ -800,15 +811,15 @@ export class RtsRenderer {
       this.relayArcsNode = root.getObjectByName('RelayCore_Arcs');
       this.levelGroup.add(root);
 
-      // Multi-layered plasma flare & vertical wispy energy spire centered inside open obsidian cavity (y=4.6)
+      // Soft feathered plasma orb burst (replaces hard opaque sphere!)
       const cyanGlowTex = this.createRadialGlowTexture(
-        'rgba(240, 254, 255, 1.0)',
-        'rgba(52, 224, 255, 0.56)',
-        'rgba(10, 140, 210, 0.0)',
+        'rgba(245, 255, 255, 1.0)',
+        'rgba(32, 200, 255, 0.62)',
+        'rgba(8, 110, 180, 0.0)',
       );
       const haloMat = new THREE.SpriteMaterial({
         map: cyanGlowTex,
-        color: 0x5cecff,
+        color: 0x4cdbff,
         transparent: true,
         opacity: 0.92,
         depthWrite: false,
@@ -816,10 +827,10 @@ export class RtsRenderer {
       });
       this.coreHaloSprite = new THREE.Sprite(haloMat);
       this.coreHaloSprite.position.set(0, 4.6, 0);
-      this.coreHaloSprite.scale.set(7.6, 7.6, 1);
+      this.coreHaloSprite.scale.set(4.8, 4.8, 1);
       this.levelGroup.add(this.coreHaloSprite);
 
-      // Feathered vertical cyan plasma ribbons (crossed planes + inner energy cone)
+      // Soft tapered wispy cyan plasma ribbons (avoids hard straight laser-tube look)
       const spireTex = (() => {
         const cv = document.createElement('canvas');
         cv.width = 128;
@@ -828,17 +839,18 @@ export class RtsRenderer {
         const img = ctx.createImageData(128, 256);
         for (let y = 0; y < 256; y++) {
           const v = y / 255; // 0=top, 1=bottom
-          const vert = Math.sin(Math.pow(1 - v, 0.72) * Math.PI);
+          const vert = Math.pow(Math.sin(Math.pow(1 - v, 0.62) * Math.PI), 1.35) * (1 - v * 0.25);
+          const widthScale = 0.45 + 0.75 * v;
           for (let x = 0; x < 128; x++) {
-            const u = (x / 127) * 2 - 1;
-            const horiz = Math.exp(-u * u * 6.5);
-            const wisp = 0.7 + 0.3 * this.fbmPixel(x * 0.07, y * 0.035, 31.4);
+            const u = ((x / 127) * 2 - 1) / widthScale;
+            const horiz = Math.exp(-u * u * 4.2);
+            const wisp = 0.55 + 0.45 * this.fbmPixel(x * 0.08, y * 0.04, 31.4);
             const a = Math.max(0, Math.min(1, vert * horiz * wisp));
             const i = (y * 128 + x) * 4;
-            img.data[i] = Math.round(135 + 110 * horiz);
-            img.data[i + 1] = Math.round(235 + 20 * horiz);
+            img.data[i] = Math.round(90 + 130 * horiz);
+            img.data[i + 1] = Math.round(212 + 38 * horiz);
             img.data[i + 2] = 255;
-            img.data[i + 3] = Math.round(a * 215);
+            img.data[i + 3] = Math.round(a * 165);
           }
         }
         ctx.putImageData(img, 0, 0);
@@ -849,21 +861,21 @@ export class RtsRenderer {
       const ribbonMat = new THREE.MeshBasicMaterial({
         map: spireTex,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.30,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const spireGeo = new THREE.PlaneGeometry(4.2, 16.5);
+      const spireGeo = new THREE.PlaneGeometry(3.2, 12.2);
       this.coreSpireMesh = new THREE.Mesh(spireGeo, ribbonMat);
-      this.coreSpireMesh.position.set(0, 9.2, 0);
+      this.coreSpireMesh.position.set(0, 7.6, 0);
       this.levelGroup.add(this.coreSpireMesh);
       const ribbonB = new THREE.Mesh(spireGeo, ribbonMat);
-      ribbonB.position.set(0, 9.2, 0);
+      ribbonB.position.set(0, 7.6, 0);
       ribbonB.rotation.y = Math.PI * 0.5;
       this.levelGroup.add(ribbonB);
-      const ribbonC = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 15.0), ribbonMat);
-      ribbonC.position.set(0, 8.8, 0);
+      const ribbonC = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 10.8), ribbonMat);
+      ribbonC.position.set(0, 7.2, 0);
       ribbonC.rotation.y = Math.PI * 0.25;
       this.levelGroup.add(ribbonC);
 
@@ -964,9 +976,9 @@ export class RtsRenderer {
     rim.position.set(-48, 22, -38);
     this.scene.add(rim);
 
-    // Central Orbital Relay Core cyan glow (illuminates units & structures dynamically)
-    this.relayLight = new THREE.PointLight(0x2ae0ff, 18.0, 44, 1.45);
-    this.relayLight.position.set(0, 4.0, 0);
+    // Central Orbital Relay Core cyan glow (tight localized pool — keeps outer octagon dark charcoal slate)
+    this.relayLight = new THREE.PointLight(0x22d2ff, 7.5, 28, 1.8);
+    this.relayLight.position.set(0, 4.4, 0);
     this.scene.add(this.relayLight);
 
     // Warm tungsten pools along all 4 diagonal bridges & inner bastion parapets
@@ -1211,10 +1223,10 @@ export class RtsRenderer {
       this.camPitch = THREE.MathUtils.degToRad(56);
       this.camTarget.set(-42, 1.2, 0);
     } else {
-      // Exact sector09_keyart.jpg Hero Composition Framing (south rim boulders through north radar mesas + ringed skybox!)
-      this.camDist = 72;
-      this.camPitch = THREE.MathUtils.degToRad(25);
-      this.camTarget.set(0, 4.2, -5.0);
+      // Exact sector09_keyart.jpg Hero Composition Framing (full West & East bastions + north radar mesas + ringed skybox!)
+      this.camDist = 86;
+      this.camPitch = THREE.MathUtils.degToRad(29);
+      this.camTarget.set(0, 3.2, -3.0);
     }
     this.updateCameraTransform();
   }
@@ -2003,16 +2015,16 @@ export class RtsRenderer {
       this.relayArcsNode.scale.setScalar(arcPulse);
     }
     if (this.relayLight) {
-      this.relayLight.intensity = 24.0 + Math.sin(elapsedSec * 5.8) * 3.0;
+      this.relayLight.intensity = 7.5 + Math.sin(elapsedSec * 5.8) * 1.2;
     }
     if (this.coreHaloSprite) {
-      const hScale = 7.8 + Math.sin(elapsedSec * 4.2) * 0.65;
+      const hScale = 4.8 + Math.sin(elapsedSec * 4.2) * 0.36;
       this.coreHaloSprite.scale.set(hScale, hScale, 1);
       this.coreHaloSprite.position.y = relayHover + 0.05;
     }
     if (this.coreSpireMesh) {
       (this.coreSpireMesh.material as THREE.MeshBasicMaterial).opacity =
-        0.54 + Math.sin(elapsedSec * 5.2) * 0.10;
+        0.28 + Math.sin(elapsedSec * 5.2) * 0.05;
     }
     for (let i = 0; i < this.basinMistMeshes.length; i++) {
       this.basinMistMeshes[i].rotation.z += dt * (i % 2 === 0 ? 1 : -1) * (0.010 + (i % 5) * 0.005);
