@@ -21,6 +21,13 @@ UNIT_NAMES = [
     (12, "xenovir_forager"),
 ]
 
+# BuildingKind -> normalized Vanguard production GLBs (CommandHQ / DropArmory / StriderGantry)
+BUILDING_NAMES = [
+    (0, "vanguard_hq_ares_lander"),
+    (3, "vanguard_t12_drop_armory"),
+    (4, "vanguard_t3_strider_gantry"),
+]
+
 
 def import_glb(filepath, dest_path, dest_name=None):
     task = unreal.AssetImportTask()
@@ -61,6 +68,10 @@ def setup_level():
         glb = os.path.join(MODELS_DIR, f"{uname}.glb")
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{uname}", uname)
+    for _, bname in BUILDING_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{bname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{bname}", bname)
 
     # Save all newly imported assets
     unreal.EditorAssetLibrary.save_directory("/Game/Levels", only_if_is_dirty=False, recursive=True)
@@ -169,6 +180,13 @@ def setup_level():
                 mesh_map[kind_id] = unit_meshes[0]
                 unreal.log(f"  Wired UnitKind {kind_id} ({uname}) -> {unit_meshes[0].get_path_name()} ({len(unit_meshes)} submeshes)")
         mgr.set_editor_property("UnitStaticMeshes", mesh_map)
+        building_map = {}
+        for kind_id, bname in BUILDING_NAMES:
+            bld_meshes = find_static_meshes_in_path(f"/Game/Models/{bname}")
+            if bld_meshes:
+                building_map[kind_id] = bld_meshes[0]
+                unreal.log(f"  Wired BuildingKind {kind_id} ({bname}) -> {bld_meshes[0].get_path_name()} ({len(bld_meshes)} submeshes)")
+        mgr.set_editor_property("BuildingStaticMeshes", building_map)
     else:
         unreal.log_error("Could not find /Script/StarSim.StarSimManager! Make sure StarSimEditor compiled first.")
 

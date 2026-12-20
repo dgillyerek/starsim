@@ -526,6 +526,88 @@ pub enum BuildingKind {
     CommandHQ = 0,
     SiphonPylon = 1,
     BloomTendril = 2,
+    /// Vanguard T1/T2 production: Ranger + Aegis.
+    DropArmory = 3,
+    /// Vanguard T3 production: Valkyrie Walker.
+    StriderGantry = 4,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct BuildingStats {
+    pub radius: Fx,
+    pub max_hp: Fx,
+    pub max_shield: Fx,
+}
+
+impl BuildingKind {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::CommandHQ),
+            1 => Some(Self::SiphonPylon),
+            2 => Some(Self::BloomTendril),
+            3 => Some(Self::DropArmory),
+            4 => Some(Self::StriderGantry),
+            _ => None,
+        }
+    }
+
+    pub const fn is_production(self) -> bool {
+        matches!(self, Self::CommandHQ | Self::DropArmory | Self::StriderGantry)
+    }
+
+    pub const fn is_extractor(self) -> bool {
+        matches!(self, Self::SiphonPylon | Self::BloomTendril)
+    }
+
+    /// Which structure queues `kind` for `faction`. Axiom/Xenovir still train from HQ.
+    pub const fn producer_for(faction: Faction, kind: UnitKind) -> Self {
+        match faction {
+            Faction::Vanguard => {
+                if kind.is_harvester() {
+                    Self::CommandHQ
+                } else if matches!(kind, UnitKind::Valkyrie) {
+                    Self::StriderGantry
+                } else {
+                    Self::DropArmory
+                }
+            }
+            Faction::Axiom | Faction::Xenovir => Self::CommandHQ,
+        }
+    }
+
+    pub const fn stats(self, faction: Faction) -> BuildingStats {
+        match self {
+            Self::CommandHQ => BuildingStats {
+                radius: Fx::from_ratio(32, 10),
+                max_hp: Fx::from_int(1800),
+                max_shield: if matches!(faction, Faction::Axiom) {
+                    Fx::from_int(500)
+                } else {
+                    Fx::ZERO
+                },
+            },
+            Self::SiphonPylon => BuildingStats {
+                radius: Fx::from_ratio(95, 100),
+                max_hp: Fx::from_int(220),
+                max_shield: Fx::from_int(140),
+            },
+            Self::BloomTendril => BuildingStats {
+                radius: Fx::from_ratio(105, 100),
+                max_hp: Fx::from_int(280),
+                max_shield: Fx::ZERO,
+            },
+            Self::DropArmory => BuildingStats {
+                radius: Fx::from_ratio(24, 10),
+                max_hp: Fx::from_int(1100),
+                max_shield: Fx::ZERO,
+            },
+            Self::StriderGantry => BuildingStats {
+                radius: Fx::from_ratio(30, 10),
+                max_hp: Fx::from_int(1300),
+                max_shield: Fx::ZERO,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

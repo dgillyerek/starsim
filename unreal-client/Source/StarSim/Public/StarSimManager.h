@@ -103,6 +103,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
 	TMap<int32, TObjectPtr<UStaticMesh>> UnitStaticMeshes;
 
+	/**
+	 * Imported StaticMesh assets per BuildingKind
+	 * (0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry).
+	 * Vanguard GLBs: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
+	TMap<int32, TObjectPtr<UStaticMesh>> BuildingStaticMeshes;
+
 	/** Optional rigged SkeletalMesh assets per UnitKind (0..9) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
 	TMap<int32, TObjectPtr<USkeletalMesh>> UnitSkeletalMeshes;

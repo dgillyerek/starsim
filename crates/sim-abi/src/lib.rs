@@ -5,7 +5,7 @@ use sim_core::fixed::Fx;
 use sim_core::terrain::{
     BASIN_EDGE_X, PLATEAU_EDGE_X, RAMP_Y_MAX, RAMP_Y_MIN, terrain_height,
 };
-use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, BuildingKind, Order};
+use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, Order};
 
 pub const UNIT_STRIDE: usize = 20;
 pub const PROJ_STRIDE: usize = 10;
@@ -204,7 +204,7 @@ impl AbiState {
             if !b.alive {
                 continue;
             }
-            if b.kind != BuildingKind::CommandHQ {
+            if b.kind.is_extractor() {
                 ext_counts[(b.team as usize).min(1)] += 1;
             }
             let hp_r = (b.hp.to_f32() / b.max_hp.to_f32()).clamp(0.0, 1.0);

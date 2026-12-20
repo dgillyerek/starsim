@@ -5,10 +5,10 @@ This directory holds the native **Unity** integration layer wired directly to ou
 - `Assets/Plugins/x86_64/sim_abi.dll` — Native Windows simulation library (`cargo build --release -p sim-abi`)
 - `Assets/Scripts/StarSimNative.cs` — Complete C# P/Invoke bindings (`sim_init_matchup`, `sim_step`, `sim_cmd_*`, `sim_get_*_ptr`)
 - `Assets/Scripts/StarSimRunner.cs` — Fixed 60Hz sim loop + 144Hz interpolated `.glb` prefab renderer
-- `Assets/Models/*.glb` — All 10 character models for **Vanguard**, **Axiom**, and **Xenovir**
+- `Assets/Models/*.glb` — Character models for **Vanguard**, **Axiom**, and **Xenovir**, plus normalized Vanguard buildings (`vanguard_hq_ares_lander`, `vanguard_t12_drop_armory`, `vanguard_t3_strider_gantry`)
 - `Assets/Levels/sector09.glb` — **Sector 09 — Orbital Relay Basin** sculpted 3D terrain & landmarks
 
 ## Opening in Unity
 1. Open **Unity Hub** (`D:\Unity\Unity Hub\Unity Hub.exe`) and install **Unity 6 LTS** (with URP).
 2. Create or open a 3D (URP) project pointing to `D:\Development\StarSim\unity-client`.
-3. Drag `Assets/Levels/sector09.glb` into the scene at `(0, 0, 0)` and attach `StarSimRunner` to a manager object, assigning `Assets/Models/*.glb` to `unitPrefabs[0..9]`.
+3. Drag `Assets/Levels/sector09.glb` into the scene at `(0, 0, 0)` and attach `StarSimRunner` to a manager object, assigning character `Assets/Models/*.glb` to `unitPrefabs[0..12]` and Vanguard buildings to `buildingPrefabs[0/3/4]` (`CommandHQ` / `DropArmory` / `StriderGantry`).
