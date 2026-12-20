@@ -28,6 +28,11 @@ namespace StarSim
         public const int BuildingGestationPolyp = 7;
         public const int BuildingChrysalisPit = 8;
 
+        /// ResourceKind values mirrored from sim-core.
+        public const int ResourceAlloy = 0;      // Ferrite Alloy
+        public const int ResourceFlux = 1;       // Plasma Flux
+        public const int ResourceResonance = 2;  // Resonance Crystal
+
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void sim_init_matchup(uint playerFaction, uint enemyFaction, uint seed);
 
@@ -102,5 +107,11 @@ namespace StarSim
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint sim_get_buildings_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_resources_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_resources_count();
     }
 }

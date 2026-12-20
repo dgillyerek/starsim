@@ -28,6 +28,11 @@ public:
 	static constexpr int32 BuildingGestationPolyp = 7;
 	static constexpr int32 BuildingChrysalisPit = 8;
 
+	/** ResourceKind values mirrored from sim-core (`#[repr(u8)]`). */
+	static constexpr int32 ResourceAlloy = 0;      // Ferrite Alloy
+	static constexpr int32 ResourceFlux = 1;       // Plasma Flux
+	static constexpr int32 ResourceResonance = 2;  // Resonance Crystal
+
 	static bool Load();
 	static void Unload();
 	static bool IsLoaded();

@@ -237,6 +237,22 @@ function buildingHpBarWidth(kind: number): number {
   return 34;
 }
 
+const RESOURCE_MODEL_PATHS: Record<number, string> = {
+  [ResourceKind.Alloy]: '/assets/models/resource_ferrite_alloy.glb',
+  [ResourceKind.Flux]: '/assets/models/resource_plasma_flux.glb',
+  [ResourceKind.Resonance]: '/assets/models/resource_resonance_crystal.glb',
+};
+
+type ResourceVisual = {
+  root: THREE.Group;
+  core: THREE.Object3D;
+  ring?: THREE.Object3D;
+  glow?: THREE.Sprite;
+  vapor?: THREE.Points;
+  radius: number;
+  kind: number;
+};
+
 const TEAM_COLORS = {
   0: 0x3ba6ff,
   1: 0xff465a,
@@ -253,6 +269,9 @@ export class RtsRenderer {
   private modelPrefabs = new Map<number, THREE.Group>();
   private modelAnimations = new Map<number, THREE.AnimationClip[]>();
   private buildingPrefabs = new Map<string, THREE.Group>();
+  private resourcePrefabs = new Map<number, THREE.Group>();
+  private plasmaVaporTex?: THREE.CanvasTexture;
+  private resourceGlowTex = new Map<number, THREE.CanvasTexture>();
   private levelGroup = new THREE.Group();
   private relayFloatNode?: THREE.Object3D;
   private relayArcsNode?: THREE.Object3D;
@@ -265,7 +284,7 @@ export class RtsRenderer {
   private unitVisuals = new Map<number, UnitVisual>();
   private projVisuals = new Map<number, ProjVisual>();
   private resourceGroup = new THREE.Group();
-  private resourceVisuals = new Map<number, { root: THREE.Group; core: THREE.Object3D; ring?: THREE.Object3D; radius: number; kind: number }>();
+  private resourceVisuals = new Map<number, ResourceVisual>();
   private buildingGroup = new THREE.Group();
   private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number }>();
   private sunLight!: THREE.DirectionalLight;
@@ -1025,7 +1044,26 @@ export class RtsRenderer {
       }
     });
 
-    await Promise.all([loadLevel, ...loadModels, ...loadBuildingModels]);
+    const loadResourceModels = Object.entries(RESOURCE_MODEL_PATHS).map(async ([key, url]) => {
+      try {
+        const gltf = await loader.loadAsync(url);
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            if (m.material instanceof THREE.MeshStandardMaterial) {
+              m.material.envMapIntensity = 1.12;
+            }
+          }
+        });
+        this.resourcePrefabs.set(Number(key), gltf.scene);
+      } catch (err) {
+        console.warn(`Failed to load resource model ${url}`, err);
+      }
+    });
+
+    await Promise.all([loadLevel, ...loadModels, ...loadBuildingModels, ...loadResourceModels]);
   }
 
   private setupLighting(): void {
@@ -2117,10 +2155,119 @@ export class RtsRenderer {
     this.composer.render();
   }
 
-  private createResourceVisual(kind: number, radius: number): { root: THREE.Group; core: THREE.Object3D; ring?: THREE.Object3D; radius: number; kind: number } {
-    const root = new THREE.Group();
-    const core = new THREE.Group();
-    root.add(core);
+  private ensureResourceFxTextures(): void {
+    if (!this.plasmaVaporTex) {
+      this.plasmaVaporTex = this.createRadialGlowTexture(
+        'rgba(220, 255, 255, 0.95)',
+        'rgba(48, 220, 255, 0.42)',
+        'rgba(18, 140, 210, 0.0)',
+      );
+    }
+    if (!this.resourceGlowTex.has(ResourceKind.Alloy)) {
+      this.resourceGlowTex.set(
+        ResourceKind.Alloy,
+        this.createRadialGlowTexture(
+          'rgba(255, 236, 186, 0.72)',
+          'rgba(255, 164, 58, 0.28)',
+          'rgba(180, 80, 12, 0.0)',
+        ),
+      );
+    }
+    if (!this.resourceGlowTex.has(ResourceKind.Flux)) {
+      this.resourceGlowTex.set(
+        ResourceKind.Flux,
+        this.createRadialGlowTexture(
+          'rgba(210, 252, 255, 0.78)',
+          'rgba(40, 220, 255, 0.30)',
+          'rgba(12, 120, 180, 0.0)',
+        ),
+      );
+    }
+    if (!this.resourceGlowTex.has(ResourceKind.Resonance)) {
+      this.resourceGlowTex.set(
+        ResourceKind.Resonance,
+        this.createRadialGlowTexture(
+          'rgba(255, 214, 255, 0.70)',
+          'rgba(196, 78, 255, 0.28)',
+          'rgba(110, 24, 180, 0.0)',
+        ),
+      );
+    }
+  }
+
+  private createResourceAccentGlow(kind: number, radius: number): THREE.Sprite {
+    this.ensureResourceFxTextures();
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.resourceGlowTex.get(kind),
+        transparent: true,
+        opacity: kind === ResourceKind.Flux ? 0.42 : 0.30,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    const y =
+      kind === ResourceKind.Flux ? radius * 0.42 : kind === ResourceKind.Resonance ? radius * 1.35 : radius * 0.58;
+    const scale = kind === ResourceKind.Resonance ? radius * 1.15 : radius * 0.92;
+    sprite.position.set(0, y, 0);
+    sprite.scale.set(scale, scale, 1);
+    return sprite;
+  }
+
+  private createPlasmaVapor(radius: number): THREE.Points {
+    this.ensureResourceFxTextures();
+    const count = 16;
+    const positions = new Float32Array(count * 3);
+    const seeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + i * 0.37;
+      const dist = radius * (0.04 + (i % 5) * 0.018);
+      positions[i * 3] = Math.cos(ang) * dist;
+      positions[i * 3 + 1] = radius * (0.22 + (i % 7) * 0.07);
+      positions[i * 3 + 2] = Math.sin(ang) * dist;
+      seeds[i] = (i * 0.173) % 1;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0x6af4ff,
+      size: Math.max(0.16, radius * 0.20),
+      map: this.plasmaVaporTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.userData.seeds = seeds;
+    pts.userData.count = count;
+    pts.frustumCulled = false;
+    return pts;
+  }
+
+  private stepPlasmaVapor(vapor: THREE.Points, radius: number, dt: number, elapsedSec: number, id: number): void {
+    const pos = vapor.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const seeds = vapor.userData.seeds as Float32Array;
+    const count = vapor.userData.count as number;
+    const rise = radius * 1.25;
+    for (let i = 0; i < count; i++) {
+      let y = pos.getY(i) + dt * (0.28 + seeds[i] * 0.22);
+      if (y > rise) y = radius * 0.20;
+      const drift = Math.sin(elapsedSec * 1.6 + seeds[i] * 9.0 + id) * radius * 0.012;
+      pos.setXYZ(i, pos.getX(i) + drift * dt * 8.0, y, pos.getZ(i) - drift * dt * 6.0);
+    }
+    pos.needsUpdate = true;
+    const mat = vapor.material as THREE.PointsMaterial;
+    mat.opacity = 0.38 + Math.sin(elapsedSec * 2.4 + id) * 0.08;
+  }
+
+  private createProceduralResourceCore(
+    kind: number,
+    radius: number,
+    root: THREE.Group,
+    core: THREE.Group,
+  ): THREE.Object3D | undefined {
     let ring: THREE.Object3D | undefined;
 
     if (kind === ResourceKind.Alloy) {
@@ -2202,8 +2349,42 @@ export class RtsRenderer {
       root.add(halo);
     }
 
+    return ring;
+  }
+
+  private createResourceVisual(kind: number, radius: number): ResourceVisual {
+    const root = new THREE.Group();
+    const core = new THREE.Group();
+    root.add(core);
+    let ring: THREE.Object3D | undefined;
+    let glow: THREE.Sprite | undefined;
+    let vapor: THREE.Points | undefined;
+
+    const prefab = this.resourcePrefabs.get(kind);
+    if (prefab) {
+      const model = prefab.clone(true);
+      // Normalized GLBs have larger horizontal extent 2.0, so scale directly by node radius.
+      model.scale.setScalar(radius);
+      model.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      core.add(model);
+      glow = this.createResourceAccentGlow(kind, radius);
+      core.add(glow);
+      if (kind === ResourceKind.Flux) {
+        vapor = this.createPlasmaVapor(radius);
+        core.add(vapor);
+      }
+    } else {
+      ring = this.createProceduralResourceCore(kind, radius, root, core);
+    }
+
     this.resourceGroup.add(root);
-    return { root, core, ring, radius, kind };
+    return { root, core, ring, glow, vapor, radius, kind };
   }
 
   private syncResources(resData: Float32Array, resCount: number, elapsedSec: number, dt: number): void {
@@ -2241,6 +2422,14 @@ export class RtsRenderer {
           if (kind === ResourceKind.Flux) {
             vis.ring.position.y = 0.85 + Math.sin(elapsedSec * 3.5 + id) * 0.14;
           }
+        }
+        if (vis.glow) {
+          const pulse = 0.92 + Math.sin(elapsedSec * 2.8 + id) * 0.08;
+          (vis.glow.material as THREE.SpriteMaterial).opacity =
+            (kind === ResourceKind.Flux ? 0.42 : 0.30) * pulse;
+        }
+        if (vis.vapor) {
+          this.stepPlasmaVapor(vis.vapor, radius, dt, elapsedSec, id);
         }
       }
     }

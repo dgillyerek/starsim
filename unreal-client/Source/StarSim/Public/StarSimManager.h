@@ -121,6 +121,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
 	TObjectPtr<UStaticMesh> XenovirHqStaticMesh;
 
+	/**
+	 * Imported StaticMesh assets per ResourceKind
+	 * (0=Alloy/Ferrite Alloy, 1=Flux/Plasma Flux, 2=Resonance/Resonance Crystal).
+	 * GLBs: resource_ferrite_alloy, resource_plasma_flux, resource_resonance_crystal.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
+	TMap<int32, TObjectPtr<UStaticMesh>> ResourceStaticMeshes;
+
 	/** Optional rigged SkeletalMesh assets per UnitKind (0..9) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StarSim")
 	TMap<int32, TObjectPtr<USkeletalMesh>> UnitSkeletalMeshes;

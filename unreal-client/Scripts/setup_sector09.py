@@ -36,6 +36,12 @@ FACTION_HQ_NAMES = [
     ("AxiomHqStaticMesh", "axiom_hq_consensus_spire"),
     ("XenovirHqStaticMesh", "xenovir_hq_brood_ark"),
 ]
+# ResourceKind -> normalized resource node GLBs
+RESOURCE_NAMES = [
+    (0, "resource_ferrite_alloy"),
+    (1, "resource_plasma_flux"),
+    (2, "resource_resonance_crystal"),
+]
 
 
 def import_glb(filepath, dest_path, dest_name=None):
@@ -85,6 +91,10 @@ def setup_level():
         glb = os.path.join(MODELS_DIR, f"{bname}.glb")
         if os.path.isfile(glb):
             import_glb(glb, f"/Game/Models/{bname}", bname)
+    for _, rname in RESOURCE_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{rname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{rname}", rname)
 
     # Save all newly imported assets
     unreal.EditorAssetLibrary.save_directory("/Game/Levels", only_if_is_dirty=False, recursive=True)
@@ -205,6 +215,13 @@ def setup_level():
             if hq_meshes:
                 mgr.set_editor_property(prop_name, hq_meshes[0])
                 unreal.log(f"  Wired {prop_name} ({bname}) -> {hq_meshes[0].get_path_name()}")
+        resource_map = {}
+        for kind_id, rname in RESOURCE_NAMES:
+            res_meshes = find_static_meshes_in_path(f"/Game/Models/{rname}")
+            if res_meshes:
+                resource_map[kind_id] = res_meshes[0]
+                unreal.log(f"  Wired ResourceKind {kind_id} ({rname}) -> {res_meshes[0].get_path_name()} ({len(res_meshes)} submeshes)")
+        mgr.set_editor_property("ResourceStaticMeshes", resource_map)
     else:
         unreal.log_error("Could not find /Script/StarSim.StarSimManager! Make sure StarSimEditor compiled first.")
 
