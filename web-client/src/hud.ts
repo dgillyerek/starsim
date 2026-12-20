@@ -4,6 +4,8 @@ import {
   BuildingKind,
   Faction,
   FACTION_ROSTERS,
+  isProductionBuilding,
+  producerKindForUnit,
   ScenarioState,
   SimStats,
   TeamEconomy,
@@ -220,7 +222,7 @@ export class HudController {
 
         <div class="hq-panel">
           <div class="hq-header">
-            <span class="squad-title">COMMAND HQ · TRAIN & UPGRADE</span>
+            <span class="squad-title">PRODUCTION · TRAIN & UPGRADE</span>
             <span id="hq-queue-label" class="hq-queue-label">Idle</span>
           </div>
           <div id="train-grid" class="train-grid"></div>
@@ -429,20 +431,31 @@ export class HudController {
     }
 
     let playerHq: RenderedBuildingInfo | undefined;
+    const playerProducers: RenderedBuildingInfo[] = [];
     for (const b of buildings.values()) {
-      if (b.team === 0 && b.kind === BuildingKind.CommandHQ) {
-        playerHq = b;
-        break;
-      }
+      if (b.team !== 0) continue;
+      if (b.kind === BuildingKind.CommandHQ) playerHq = b;
+      if (isProductionBuilding(b.kind)) playerProducers.push(b);
     }
 
+    const findProducer = (unitKind: number): RenderedBuildingInfo | undefined => {
+      const want = producerKindForUnit(this.currentFaction, unitKind);
+      return (
+        playerProducers.find((b) => b.kind === want) ??
+        (want !== BuildingKind.CommandHQ ? playerHq : undefined)
+      );
+    };
+
+    const activeQueues = playerProducers.filter((b) => b.queueLen > 0);
     if (!playerHq) {
       this.hqQueueEl.textContent = 'HQ Destroyed';
-    } else if (playerHq.queueLen > 0) {
-      const unitLabel = UNIT_NAMES[playerHq.activeTrainKind] ?? 'Unit';
-      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(playerHq.trainProgress * 100)}%) · Q:${playerHq.queueLen}`;
+    } else if (activeQueues.length > 0) {
+      const lead = activeQueues[0];
+      const unitLabel = UNIT_NAMES[lead.activeTrainKind] ?? 'Unit';
+      const extra = activeQueues.length > 1 ? ` · ${activeQueues.length} lines` : '';
+      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(lead.trainProgress * 100)}%) · Q:${lead.queueLen}${extra}`;
     } else {
-      this.hqQueueEl.textContent = 'HQ Ready';
+      this.hqQueueEl.textContent = this.currentFaction === Faction.Vanguard ? 'Production Ready' : 'HQ Ready';
     }
 
     const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];
@@ -450,9 +463,10 @@ export class HudController {
     trainBtns.forEach((btn, idx) => {
       const opt = roster[idx];
       if (!opt) return;
+      const producer = findProducer(opt.kind);
       const canAfford =
-        Boolean(playerHq) &&
-        playerHq!.queueLen < 6 &&
+        Boolean(producer) &&
+        producer!.queueLen < 6 &&
         eco.alloy >= opt.alloy &&
         eco.flux >= opt.flux &&
         eco.resonance >= opt.resonance;

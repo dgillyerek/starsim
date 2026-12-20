@@ -21,6 +21,12 @@ UNIT_NAMES = [
     (12, "xenovir_forager"),
 ]
 
+BUILDING_NAMES = [
+    (0, "vanguard_hq_ares_lander"),
+    (3, "vanguard_t12_drop_armory"),
+    (4, "vanguard_t3_strider_gantry"),
+]
+
 TEX_DIR = os.path.join(PROJECT_DIR, "Content", "Textures", "Sector09")
 
 
@@ -455,6 +461,10 @@ def main():
             if unreal.EditorAssetLibrary.does_directory_exist(pkg_dir):
                 unreal.EditorAssetLibrary.delete_directory(pkg_dir)
             import_glb(glb, pkg_dir, uname)
+    for _, bname in BUILDING_NAMES:
+        glb = os.path.join(MODELS_DIR, f"{bname}.glb")
+        if os.path.isfile(glb):
+            import_glb(glb, f"/Game/Models/{bname}", bname)
     unreal.EditorAssetLibrary.save_directory("/Game/Models", only_if_is_dirty=False, recursive=True)
 
     # 2. Enable Nanite on Sector 09 meshes and unit models

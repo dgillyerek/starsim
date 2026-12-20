@@ -26,6 +26,15 @@ static const TCHAR* GUnitMeshPaths[10] = {
 	TEXT("/Game/Models/xenovir_maw.xenovir_maw"),
 };
 
+/** BuildingKind -> imported Vanguard production meshes (normalized GLB sources in Content/Models). */
+static const TCHAR* GVanguardBuildingMeshPaths[5] = {
+	TEXT("/Game/Models/vanguard_hq_ares_lander.vanguard_hq_ares_lander"),
+	nullptr, // SiphonPylon (Axiom)
+	nullptr, // BloomTendril (Xenovir)
+	TEXT("/Game/Models/vanguard_t12_drop_armory.vanguard_t12_drop_armory"),
+	TEXT("/Game/Models/vanguard_t3_strider_gantry.vanguard_t3_strider_gantry"),
+};
+
 AStarSimManager::AStarSimManager()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -70,6 +79,16 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, GUnitMeshPaths[k]))
 			{
 				UnitStaticMeshes.Add(k, Loaded);
+			}
+		}
+	}
+	for (int32 k = 0; k < 5; k++)
+	{
+		if (GVanguardBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
+		{
+			if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, GVanguardBuildingMeshPaths[k]))
+			{
+				BuildingStaticMeshes.Add(k, Loaded);
 			}
 		}
 	}

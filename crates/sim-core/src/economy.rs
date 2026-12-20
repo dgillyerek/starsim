@@ -657,7 +657,7 @@ pub fn step_economy(
                 }
             }
 
-            BuildingKind::CommandHQ => {
+            BuildingKind::CommandHQ | BuildingKind::DropArmory | BuildingKind::StriderGantry => {
                 if !buildings[bi].train_queue.is_empty() {
                     if buildings[bi].train_ticks_left == 0 {
                         let next_k = buildings[bi].train_queue[0];

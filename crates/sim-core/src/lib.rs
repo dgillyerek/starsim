@@ -408,10 +408,20 @@ impl Simulation {
         if kind.faction() != faction {
             return false;
         }
+        let producer = BuildingKind::producer_for(faction, kind);
         let Some(bi) = self
             .buildings
             .iter()
-            .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
+            .position(|b| b.alive && b.team == team && b.kind == producer)
+            .or_else(|| {
+                if producer != BuildingKind::CommandHQ {
+                    self.buildings.iter().position(|b| {
+                        b.alive && b.team == team && b.kind == BuildingKind::CommandHQ
+                    })
+                } else {
+                    None
+                }
+            })
         else {
             return false;
         };
@@ -905,6 +915,69 @@ mod tests {
             sim.step();
         }
         assert!(sim.alive_counts().0 > before_units, "HQ should spawn newly trained unit");
+    }
+
+    #[test]
+    fn test_vanguard_production_buildings_in_sector09() {
+        let sim = Simulation::new(0, 2, 505);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Vanguard HQ");
+        let armory = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .expect("Vanguard Drop Armory");
+        let gantry = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::StriderGantry)
+            .expect("Vanguard Strider Gantry");
+        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Vanguard).radius);
+        assert_eq!(armory.max_hp, Fx::from_int(1100));
+        assert_eq!(gantry.max_hp, Fx::from_int(1300));
+        assert!(armory.y.0 > 0, "Drop Armory should sit north of HQ");
+        assert!(gantry.y.0 < 0, "Strider Gantry should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::DropArmory && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Ranger should queue on the Drop Armory"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::Valkyrie as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::StriderGantry && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Valkyrie should queue on the Strider Gantry"
+        );
+        assert!(sim.cmd_train(0, UnitKind::ScavengerRig as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
     }
 
     #[test]

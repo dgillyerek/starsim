@@ -247,6 +247,9 @@ export class TacticalMinimap {
       if (b.kind === BuildingKind.CommandHQ) {
         ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
         ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
+      } else if (b.kind === BuildingKind.DropArmory || b.kind === BuildingKind.StriderGantry) {
+        ctx.fillRect(px - 3.4, py - 3.4, 6.8, 6.8);
+        ctx.strokeRect(px - 3.4, py - 3.4, 6.8, 6.8);
       } else {
         ctx.fillRect(px - 2, py - 2, 4, 4);
       }

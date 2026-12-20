@@ -6,18 +6,24 @@ using UnityEngine;
 namespace StarSim
 {
     /// Attach to a GameObject in a Unity URP scene alongside the imported `sector09.glb`
-    /// and the 10 character `.glb` prefabs from `Assets/Models/`.
+    /// and the character + Vanguard building `.glb` prefabs from `Assets/Models/`.
     public class StarSimRunner : MonoBehaviour
     {
         public uint playerFaction = 0; // 0=Vanguard, 1=Axiom, 2=Xenovir
         public uint enemyFaction = 2;
-        public GameObject[] unitPrefabs = new GameObject[10];
+        public GameObject[] unitPrefabs = new GameObject[13];
+        /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry.
+        /// Vanguard slots: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
+        public GameObject[] buildingPrefabs = new GameObject[5];
 
         private const float TickSec = 1f / 60f;
         private float _accum;
         private float[] _unitBuf = new float[256 * StarSimNative.UnitStride];
+        private float[] _buildingBuf = new float[32 * StarSimNative.BuildingStride];
         private readonly Dictionary<int, GameObject> _views = new Dictionary<int, GameObject>();
+        private readonly Dictionary<int, GameObject> _buildingViews = new Dictionary<int, GameObject>();
         private readonly HashSet<int> _aliveScratch = new HashSet<int>();
+        private readonly HashSet<int> _aliveBuildings = new HashSet<int>();
 
         void Start()
         {
@@ -35,6 +41,7 @@ namespace StarSim
 
             float alpha = Mathf.Clamp01(_accum / TickSec);
             SyncUnits(alpha);
+            SyncBuildings();
         }
 
         private void SyncUnits(float alpha)
@@ -94,6 +101,69 @@ namespace StarSim
             foreach (int id in toRemove)
             {
                 _views.Remove(id);
+            }
+        }
+
+        private void SyncBuildings()
+        {
+            int count = (int)StarSimNative.sim_get_buildings_count();
+            int needed = count * StarSimNative.BuildingStride;
+            if (_buildingBuf.Length < needed)
+            {
+                _buildingBuf = new float[needed];
+            }
+
+            IntPtr ptr = StarSimNative.sim_get_buildings_ptr();
+            if (count > 0 && ptr != IntPtr.Zero)
+            {
+                Marshal.Copy(ptr, _buildingBuf, 0, needed);
+            }
+
+            _aliveBuildings.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * StarSimNative.BuildingStride;
+                int id = Mathf.RoundToInt(_buildingBuf[off]);
+                int team = Mathf.RoundToInt(_buildingBuf[off + 1]);
+                int faction = Mathf.RoundToInt(_buildingBuf[off + 2]);
+                int kind = Mathf.RoundToInt(_buildingBuf[off + 3]);
+                float x = _buildingBuf[off + 4];
+                float y = _buildingBuf[off + 5];
+                float z = _buildingBuf[off + 6];
+                float radius = _buildingBuf[off + 7];
+
+                _aliveBuildings.Add(id);
+                if (!_buildingViews.TryGetValue(id, out var go))
+                {
+                    GameObject prefab = null;
+                    if (faction == 0 && buildingPrefabs != null && kind >= 0 && kind < buildingPrefabs.Length)
+                    {
+                        prefab = buildingPrefabs[kind];
+                    }
+                    go = prefab != null ? Instantiate(prefab) : GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    go.name = $"Building_{id}_Kind{kind}";
+                    _buildingViews[id] = go;
+                }
+
+                go.transform.position = new Vector3(x, z, y);
+                // Normalized Vanguard GLBs face +X; west team looks toward the basin.
+                float yaw = team == 0 ? 0f : 180f;
+                go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                go.transform.localScale = Vector3.one * radius;
+            }
+
+            var toRemove = new List<int>();
+            foreach (var kv in _buildingViews)
+            {
+                if (!_aliveBuildings.Contains(kv.Key))
+                {
+                    Destroy(kv.Value);
+                    toRemove.Add(kv.Key);
+                }
+            }
+            foreach (int id in toRemove)
+            {
+                _buildingViews.Remove(id);
             }
         }
     }

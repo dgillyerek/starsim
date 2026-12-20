@@ -123,6 +123,27 @@ pub fn setup_matchup(
             train_total_ticks: 0,
             alive: true,
         });
+
+        // Vanguard T1/T2 Drop Armory (north) and T3 Strider Gantry (south), facing the basin.
+        if faction == Faction::Vanguard {
+            let toward_center = if hq_x < 0 { 1 } else { -1 };
+            spawn_vanguard_production_building(
+                buildings,
+                next_building_id,
+                team,
+                BuildingKind::DropArmory,
+                hq_x + toward_center * 5,
+                9,
+            );
+            spawn_vanguard_production_building(
+                buildings,
+                next_building_id,
+                team,
+                BuildingKind::StriderGantry,
+                hq_x + toward_center * 5,
+                -9,
+            );
+        }
     }
 
     // 4. Starting Harvesters (already gathering 1 Alloy, 1 Flux, 1 Resonance) + Starter Combat Force
@@ -138,6 +159,97 @@ pub fn setup_matchup(
             u.y = u.y.add(jy);
             u.prev_x = u.x;
             u.prev_y = u.y;
+        }
+    }
+}
+
+fn spawn_vanguard_production_building(
+    buildings: &mut Vec<Building>,
+    next_building_id: &mut u32,
+    team: u8,
+    kind: BuildingKind,
+    x_i: i32,
+    y_i: i32,
+) {
+    let stats = kind.stats(Faction::Vanguard);
+    let x = Fx::from_int(x_i);
+    let y = Fx::from_int(y_i);
+    let z = terrain_height(x, y);
+    let bid = *next_building_id;
+    *next_building_id = next_building_id.wrapping_add(1);
+    buildings.push(Building {
+        id: bid,
+        team,
+        faction: Faction::Vanguard,
+        kind,
+        x,
+        y,
+        z,
+        radius: stats.radius,
+        hp: stats.max_hp,
+        max_hp: stats.max_hp,
+        shield: stats.max_shield,
+        max_shield: stats.max_shield,
+        shield_regen_delay: 0,
+        target_node_id: None,
+        harvest_timer: 0,
+        bloom_timer: 0,
+        train_queue: Vec::new(),
+        train_ticks_left: 0,
+        train_total_ticks: 0,
+        alive: true,
+    });
+}
+
+fn find_producer_idx(
+    buildings: &[Building],
+    team: u8,
+    faction: Faction,
+    kind: UnitKind,
+) -> Option<usize> {
+    let producer = BuildingKind::producer_for(faction, kind);
+    buildings
+        .iter()
+        .position(|b| b.alive && b.team == team && b.kind == producer)
+        .or_else(|| {
+            if producer != BuildingKind::CommandHQ {
+                buildings
+                    .iter()
+                    .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
+            } else {
+                None
+            }
+        })
+}
+
+fn try_queue_ai_unit(
+    buildings: &mut [Building],
+    economies: &mut [TeamEconomy; 2],
+    faction: Faction,
+    desired: UnitKind,
+    fallback: UnitKind,
+) {
+    let Some(bi) = find_producer_idx(buildings, 1, faction, desired) else {
+        return;
+    };
+    if buildings[bi].train_queue.len() >= 3 {
+        return;
+    }
+    let c = desired.cost();
+    if economies[1].spend(c.alloy, c.flux, c.resonance) {
+        buildings[bi].train_queue.push(desired);
+        return;
+    }
+    if economies[1].can_afford(fallback.cost().alloy, 0, 0) && economies[1].alloy > 120 {
+        let Some(fbi) = find_producer_idx(buildings, 1, faction, fallback) else {
+            return;
+        };
+        if buildings[fbi].train_queue.len() >= 3 {
+            return;
+        }
+        let c1 = fallback.cost();
+        if economies[1].spend(c1.alloy, c1.flux, c1.resonance) {
+            buildings[fbi].train_queue.push(fallback);
         }
     }
 }
@@ -276,44 +388,43 @@ pub fn step_ai_director(
             }
         }
 
-        // Train units & research upgrades from Team 1 HQ
-        if let Some(hq) = buildings
-            .iter_mut()
-            .find(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ)
+        // Train units from the matching producer (Vanguard Armory/Gantry, otherwise HQ)
+        // and research upgrades from Team 1 HQ.
         {
-            if hq.train_queue.len() < 3 && combat_count < 28 {
-                let roster = UnitKind::trainable_roster(enemy_faction);
-                let queued_harvesters = hq.train_queue.iter().filter(|k| k.is_harvester()).count();
-                let desired = if harvester_count + queued_harvesters < 4 {
-                    roster[0]
-                } else if (tick / 60) % 5 == 0 {
-                    roster[3] // T3 elite
-                } else if (tick / 60) % 2 == 0 {
-                    roster[2] // T2 tech
-                } else {
-                    roster[1] // T1 core
-                };
-                let c = desired.cost();
-                if economies[1].spend(c.alloy, c.flux, c.resonance) {
-                    hq.train_queue.push(desired);
-                } else if economies[1].can_afford(roster[1].cost().alloy, 0, 0) && economies[1].alloy > 120 {
-                    let c1 = roster[1].cost();
-                    if economies[1].spend(c1.alloy, c1.flux, c1.resonance) {
-                        hq.train_queue.push(roster[1]);
-                    }
-                }
+            let roster = UnitKind::trainable_roster(enemy_faction);
+            let queued_harvesters: usize = buildings
+                .iter()
+                .filter(|b| b.alive && b.team == 1)
+                .map(|b| b.train_queue.iter().filter(|k| k.is_harvester()).count())
+                .sum();
+            let desired = if harvester_count + queued_harvesters < 4 {
+                roster[0]
+            } else if (tick / 60) % 5 == 0 {
+                roster[3] // T3 elite
+            } else if (tick / 60) % 2 == 0 {
+                roster[2] // T2 tech
+            } else {
+                roster[1] // T1 core
+            };
+            if combat_count < 28 || desired.is_harvester() {
+                try_queue_ai_unit(buildings, economies, enemy_faction, desired, roster[1]);
             }
 
-            // Research tech upgrades when floating Resonance
-            if economies[1].resonance >= 95 {
-                let upg_id = ((tick / 60) % 3) as u8;
-                let lvl = economies[1].level_of(upg_id);
-                if let Some((ca, cf, cr)) = TeamEconomy::upgrade_cost(upg_id, lvl) {
-                    if economies[1].spend(ca, cf, cr) {
-                        match upg_id {
-                            0 => economies[1].weapon_level += 1,
-                            1 => economies[1].armor_level += 1,
-                            _ => economies[1].overdrive_level += 1,
+            if buildings
+                .iter()
+                .any(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ)
+            {
+                // Research tech upgrades when floating Resonance
+                if economies[1].resonance >= 95 {
+                    let upg_id = ((tick / 60) % 3) as u8;
+                    let lvl = economies[1].level_of(upg_id);
+                    if let Some((ca, cf, cr)) = TeamEconomy::upgrade_cost(upg_id, lvl) {
+                        if economies[1].spend(ca, cf, cr) {
+                            match upg_id {
+                                0 => economies[1].weapon_level += 1,
+                                1 => economies[1].armor_level += 1,
+                                _ => economies[1].overdrive_level += 1,
+                            }
                         }
                     }
                 }

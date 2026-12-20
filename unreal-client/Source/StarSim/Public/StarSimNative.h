@@ -14,6 +14,15 @@ public:
 	static constexpr int32 EventStride = 8;
 	static constexpr int32 ZoneStride = 6;
 	static constexpr int32 LinkStride = 7;
+	static constexpr int32 ResourceStride = 8;
+	static constexpr int32 BuildingStride = 14;
+
+	/** BuildingKind values mirrored from sim-core (`#[repr(u8)]`). */
+	static constexpr int32 BuildingCommandHQ = 0;
+	static constexpr int32 BuildingSiphonPylon = 1;
+	static constexpr int32 BuildingBloomTendril = 2;
+	static constexpr int32 BuildingDropArmory = 3;
+	static constexpr int32 BuildingStriderGantry = 4;
 
 	static bool Load();
 	static void Unload();

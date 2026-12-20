@@ -67,7 +67,7 @@
   - **Ferrite Alloy (`Alloy`)** — base matter for all workers, T1/T2/T3 units, structures, and upgrades.
   - **Plasma Flux (`Flux`)** — high-energy vent fuel for T2/T3 units and upgrades.
   - **Resonance Crystal (`Resonance`)** — contested Relay shards for T3 elites and all global tech upgrades.
-- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom).
+- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue; Vanguard HQ trains Scavenger Rigs), **Vanguard Drop Armory** (`1100 HP`, T1 Ranger + T2 Aegis), **Vanguard Strider Gantry** (`1300 HP`, T3 Valkyrie), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom). Normalized Vanguard building GLBs (`vanguard_hq_ares_lander`, `vanguard_t12_drop_armory`, `vanguard_t3_strider_gantry`) are grounded at `Y=0`, face `+X`, and scale by `building.radius` (extent `2.0`).
 - **HQ Global Tech Upgrades (Lv 1–3, Cost `70A 45F 35R` × level):** **Weapons** (`+15%` DMG/lvl), **Armor** (`+1` flat armor/lvl), **Overdrive** (`+10%` speed & `-15%` ability CD/lvl).
 
 ### Showcase Level: `Sector 09 — Orbital Relay Basin` (`120 × 84` 1:1 Concept Layout)

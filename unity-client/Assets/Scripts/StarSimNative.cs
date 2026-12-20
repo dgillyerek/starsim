@@ -14,6 +14,15 @@ namespace StarSim
         public const int EventStride = 8;
         public const int ZoneStride = 6;
         public const int LinkStride = 7;
+        public const int ResourceStride = 8;
+        public const int BuildingStride = 14;
+
+        /// BuildingKind values mirrored from sim-core.
+        public const int BuildingCommandHQ = 0;
+        public const int BuildingSiphonPylon = 1;
+        public const int BuildingBloomTendril = 2;
+        public const int BuildingDropArmory = 3;
+        public const int BuildingStriderGantry = 4;
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void sim_init_matchup(uint playerFaction, uint enemyFaction, uint seed);
@@ -83,5 +92,11 @@ namespace StarSim
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr sim_get_stats_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_buildings_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_buildings_count();
     }
 }

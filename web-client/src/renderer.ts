@@ -180,6 +180,32 @@ const MODEL_PATHS: Record<number, string> = {
   [UnitKind.SporeForager]: '/assets/models/xenovir_forager.glb',
 };
 
+const BUILDING_MODEL_PATHS: Record<string, string> = {
+  vanguard_hq: '/assets/models/vanguard_hq_ares_lander.glb',
+  vanguard_armory: '/assets/models/vanguard_t12_drop_armory.glb',
+  vanguard_gantry: '/assets/models/vanguard_t3_strider_gantry.glb',
+};
+
+function vanguardBuildingModelKey(kind: number): string | null {
+  if (kind === BuildingKind.CommandHQ) return 'vanguard_hq';
+  if (kind === BuildingKind.DropArmory) return 'vanguard_armory';
+  if (kind === BuildingKind.StriderGantry) return 'vanguard_gantry';
+  return null;
+}
+
+function buildingHpOffset(kind: number, faction: number): number {
+  if (kind === BuildingKind.CommandHQ) return faction === Faction.Vanguard ? 4.8 : 3.2;
+  if (kind === BuildingKind.DropArmory) return 2.8;
+  if (kind === BuildingKind.StriderGantry) return 4.5;
+  return 2.3;
+}
+
+function buildingHpBarWidth(kind: number): number {
+  if (kind === BuildingKind.CommandHQ) return 64;
+  if (kind === BuildingKind.DropArmory || kind === BuildingKind.StriderGantry) return 52;
+  return 34;
+}
+
 const TEAM_COLORS = {
   0: 0x3ba6ff,
   1: 0xff465a,
@@ -195,6 +221,7 @@ export class RtsRenderer {
 
   private modelPrefabs = new Map<number, THREE.Group>();
   private modelAnimations = new Map<number, THREE.AnimationClip[]>();
+  private buildingPrefabs = new Map<string, THREE.Group>();
   private levelGroup = new THREE.Group();
   private relayFloatNode?: THREE.Object3D;
   private relayArcsNode?: THREE.Object3D;
@@ -948,7 +975,26 @@ export class RtsRenderer {
       this.modelAnimations.set(Number(k), gltf.animations || []);
     });
 
-    await Promise.all([loadLevel, ...loadModels]);
+    const loadBuildingModels = Object.entries(BUILDING_MODEL_PATHS).map(async ([key, url]) => {
+      try {
+        const gltf = await loader.loadAsync(url);
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            if (m.material instanceof THREE.MeshStandardMaterial) {
+              m.material.envMapIntensity = 1.15;
+            }
+          }
+        });
+        this.buildingPrefabs.set(key, gltf.scene);
+      } catch (err) {
+        console.warn(`Failed to load building model ${url}`, err);
+      }
+    });
+
+    await Promise.all([loadLevel, ...loadModels, ...loadBuildingModels]);
   }
 
   private setupLighting(): void {
@@ -2183,7 +2229,22 @@ export class RtsRenderer {
     let spin: THREE.Object3D | undefined;
     let orb: THREE.Object3D | undefined;
 
-    if (kind === BuildingKind.CommandHQ) {
+    const vanguardKey = faction === Faction.Vanguard ? vanguardBuildingModelKey(kind) : null;
+    const vanguardPrefab = vanguardKey ? this.buildingPrefabs.get(vanguardKey) : undefined;
+    if (vanguardPrefab) {
+      const model = vanguardPrefab.clone(true);
+      model.scale.setScalar(radius);
+      // Normalized GLBs face +X; west team looks toward the basin, east team is mirrored.
+      model.rotation.y = team === 0 ? 0 : Math.PI;
+      model.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      root.add(model);
+    } else if (kind === BuildingKind.CommandHQ) {
       if (faction === Faction.Vanguard) {
         const matHull = new THREE.MeshStandardMaterial({ color: 0x2c3645, roughness: 0.5, metalness: 0.68 });
         const matDark = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.6, metalness: 0.72 });
@@ -2247,6 +2308,38 @@ export class RtsRenderer {
           root.add(rib);
         }
       }
+    } else if (kind === BuildingKind.DropArmory) {
+      const matHull = new THREE.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.48, metalness: 0.7 });
+      const matDark = new THREE.MeshStandardMaterial({ color: 0x141a22, roughness: 0.58, metalness: 0.74 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.7, 0.55, radius * 1.35), matDark);
+      base.position.y = 0.28;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      root.add(base);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.35, 1.15, radius * 1.15), matHull);
+      bay.position.y = 1.05;
+      bay.castShadow = true;
+      root.add(bay);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.7, 0.12, radius * 0.55), matTrim);
+      ramp.position.set(radius * 0.85, 0.12, 0);
+      ramp.rotation.z = -0.18;
+      root.add(ramp);
+    } else if (kind === BuildingKind.StriderGantry) {
+      const matHull = new THREE.MeshStandardMaterial({ color: 0x313b48, roughness: 0.46, metalness: 0.72 });
+      const matDark = new THREE.MeshStandardMaterial({ color: 0x151b24, roughness: 0.55, metalness: 0.76 });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.85, 0.28, radius * 1.7), matDark);
+      deck.position.y = 0.14;
+      deck.receiveShadow = true;
+      root.add(deck);
+      for (const sx of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.4, 0.28), matHull);
+        leg.position.set(sx * radius * 0.72, 1.2, 0);
+        leg.castShadow = true;
+        root.add(leg);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.7, 0.22, 0.32), matTrim);
+      beam.position.y = 2.45;
+      root.add(beam);
     } else if (kind === BuildingKind.SiphonPylon) {
       const matObs = new THREE.MeshStandardMaterial({ color: 0x141923, roughness: 0.26, metalness: 0.84 });
       const matCyan = new THREE.MeshStandardMaterial({ color: 0x3ef2ff, emissive: 0x20d6ff, emissiveIntensity: 1.9, roughness: 0.15 });
@@ -2360,14 +2453,20 @@ export class RtsRenderer {
       }
 
       const hasShield = faction === Faction.Axiom;
-      const showHp = this.alwaysShowHp || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99) || kind === BuildingKind.CommandHQ;
+      const showHp =
+        this.alwaysShowHp ||
+        hpRatio < 0.99 ||
+        (hasShield && shieldRatio < 0.99) ||
+        kind === BuildingKind.CommandHQ ||
+        kind === BuildingKind.DropArmory ||
+        kind === BuildingKind.StriderGantry;
       const hpDom = this.getOrCreateHpBar(-id, team, hasShield);
       if (showHp) {
-        const hOffset = kind === BuildingKind.CommandHQ ? 3.2 : 2.3;
+        const hOffset = buildingHpOffset(kind, faction);
         const scr = this.worldToScreen(x, z + hOffset, y);
         if (scr.visible) {
           hpDom.root.style.display = 'block';
-          const barW = kind === BuildingKind.CommandHQ ? 64 : 34;
+          const barW = buildingHpBarWidth(kind);
           hpDom.root.style.width = `${barW}px`;
           hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
           hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
