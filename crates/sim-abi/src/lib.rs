@@ -14,7 +14,8 @@ pub const OBSTACLE_STRIDE: usize = 4;
 pub const ZONE_STRIDE: usize = 6;
 pub const LINK_STRIDE: usize = 7;
 pub const RESOURCE_STRIDE: usize = 8;
-pub const BUILDING_STRIDE: usize = 14;
+pub const BUILDING_STRIDE: usize = 20;
+pub const TRAIN_QUEUE_CAP: usize = 6;
 pub const INPUT_SCRATCH_CAP: usize = 1024;
 
 struct AbiState {
@@ -233,6 +234,14 @@ impl AbiState {
             self.building_buf.push(train_prog);
             self.building_buf.push(b.train_queue.len() as f32);
             self.building_buf.push(active_k);
+            for slot in 0..TRAIN_QUEUE_CAP {
+                let qk = b
+                    .train_queue
+                    .get(slot)
+                    .map(|k| *k as u8 as f32)
+                    .unwrap_or(-1.0);
+                self.building_buf.push(qk);
+            }
         }
 
         let mut harv_counts = [0i32; 2];
@@ -433,6 +442,38 @@ pub extern "C" fn sim_cmd_train(team: u32, unit_kind: u32) -> u32 {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ok = st.sim.cmd_train(team as u8, unit_kind as u8);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_train_at(team: u32, unit_kind: u32, building_id: u32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_train_at(team as u8, unit_kind as u8, building_id);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_cancel_train(team: u32, building_id: u32, slot: u32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_cancel_train(team as u8, building_id, slot as u8);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_build(team: u32, building_kind: u32, x: f32, y: f32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st
+            .sim
+            .cmd_build(team as u8, building_kind as u8, Fx::from_f32(x), Fx::from_f32(y));
         st.sync_dynamic_buffers();
         u32::from(ok)
     })

@@ -214,18 +214,32 @@ fn find_producer_idx(
     kind: UnitKind,
 ) -> Option<usize> {
     let producer = BuildingKind::producer_for(faction, kind);
-    buildings
-        .iter()
-        .position(|b| b.alive && b.team == team && b.kind == producer)
-        .or_else(|| {
-            if producer != BuildingKind::CommandHQ {
-                buildings
-                    .iter()
-                    .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
-            } else {
-                None
-            }
-        })
+    let mut best: Option<usize> = None;
+    let mut best_len = usize::MAX;
+    let mut best_id = u32::MAX;
+    let mut matching_alive = false;
+    for (i, b) in buildings.iter().enumerate() {
+        if !b.alive || b.team != team || b.kind != producer {
+            continue;
+        }
+        matching_alive = true;
+        let qlen = b.train_queue.len();
+        if qlen < best_len || (qlen == best_len && b.id < best_id) {
+            best = Some(i);
+            best_len = qlen;
+            best_id = b.id;
+        }
+    }
+    if matching_alive {
+        return best;
+    }
+    if producer != BuildingKind::CommandHQ {
+        buildings
+            .iter()
+            .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
+    } else {
+        None
+    }
 }
 
 fn try_queue_ai_unit(

@@ -15,7 +15,8 @@ public:
 	static constexpr int32 ZoneStride = 6;
 	static constexpr int32 LinkStride = 7;
 	static constexpr int32 ResourceStride = 8;
-	static constexpr int32 BuildingStride = 14;
+	static constexpr int32 BuildingStride = 20;
+	static constexpr int32 TrainQueueCap = 6;
 
 	/** BuildingKind values mirrored from sim-core (`#[repr(u8)]`). */
 	static constexpr int32 BuildingCommandHQ = 0;
@@ -50,6 +51,11 @@ public:
 	static void CmdHold(uint32 Team, uint32 Count);
 	static void CmdPatrol(uint32 Team, uint32 Count, float X, float Y);
 	static void CmdAbility(uint32 Team, uint32 Count, float X, float Y);
+	static uint32 CmdTrain(uint32 Team, uint32 UnitKind);
+	static uint32 CmdTrainAt(uint32 Team, uint32 UnitKind, uint32 BuildingId);
+	static uint32 CmdCancelTrain(uint32 Team, uint32 BuildingId, uint32 Slot);
+	static uint32 CmdBuild(uint32 Team, uint32 BuildingKind, float X, float Y);
+	static uint32 CmdUpgrade(uint32 Team, uint32 UpgradeId);
 
 	static const float* GetUnitsPtr();
 	static uint32 GetUnitsCount();
@@ -61,6 +67,8 @@ public:
 	static uint32 GetZonesCount();
 	static const float* GetLinksPtr();
 	static uint32 GetLinksCount();
+	static const float* GetBuildingsPtr();
+	static uint32 GetBuildingsCount();
 	static const uint32* GetStatsPtr();
 
 private:

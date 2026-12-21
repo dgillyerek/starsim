@@ -176,6 +176,8 @@ public:
 
 	void SetSelectedUnits(const TSet<int32>& InSelected);
 	const TSet<int32>& GetSelectedUnits() const { return SelectedIds; }
+	void SetSelectedBuilding(int32 BuildingId);
+	int32 GetSelectedBuilding() const { return SelectedBuildingId; }
 	int32 GetPlayerFaction() const { return PlayerFaction; }
 	int32 GetEnemyFaction() const { return EnemyFaction; }
 
@@ -218,6 +220,7 @@ private:
 	TArray<FTransientVfxEntry> TransientVfx;
 
 	TSet<int32> SelectedIds;
+	int32 SelectedBuildingId = -1;
 
 	void EnsureDefaultMeshesLoaded();
 	void SyncUnits(float Alpha);

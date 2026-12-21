@@ -18,6 +18,7 @@ import {
   RESOURCE_STRIDE,
   ResourceKind,
   SimEventKind,
+  TRAIN_QUEUE_CAP,
   UNIT_STRIDE,
   UnitKind,
   ZONE_STRIDE,
@@ -50,6 +51,7 @@ export interface RenderedBuildingInfo {
   trainProgress: number;
   queueLen: number;
   activeTrainKind: number;
+  queue: number[];
 }
 
 export interface RenderedUnitInfo {
@@ -286,7 +288,8 @@ export class RtsRenderer {
   private resourceGroup = new THREE.Group();
   private resourceVisuals = new Map<number, ResourceVisual>();
   private buildingGroup = new THREE.Group();
-  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number }>();
+  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number }>();
+  private placementGhost: THREE.Mesh | null = null;
   private sunLight!: THREE.DirectionalLight;
   private bounds: ArenaBounds = {
     halfW: 60,
@@ -1826,13 +1829,14 @@ export class RtsRenderer {
     alpha: number,
     dt: number,
     elapsedSec: number,
+    selectedBuildingId: number | null = null,
   ): void {
     const aliveIds = new Set<number>();
     this.lastRenderedUnits.clear();
     this.renderer.shadowMap.enabled = unitCount <= 120;
 
     this.syncResources(resData, resCount, elapsedSec, dt);
-    this.syncBuildings(bldgData, bldgCount, elapsedSec, dt);
+    this.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
 
     for (let i = 0; i < unitCount; i++) {
       const off = i * UNIT_STRIDE;
@@ -2442,7 +2446,7 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -2661,17 +2665,37 @@ export class RtsRenderer {
       root.add(bulb);
     }
 
-    const baseRing = new THREE.Mesh(this.thinRingGeo, new THREE.MeshBasicMaterial({ color: teamCol, side: THREE.DoubleSide, transparent: true, opacity: 0.5, depthWrite: false }));
+    const baseRing = new THREE.Mesh(this.thinRingGeo, new THREE.MeshBasicMaterial({ color: teamCol, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }));
     baseRing.rotation.x = -Math.PI / 2;
     baseRing.scale.setScalar(radius * 1.08);
     baseRing.position.y = 0.04;
+    baseRing.visible = false;
     root.add(baseRing);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, team, kind, faction };
+    return { root, spin, orb, baseRing, team, kind, faction };
   }
 
-  private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number): void {
+  setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
+    if (!this.placementGhost) {
+      this.placementGhost = new THREE.Mesh(
+        this.thinRingGeo,
+        new THREE.MeshBasicMaterial({ color: 0x3eff8b, side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false }),
+      );
+      this.placementGhost.rotation.x = -Math.PI / 2;
+      this.scene.add(this.placementGhost);
+    }
+    this.placementGhost.visible = true;
+    this.placementGhost.position.set(x, z + 0.06, y);
+    this.placementGhost.scale.setScalar(radius * 1.15);
+    (this.placementGhost.material as THREE.MeshBasicMaterial).color.setHex(valid ? 0x3eff8b : 0xff4655);
+  }
+
+  clearPlacementGhost(): void {
+    if (this.placementGhost) this.placementGhost.visible = false;
+  }
+
+  private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number, selectedBuildingId: number | null): void {
     this.lastBuildings.clear();
     const alive = new Set<number>();
 
@@ -2691,6 +2715,11 @@ export class RtsRenderer {
       const trainProgress = bldgData[off + 11];
       const queueLen = Math.round(bldgData[off + 12]);
       const activeTrainKind = Math.round(bldgData[off + 13]);
+      const queue: number[] = [];
+      for (let s = 0; s < TRAIN_QUEUE_CAP; s++) {
+        const qk = Math.round(bldgData[off + 14 + s]);
+        if (qk >= 0) queue.push(qk);
+      }
 
       alive.add(id);
       this.lastBuildings.set(id, {
@@ -2708,6 +2737,7 @@ export class RtsRenderer {
         trainProgress,
         queueLen,
         activeTrainKind,
+        queue,
       });
 
       let vis = this.buildingVisuals.get(id);
@@ -2721,6 +2751,7 @@ export class RtsRenderer {
         this.buildingVisuals.set(id, vis);
       }
       vis.root.position.set(x, z, y);
+      vis.baseRing.visible = selectedBuildingId === id;
       if (vis.spin) {
         vis.spin.rotation.y += dt * 1.4;
         if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ) {

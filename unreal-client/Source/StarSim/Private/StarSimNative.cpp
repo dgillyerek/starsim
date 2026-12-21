@@ -12,6 +12,11 @@ namespace StarSimFn
 	using FnCmdPos = void (*)(uint32, uint32, float, float);
 	using FnCmdTarget = void (*)(uint32, uint32, uint32);
 	using FnCmdSimple = void (*)(uint32, uint32);
+	using FnCmdTrain = uint32 (*)(uint32, uint32);
+	using FnCmdTrainAt = uint32 (*)(uint32, uint32, uint32);
+	using FnCmdCancelTrain = uint32 (*)(uint32, uint32, uint32);
+	using FnCmdBuild = uint32 (*)(uint32, uint32, float, float);
+	using FnCmdUpgrade = uint32 (*)(uint32, uint32);
 	using FnGetFloatPtr = const float* (*)();
 	using FnGetStatsPtr = const uint32* (*)();
 	using FnGetCount = uint32 (*)();
@@ -28,6 +33,11 @@ namespace StarSimFn
 	static FnCmdSimple CmdHold = nullptr;
 	static FnCmdPos CmdPatrol = nullptr;
 	static FnCmdPos CmdAbility = nullptr;
+	static FnCmdTrain CmdTrain = nullptr;
+	static FnCmdTrainAt CmdTrainAt = nullptr;
+	static FnCmdCancelTrain CmdCancelTrain = nullptr;
+	static FnCmdBuild CmdBuild = nullptr;
+	static FnCmdUpgrade CmdUpgrade = nullptr;
 	static FnGetFloatPtr GetUnitsPtr = nullptr;
 	static FnGetCount GetUnitsCount = nullptr;
 	static FnGetFloatPtr GetProjPtr = nullptr;
@@ -38,6 +48,8 @@ namespace StarSimFn
 	static FnGetCount GetZonesCount = nullptr;
 	static FnGetFloatPtr GetLinksPtr = nullptr;
 	static FnGetCount GetLinksCount = nullptr;
+	static FnGetFloatPtr GetBuildingsPtr = nullptr;
+	static FnGetCount GetBuildingsCount = nullptr;
 	static FnGetStatsPtr GetStatsPtr = nullptr;
 }
 
@@ -75,6 +87,11 @@ bool FStarSimNative::Load()
 	StarSimFn::CmdHold = reinterpret_cast<StarSimFn::FnCmdSimple>(Bind(TEXT("sim_cmd_hold")));
 	StarSimFn::CmdPatrol = reinterpret_cast<StarSimFn::FnCmdPos>(Bind(TEXT("sim_cmd_patrol")));
 	StarSimFn::CmdAbility = reinterpret_cast<StarSimFn::FnCmdPos>(Bind(TEXT("sim_cmd_ability")));
+	StarSimFn::CmdTrain = reinterpret_cast<StarSimFn::FnCmdTrain>(Bind(TEXT("sim_cmd_train")));
+	StarSimFn::CmdTrainAt = reinterpret_cast<StarSimFn::FnCmdTrainAt>(Bind(TEXT("sim_cmd_train_at")));
+	StarSimFn::CmdCancelTrain = reinterpret_cast<StarSimFn::FnCmdCancelTrain>(Bind(TEXT("sim_cmd_cancel_train")));
+	StarSimFn::CmdBuild = reinterpret_cast<StarSimFn::FnCmdBuild>(Bind(TEXT("sim_cmd_build")));
+	StarSimFn::CmdUpgrade = reinterpret_cast<StarSimFn::FnCmdUpgrade>(Bind(TEXT("sim_cmd_upgrade")));
 	StarSimFn::GetUnitsPtr = reinterpret_cast<StarSimFn::FnGetFloatPtr>(Bind(TEXT("sim_get_units_ptr")));
 	StarSimFn::GetUnitsCount = reinterpret_cast<StarSimFn::FnGetCount>(Bind(TEXT("sim_get_units_count")));
 	StarSimFn::GetProjPtr = reinterpret_cast<StarSimFn::FnGetFloatPtr>(Bind(TEXT("sim_get_projectiles_ptr")));
@@ -85,6 +102,8 @@ bool FStarSimNative::Load()
 	StarSimFn::GetZonesCount = reinterpret_cast<StarSimFn::FnGetCount>(Bind(TEXT("sim_get_zones_count")));
 	StarSimFn::GetLinksPtr = reinterpret_cast<StarSimFn::FnGetFloatPtr>(Bind(TEXT("sim_get_links_ptr")));
 	StarSimFn::GetLinksCount = reinterpret_cast<StarSimFn::FnGetCount>(Bind(TEXT("sim_get_links_count")));
+	StarSimFn::GetBuildingsPtr = reinterpret_cast<StarSimFn::FnGetFloatPtr>(Bind(TEXT("sim_get_buildings_ptr")));
+	StarSimFn::GetBuildingsCount = reinterpret_cast<StarSimFn::FnGetCount>(Bind(TEXT("sim_get_buildings_count")));
 	StarSimFn::GetStatsPtr = reinterpret_cast<StarSimFn::FnGetStatsPtr>(Bind(TEXT("sim_get_stats_ptr")));
 
 	return StarSimFn::Step != nullptr && StarSimFn::GetUnitsPtr != nullptr;
@@ -113,6 +132,11 @@ void FStarSimNative::CmdStop(uint32 T, uint32 C) { if (StarSimFn::CmdStop) StarS
 void FStarSimNative::CmdHold(uint32 T, uint32 C) { if (StarSimFn::CmdHold) StarSimFn::CmdHold(T, C); }
 void FStarSimNative::CmdPatrol(uint32 T, uint32 C, float X, float Y) { if (StarSimFn::CmdPatrol) StarSimFn::CmdPatrol(T, C, X, Y); }
 void FStarSimNative::CmdAbility(uint32 T, uint32 C, float X, float Y) { if (StarSimFn::CmdAbility) StarSimFn::CmdAbility(T, C, X, Y); }
+uint32 FStarSimNative::CmdTrain(uint32 T, uint32 K) { return StarSimFn::CmdTrain ? StarSimFn::CmdTrain(T, K) : 0; }
+uint32 FStarSimNative::CmdTrainAt(uint32 T, uint32 K, uint32 B) { return StarSimFn::CmdTrainAt ? StarSimFn::CmdTrainAt(T, K, B) : 0; }
+uint32 FStarSimNative::CmdCancelTrain(uint32 T, uint32 B, uint32 S) { return StarSimFn::CmdCancelTrain ? StarSimFn::CmdCancelTrain(T, B, S) : 0; }
+uint32 FStarSimNative::CmdBuild(uint32 T, uint32 K, float X, float Y) { return StarSimFn::CmdBuild ? StarSimFn::CmdBuild(T, K, X, Y) : 0; }
+uint32 FStarSimNative::CmdUpgrade(uint32 T, uint32 U) { return StarSimFn::CmdUpgrade ? StarSimFn::CmdUpgrade(T, U) : 0; }
 const float* FStarSimNative::GetUnitsPtr() { return StarSimFn::GetUnitsPtr ? StarSimFn::GetUnitsPtr() : nullptr; }
 uint32 FStarSimNative::GetUnitsCount() { return StarSimFn::GetUnitsCount ? StarSimFn::GetUnitsCount() : 0; }
 const float* FStarSimNative::GetProjectilesPtr() { return StarSimFn::GetProjPtr ? StarSimFn::GetProjPtr() : nullptr; }
@@ -123,4 +147,6 @@ const float* FStarSimNative::GetZonesPtr() { return StarSimFn::GetZonesPtr ? Sta
 uint32 FStarSimNative::GetZonesCount() { return StarSimFn::GetZonesCount ? StarSimFn::GetZonesCount() : 0; }
 const float* FStarSimNative::GetLinksPtr() { return StarSimFn::GetLinksPtr ? StarSimFn::GetLinksPtr() : nullptr; }
 uint32 FStarSimNative::GetLinksCount() { return StarSimFn::GetLinksCount ? StarSimFn::GetLinksCount() : 0; }
+const float* FStarSimNative::GetBuildingsPtr() { return StarSimFn::GetBuildingsPtr ? StarSimFn::GetBuildingsPtr() : nullptr; }
+uint32 FStarSimNative::GetBuildingsCount() { return StarSimFn::GetBuildingsCount ? StarSimFn::GetBuildingsCount() : 0; }
 const uint32* FStarSimNative::GetStatsPtr() { return StarSimFn::GetStatsPtr ? StarSimFn::GetStatsPtr() : nullptr; }
