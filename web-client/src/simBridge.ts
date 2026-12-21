@@ -216,7 +216,7 @@ export class SimBridge {
     let instance: WebAssembly.Instance;
     const imports = {};
     try {
-      const resp = await fetch(url);
+      const resp = await fetch(url, { cache: 'no-store' });
       if (!resp.ok) {
         throw new Error(`Failed to fetch ${url}: ${resp.status} ${resp.statusText}`);
       }
@@ -229,7 +229,7 @@ export class SimBridge {
         instance = res.instance;
       }
     } catch {
-      const resp = await fetch(url);
+      const resp = await fetch(url, { cache: 'no-store' });
       const bytes = await resp.arrayBuffer();
       const res = await WebAssembly.instantiate(bytes, imports);
       instance = res.instance;

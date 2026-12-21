@@ -7,6 +7,11 @@ use crate::types::{
 };
 
 #[inline]
+fn encode_harvest_meta(faction: Faction, kind: ResourceKind) -> Fx {
+    Fx::from_int((faction as i32) * 10 + (kind as i32))
+}
+
+#[inline]
 pub fn find_node_idx_by_id(nodes: &[ResourceNode], id: u32) -> Option<usize> {
     nodes.iter().position(|n| n.id == id)
 }
@@ -90,6 +95,7 @@ fn steer_to(
     }
 }
 
+#[allow(dead_code)]
 fn pick_build_pos_near_node(node: &ResourceNode, hq_opt: Option<(Fx, Fx)>, offset: Fx) -> (Fx, Fx) {
     if let Some((hx, hy)) = hq_opt {
         let (dx, dy) = Fx::normalize(hx.sub(node.x), hy.sub(node.y));
@@ -109,7 +115,7 @@ pub fn step_economy(
     mesh_links: &mut Vec<MeshLink>,
     economies: &mut [TeamEconomy; 2],
     next_unit_id: &mut u32,
-    next_building_id: &mut u32,
+    _next_building_id: &mut u32,
     intents: &mut Vec<MoveIntent>,
     events: &mut Vec<SimEvent>,
 ) {
@@ -187,7 +193,7 @@ pub fn step_economy(
                         y: uy,
                         tx: hx,
                         ty: hy,
-                        radius: Fx::from_int(kind as i32),
+                        radius: encode_harvest_meta(units[i].kind.faction(), kind),
                         value: Fx::from_int(amt),
                     });
                 } else {
@@ -209,19 +215,19 @@ pub fn step_economy(
         let ny = resources[ni].y;
         let nr = resources[ni].radius;
         let nkind = resources[ni].kind;
-        let claim_bid = resources[ni].claimed_by_building;
+        let _claim_bid = resources[ni].claimed_by_building;
 
         match uk {
-            // VANGUARD: Shuttle Mining Rig
+            // VANGUARD: Modular Shuttle Mining Rig (Rock Drill / Geothermal Siphon / Faraday Cage)
             UnitKind::ScavengerRig => {
-                let gather_dist = nr.add(ur).add(Fx::from_ratio(10, 10));
+                let gather_dist = nr.add(ur).add(Fx::from_ratio(85, 100));
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
                     intents[i].active = false;
                     units[i].facing = Fx::angle_from_vec(dx, dy);
                     units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);
-                    if units[i].harvest_ticks % 28 == 12 {
+                    if units[i].harvest_ticks % 24 == 10 {
                         events.push(SimEvent {
                             kind: SimEventKind::HarvestPulse,
                             team: uteam,
@@ -229,11 +235,11 @@ pub fn step_economy(
                             y: uy,
                             tx: nx,
                             ty: ny,
-                            radius: Fx::from_int(nkind as i32),
+                            radius: encode_harvest_meta(Faction::Vanguard, nkind),
                             value: Fx::ONE,
                         });
                     }
-                    if units[i].harvest_ticks >= 90 {
+                    if units[i].harvest_ticks >= 135 {
                         let want = nkind.shuttle_payload();
                         let taken = resources[ni].amount.min(want);
                         if taken > 0 {
@@ -249,68 +255,47 @@ pub fn step_economy(
                 }
             }
 
-            // AXIOM: Hovering FabricatorDrone deploys wireless SiphonPylon beside node
+            // AXIOM: Direct Surgical Field Extraction & Wireless Mesh-Link Streaming (no SiphonPylon)
             UnitKind::FabricatorDrone => {
-                let allied_pylon_idx = claim_bid.and_then(|bid| {
-                    find_building_idx_by_id(buildings, bid).filter(|&bi| {
-                        buildings[bi].alive
-                            && buildings[bi].team == uteam
-                            && buildings[bi].kind == BuildingKind::SiphonPylon
-                    })
-                });
-
-                if allied_pylon_idx.is_some() {
-                    // Node already has our wireless SiphonPylon; move on to next unclaimed node if nearby
-                    if let Some(next_ni) = find_nearest_non_depleted_node(
-                        resources,
-                        ux,
-                        uy,
-                        None,
-                        Fx::from_int(26),
-                        true,
-                    ) {
-                        units[i].order = Order::Gather { node_id: resources[next_ni].id };
-                        units[i].harvest_node_id = Some(resources[next_ni].id);
-                        units[i].harvest_ticks = 0;
-                    } else {
-                        // Orbit near current node until another node needs a pylon
-                        let wait_dist = nr.add(ur).add(Fx::from_int(2));
-                        if !Fx::within_dist(nx.sub(ux), ny.sub(uy), wait_dist) {
-                            intents[i] = steer_to(ux, uy, nx, ny, true);
-                        } else {
-                            intents[i].active = false;
-                        }
-                    }
-                    continue;
-                }
-
-                // If claimed by enemy structure or another race's structure, skip to unclaimed node if available
-                if claim_bid.is_some() {
-                    if let Some(next_ni) = find_nearest_non_depleted_node(
-                        resources,
-                        ux,
-                        uy,
-                        Some(nkind),
-                        Fx::from_int(32),
-                        true,
-                    )
-                    .or_else(|| find_nearest_non_depleted_node(resources, ux, uy, None, Fx::from_int(32), true))
-                    {
-                        units[i].order = Order::Gather { node_id: resources[next_ni].id };
-                        units[i].harvest_node_id = Some(resources[next_ni].id);
-                        units[i].harvest_ticks = 0;
-                        continue;
-                    }
-                }
-
-                let work_dist = nr.add(ur).add(Fx::from_ratio(16, 10));
+                let is_flux = nkind == ResourceKind::Flux;
+                let gather_dist = if is_flux {
+                    Fx::from_ratio(45, 100)
+                } else {
+                    nr.add(ur).add(Fx::ONE)
+                };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
-                if Fx::within_dist(dx, dy, work_dist) {
+                if Fx::within_dist(dx, dy, gather_dist) {
                     intents[i].active = false;
-                    units[i].facing = Fx::angle_from_vec(dx, dy);
-                    units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);
-                    if units[i].harvest_ticks % 28 == 10 {
+                    if !is_flux {
+                        units[i].facing = Fx::angle_from_vec(dx, dy);
+                    }
+                    if units[i].harvest_ticks == 0 {
+                        units[i].harvest_ticks = 1;
+                    } else {
+                        units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);
+                    }
+
+                    // Live wireless Mesh-Link telemetry beam straight from dorsal crystal to Command HQ
+                    if tick % 6 == 1 {
+                        if let Some((hx, hy, _)) = hq_pos {
+                            if mesh_links.len() < 126 {
+                                let uz = units[i].z;
+                                let hz = terrain_height(hx, hy);
+                                mesh_links.push(MeshLink {
+                                    team: uteam,
+                                    x0: ux,
+                                    y0: uy,
+                                    z0: uz.add(Fx::from_ratio(12, 10)),
+                                    x1: hx,
+                                    y1: hy,
+                                    z1: hz.add(Fx::from_ratio(18, 10)),
+                                });
+                            }
+                        }
+                    }
+
+                    if units[i].harvest_ticks % 24 == 10 {
                         events.push(SimEvent {
                             kind: SimEventKind::HarvestPulse,
                             team: uteam,
@@ -318,65 +303,31 @@ pub fn step_economy(
                             y: uy,
                             tx: nx,
                             ty: ny,
-                            radius: Fx::from_int(nkind as i32),
+                            radius: encode_harvest_meta(Faction::Axiom, nkind),
                             value: Fx::ONE,
                         });
                     }
-                    let can_build = resources[ni].claimed_by_building.is_none()
-                        && economies[uteam as usize].alloy >= 35;
-                    if can_build && units[i].harvest_ticks >= 90 {
-                        economies[uteam as usize].alloy -= 35;
-                        let (bx, by) = pick_build_pos_near_node(
-                            &resources[ni],
-                            hq_pos.map(|(x, y, _)| (x, y)),
-                            nr.add(Fx::from_ratio(14, 10)),
-                        );
-                        let bz = terrain_height(bx, by);
-                        let bid = *next_building_id;
-                        *next_building_id = next_building_id.wrapping_add(1);
-                        buildings.push(Building {
-                            id: bid,
-                            team: uteam,
-                            faction: Faction::Axiom,
-                            kind: BuildingKind::SiphonPylon,
-                            x: bx,
-                            y: by,
-                            z: bz,
-                            radius: Fx::from_ratio(95, 100),
-                            hp: Fx::from_int(220),
-                            max_hp: Fx::from_int(220),
-                            shield: Fx::from_int(140),
-                            max_shield: Fx::from_int(140),
-                            shield_regen_delay: 0,
-                            target_node_id: Some(resources[ni].id),
-                            harvest_timer: 30,
-                            bloom_timer: 0,
-                            train_queue: Vec::new(),
-                            train_ticks_left: 0,
-                            train_total_ticks: 0,
-                            alive: true,
-                        });
-                        resources[ni].claimed_by_building = Some(bid);
-                        units[i].harvest_ticks = 0;
-                        events.push(SimEvent {
-                            kind: SimEventKind::BuildingPlaced,
-                            team: uteam,
-                            x: bx,
-                            y: by,
-                            tx: nx,
-                            ty: ny,
-                            radius: Fx::from_ratio(14, 10),
-                            value: Fx::from_int(BuildingKind::SiphonPylon as i32),
-                        });
-                    } else if !can_build && units[i].harvest_ticks >= 75 {
-                        // Manual fallback when below 35 Alloy so Axiom can never stall
-                        let taken = resources[ni].amount.min(8);
-                        if taken > 0 {
-                            resources[ni].amount -= taken;
-                            units[i].carry_kind = Some(nkind);
-                            units[i].carry_amount = taken;
+
+                    if units[i].harvest_ticks >= 60 {
+                        if let Some((hx, hy, _)) = hq_pos {
+                            let want = nkind.pylon_rate_per_sec();
+                            let taken = resources[ni].amount.min(want);
+                            if taken > 0 {
+                                resources[ni].amount -= taken;
+                                economies[uteam as usize].add_resource(nkind, taken);
+                                events.push(SimEvent {
+                                    kind: SimEventKind::HarvestPulse,
+                                    team: uteam,
+                                    x: ux,
+                                    y: uy,
+                                    tx: hx,
+                                    ty: hy,
+                                    radius: encode_harvest_meta(Faction::Axiom, nkind),
+                                    value: Fx::from_int(taken),
+                                });
+                            }
                         }
-                        units[i].harvest_ticks = 0;
+                        units[i].harvest_ticks = 1;
                     }
                 } else {
                     units[i].harvest_ticks = 0;
@@ -384,40 +335,23 @@ pub fn step_economy(
                 }
             }
 
-            // XENVIR: SporeForager roots living BloomTendril & tends it for +40% symbiosis
+            // XENOVIR: Direct Organic Digestion / Gill-Siphon / Mycelial Feeding + BioBloom Seeding
             UnitKind::SporeForager => {
-                let allied_tendril = claim_bid.and_then(|bid| {
-                    find_building_idx_by_id(buildings, bid).filter(|&bi| {
-                        buildings[bi].alive
-                            && buildings[bi].team == uteam
-                            && buildings[bi].kind == BuildingKind::BloomTendril
-                    })
-                });
-
-                if let Some(bi) = allied_tendril {
-                    // Stay beside Tendril to provide +40% symbiosis bonus
-                    let tx = buildings[bi].x;
-                    let ty = buildings[bi].y;
-                    let tend_dist = buildings[bi].radius.add(ur).add(Fx::from_ratio(9, 10));
-                    let dx = tx.sub(ux);
-                    let dy = ty.sub(uy);
-                    if Fx::within_dist(dx, dy, tend_dist) {
-                        intents[i].active = false;
-                        units[i].facing = Fx::angle_from_vec(nx.sub(ux), ny.sub(uy));
-                    } else {
-                        intents[i] = steer_to(ux, uy, tx, ty, false);
-                    }
-                    continue;
-                }
-
-                let work_dist = nr.add(ur).add(Fx::from_ratio(15, 10));
+                let is_flux = nkind == ResourceKind::Flux;
+                let gather_dist = if is_flux {
+                    Fx::from_ratio(55, 100)
+                } else {
+                    nr.add(ur).add(Fx::from_ratio(65, 100))
+                };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
-                if Fx::within_dist(dx, dy, work_dist) {
+                if Fx::within_dist(dx, dy, gather_dist) {
                     intents[i].active = false;
-                    units[i].facing = Fx::angle_from_vec(dx, dy);
+                    if !is_flux {
+                        units[i].facing = Fx::angle_from_vec(dx, dy);
+                    }
                     units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);
-                    if units[i].harvest_ticks % 28 == 10 {
+                    if units[i].harvest_ticks % 24 == 10 {
                         events.push(SimEvent {
                             kind: SimEventKind::HarvestPulse,
                             team: uteam,
@@ -425,58 +359,25 @@ pub fn step_economy(
                             y: uy,
                             tx: nx,
                             ty: ny,
-                            radius: Fx::from_int(nkind as i32),
+                            radius: encode_harvest_meta(Faction::Xenovir, nkind),
                             value: Fx::ONE,
                         });
+                        if zones.len() < 64 {
+                            let nz = terrain_height(nx, ny);
+                            zones.push(GroundZone {
+                                kind: ZoneKind::BioBloom,
+                                team: uteam,
+                                x: nx,
+                                y: ny,
+                                z: nz,
+                                radius: Fx::from_ratio(42, 10),
+                                ticks_left: 48,
+                            });
+                        }
                     }
-                    let can_root = resources[ni].claimed_by_building.is_none()
-                        && economies[uteam as usize].alloy >= 25;
-                    if can_root && units[i].harvest_ticks >= 75 {
-                        economies[uteam as usize].alloy -= 25;
-                        let (bx, by) = pick_build_pos_near_node(
-                            &resources[ni],
-                            hq_pos.map(|(x, y, _)| (x, y)),
-                            nr.add(Fx::from_ratio(13, 10)),
-                        );
-                        let bz = terrain_height(bx, by);
-                        let bid = *next_building_id;
-                        *next_building_id = next_building_id.wrapping_add(1);
-                        buildings.push(Building {
-                            id: bid,
-                            team: uteam,
-                            faction: Faction::Xenovir,
-                            kind: BuildingKind::BloomTendril,
-                            x: bx,
-                            y: by,
-                            z: bz,
-                            radius: Fx::from_ratio(105, 100),
-                            hp: Fx::from_int(280),
-                            max_hp: Fx::from_int(280),
-                            shield: Fx::ZERO,
-                            max_shield: Fx::ZERO,
-                            shield_regen_delay: 0,
-                            target_node_id: Some(resources[ni].id),
-                            harvest_timer: 30,
-                            bloom_timer: 0,
-                            train_queue: Vec::new(),
-                            train_ticks_left: 0,
-                            train_total_ticks: 0,
-                            alive: true,
-                        });
-                        resources[ni].claimed_by_building = Some(bid);
-                        units[i].harvest_ticks = 0;
-                        events.push(SimEvent {
-                            kind: SimEventKind::BuildingPlaced,
-                            team: uteam,
-                            x: bx,
-                            y: by,
-                            tx: nx,
-                            ty: ny,
-                            radius: Fx::from_ratio(15, 10),
-                            value: Fx::from_int(BuildingKind::BloomTendril as i32),
-                        });
-                    } else if !can_root && units[i].harvest_ticks >= 75 {
-                        let taken = resources[ni].amount.min(8);
+                    if units[i].harvest_ticks >= 120 {
+                        let want = nkind.shuttle_payload();
+                        let taken = resources[ni].amount.min(want);
                         if taken > 0 {
                             resources[ni].amount -= taken;
                             units[i].carry_kind = Some(nkind);
@@ -582,7 +483,7 @@ pub fn step_economy(
                                         y: resources[ni].y,
                                         tx: bx,
                                         ty: by,
-                                        radius: Fx::from_int(nkind as i32),
+                                        radius: encode_harvest_meta(Faction::Axiom, nkind),
                                         value: Fx::from_int(taken),
                                     });
                                 } else {
@@ -646,7 +547,7 @@ pub fn step_economy(
                                     y: resources[ni].y,
                                     tx: bx,
                                     ty: by,
-                                    radius: Fx::from_int(nkind as i32),
+                                    radius: encode_harvest_meta(Faction::Xenovir, nkind),
                                     value: Fx::from_int(taken),
                                 });
                             } else {
