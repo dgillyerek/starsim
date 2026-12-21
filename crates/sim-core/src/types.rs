@@ -2,6 +2,7 @@ use crate::fixed::Fx;
 
 pub const TICK_HZ: i32 = 60;
 pub const DT: Fx = Fx::from_ratio(1, TICK_HZ);
+pub const TRAIN_QUEUE_CAP: usize = 6;
 
 pub const ARENA_HALF_W: Fx = Fx::from_int(60);
 pub const ARENA_HALF_H: Fx = Fx::from_int(42);
@@ -578,6 +579,53 @@ impl BuildingKind {
 
     pub const fn is_extractor(self) -> bool {
         matches!(self, Self::SiphonPylon | Self::BloomTendril)
+    }
+
+    /// Extra T1/T2 and T3 producers the player can construct. Command HQ is unique.
+    pub const fn is_constructable(self) -> bool {
+        matches!(
+            self,
+            Self::DropArmory
+                | Self::StriderGantry
+                | Self::ChassisCompiler
+                | Self::SingularityForge
+                | Self::GestationPolyp
+                | Self::ChrysalisPit
+        )
+    }
+
+    pub const fn faction(self) -> Option<Faction> {
+        match self {
+            Self::DropArmory | Self::StriderGantry => Some(Faction::Vanguard),
+            Self::ChassisCompiler | Self::SingularityForge | Self::SiphonPylon => Some(Faction::Axiom),
+            Self::GestationPolyp | Self::ChrysalisPit | Self::BloomTendril => Some(Faction::Xenovir),
+            Self::CommandHQ => None,
+        }
+    }
+
+    /// Construction cost `(alloy, flux, resonance)` for extra production buildings.
+    pub const fn construct_cost(self) -> Option<(i32, i32, i32)> {
+        match self {
+            Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => Some((150, 40, 0)),
+            Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => Some((200, 80, 40)),
+            _ => None,
+        }
+    }
+
+    /// True when this structure is allowed to queue `kind` for `faction`.
+    /// Command HQ always trains harvesters; combat units use HQ only as a destroyed-producer fallback
+    /// and that check lives in the train command (needs the live building list).
+    pub fn trains_unit(self, faction: Faction, kind: UnitKind) -> bool {
+        if kind.faction() != faction {
+            return false;
+        }
+        if matches!(kind, UnitKind::RazorMite) {
+            return false;
+        }
+        if kind.is_harvester() {
+            return matches!(self, Self::CommandHQ);
+        }
+        matches!(self, Self::CommandHQ) || Self::producer_for(faction, kind) == self
     }
 
     /// Which structure queues `kind` for `faction`. Harvesters stay on Command HQ.

@@ -15,7 +15,8 @@ namespace StarSim
         public const int ZoneStride = 6;
         public const int LinkStride = 7;
         public const int ResourceStride = 8;
-        public const int BuildingStride = 14;
+        public const int BuildingStride = 20;
+        public const int TrainQueueCap = 6;
 
         /// BuildingKind values mirrored from sim-core.
         public const int BuildingCommandHQ = 0;
@@ -68,6 +69,21 @@ namespace StarSim
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void sim_cmd_ability(uint team, uint count, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_train(uint team, uint unitKind);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_train_at(uint team, uint unitKind, uint buildingId);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_cancel_train(uint team, uint buildingId, uint slot);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_build(uint team, uint buildingKind, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_upgrade(uint team, uint upgradeId);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr sim_get_units_ptr();

@@ -398,10 +398,67 @@ body,
   font-weight: 600;
 }
 
-.train-grid {
+.building-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bldg-chip {
+  background: rgba(24, 35, 55, 0.92);
+  color: var(--text);
+  border: 1px solid rgba(114, 152, 214, 0.3);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.bldg-chip.active {
+  border-color: #3eff8b;
+  color: #3eff8b;
+}
+
+.queue-track {
+  height: 6px;
+  background: rgba(8, 12, 20, 0.9);
+  border: 1px solid rgba(90, 130, 195, 0.28);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.queue-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3b9eff, #3eff8b);
+}
+
+.queue-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 0;
+}
+
+.queue-badge {
+  background: rgba(18, 42, 38, 0.95);
+  color: #9dffc8;
+  border: 1px solid rgba(62, 255, 139, 0.35);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.train-grid,
+.build-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 5px;
+}
+
+.build-grid {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .upgrade-grid {
@@ -411,6 +468,7 @@ body,
 }
 
 .train-btn,
+.build-btn,
 .upg-btn {
   background: rgba(24, 35, 55, 0.92);
   color: var(--text);
@@ -426,12 +484,14 @@ body,
 }
 
 .train-btn:hover:not(:disabled),
+.build-btn:hover:not(:disabled),
 .upg-btn:hover:not(:disabled) {
   background: rgba(42, 62, 96, 0.95);
   border-color: rgba(125, 175, 255, 0.65);
 }
 
 .train-btn:disabled,
+.build-btn:disabled,
 .upg-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;
@@ -448,6 +508,15 @@ body,
 .u-cost {
   font-size: 9.5px;
   color: var(--muted);
+}
+
+.t-key {
+  font-size: 9px;
+  color: #7fb4ff;
+}
+
+.train-btn.queued {
+  border-color: rgba(62, 255, 139, 0.55);
 }
 
 .c-a { color: #ffca69; }

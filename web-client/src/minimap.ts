@@ -118,6 +118,7 @@ export class TacticalMinimap {
     selectedIds: ReadonlySet<number>,
     viewBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null,
     dt: number,
+    selectedBuildingId: number | null = null,
   ): void {
     const ctx = this.ctx;
     const W = this.canvas.width;
@@ -242,7 +243,7 @@ export class TacticalMinimap {
     for (const b of buildings.values()) {
       const { px, py } = this.worldToPx(b.x, b.y);
       ctx.fillStyle = b.team === 0 ? '#3ba6ff' : '#ff465a';
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = selectedBuildingId === b.id ? '#3eff8b' : '#ffffff';
       ctx.lineWidth = 0.8;
       if (b.kind === BuildingKind.CommandHQ) {
         ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
