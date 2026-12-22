@@ -83,10 +83,9 @@ impl UnitKind {
             | Self::NaniteWeaver
             | Self::RazorMite
             | Self::FabricatorDrone => Faction::Axiom,
-            Self::NyxLasher
-            | Self::VesperSlinger
-            | Self::MawLeviathan
-            | Self::SporeForager => Faction::Xenovir,
+            Self::NyxLasher | Self::VesperSlinger | Self::MawLeviathan | Self::SporeForager => {
+                Faction::Xenovir
+            }
         }
     }
 
@@ -181,28 +180,28 @@ impl UnitKind {
                 max_hp: Fx::from_int(52),
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(325, 100),      // 3.25 u/s
-                radius: Fx::from_ratio(42, 100),      // 0.42
-                range: Fx::from_ratio(56, 10),        // 5.6
+                speed: Fx::from_ratio(325, 100), // 3.25 u/s
+                radius: Fx::from_ratio(32, 100), // 0.32 — T1 footprint ~11% of HQ width
+                range: Fx::from_ratio(56, 10),   // 5.6
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_ratio(88, 10),
                 damage: Fx::from_int(6),
                 splash_radius: Fx::ZERO,
                 damage_point: 2,
                 backswing: 9,
-                cooldown: 26,                         // snappy railcarbine
-                projectile_speed: Fx::ZERO,           // Hitscan rail
+                cooldown: 26,               // snappy railcarbine
+                projectile_speed: Fx::ZERO, // Hitscan rail
                 accel_ticks: 1,
                 turn_per_tick: 1200,
-                ability_cooldown_ticks: 360,          // 6s Thruster Dash
+                ability_cooldown_ticks: 360, // 6s Thruster Dash
             },
             UnitKind::Aegis => UnitStats {
                 max_hp: Fx::from_int(155),
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(2),
-                speed: Fx::from_ratio(265, 100),      // 2.65 u/s
-                radius: Fx::from_ratio(56, 100),      // 0.56
-                range: Fx::from_ratio(35, 10),        // 3.5 heavy scattergun
+                speed: Fx::from_ratio(265, 100), // 2.65 u/s
+                radius: Fx::from_ratio(48, 100), // 0.48 — T2 footprint ~16% of HQ width
+                range: Fx::from_ratio(35, 10),   // 3.5 heavy scattergun
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_ratio(80, 10),
                 damage: Fx::from_int(11),
@@ -213,15 +212,15 @@ impl UnitKind {
                 projectile_speed: Fx::ZERO,
                 accel_ticks: 2,
                 turn_per_tick: 950,
-                ability_cooldown_ticks: 600,          // 10s Lock Phalanx
+                ability_cooldown_ticks: 600, // 10s Lock Phalanx
             },
             UnitKind::Valkyrie => UnitStats {
                 max_hp: Fx::from_int(190),
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(1),
-                speed: Fx::from_ratio(225, 100),      // 2.25 u/s
-                radius: Fx::from_ratio(86, 100),      // 0.86
-                range: Fx::from_ratio(105, 10),       // 10.5 piercing line rail
+                speed: Fx::from_ratio(225, 100), // 2.25 u/s
+                radius: Fx::from_ratio(71, 100), // 0.71 — T3 footprint ~24% of HQ width
+                range: Fx::from_ratio(105, 10),  // 10.5 piercing line rail
                 min_range: Fx::from_int(2),
                 aggro_range: Fx::from_int(12),
                 damage: Fx::from_int(32),
@@ -229,10 +228,10 @@ impl UnitKind {
                 damage_point: 5,
                 backswing: 14,
                 cooldown: 110,
-                projectile_speed: Fx::ZERO,           // Instant piercing rail beam!
+                projectile_speed: Fx::ZERO, // Instant piercing rail beam!
                 accel_ticks: 2,
                 turn_per_tick: 620,
-                ability_cooldown_ticks: 480,          // 8s Overcharge Rail
+                ability_cooldown_ticks: 480, // 8s Overcharge Rail
             },
 
             // --- THE AXIOM COLLECTIVE ---
@@ -240,9 +239,9 @@ impl UnitKind {
                 max_hp: Fx::from_int(45),
                 max_shield: Fx::from_int(45),
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(365, 100),      // 3.65 u/s
-                radius: Fx::from_ratio(44, 100),
-                range: Fx::from_ratio(60, 10),        // 6.0
+                speed: Fx::from_ratio(365, 100), // 3.65 u/s
+                radius: Fx::from_ratio(36, 100), // 0.36
+                range: Fx::from_ratio(60, 10),   // 6.0
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_ratio(90, 10),
                 damage: Fx::from_int(7),
@@ -253,15 +252,15 @@ impl UnitKind {
                 projectile_speed: Fx::from_int(36),
                 accel_ticks: 1,
                 turn_per_tick: 1200,
-                ability_cooldown_ticks: 480,          // 8s Overclock Sync
+                ability_cooldown_ticks: 480, // 8s Overclock Sync
             },
             UnitKind::Tessera => UnitStats {
                 max_hp: Fx::from_int(100),
                 max_shield: Fx::from_int(110),
                 armor: Fx::from_int(1),
-                speed: Fx::from_ratio(330, 100),      // 3.30 u/s
-                radius: Fx::from_ratio(64, 100),
-                range: Fx::from_ratio(65, 10),        // 6.5 (8.5 in Relay form)
+                speed: Fx::from_ratio(330, 100), // 3.30 u/s
+                radius: Fx::from_ratio(47, 100), // 0.47
+                range: Fx::from_ratio(65, 10),   // 6.5 (8.5 in Relay form)
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(10),
                 damage: Fx::from_int(15),
@@ -272,14 +271,14 @@ impl UnitKind {
                 projectile_speed: Fx::from_int(34),
                 accel_ticks: 1,
                 turn_per_tick: 1050,
-                ability_cooldown_ticks: 180,          // 3s Form Shift toggle
+                ability_cooldown_ticks: 180, // 3s Form Shift toggle
             },
             UnitKind::NaniteWeaver => UnitStats {
                 max_hp: Fx::from_int(110),
                 max_shield: Fx::from_int(90),
                 armor: Fx::from_int(1),
-                speed: Fx::from_ratio(270, 100),      // 2.70 u/s
-                radius: Fx::from_ratio(74, 100),
+                speed: Fx::from_ratio(270, 100), // 2.70 u/s
+                radius: Fx::from_ratio(65, 100), // 0.65
                 range: Fx::from_ratio(62, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(10),
@@ -291,14 +290,14 @@ impl UnitKind {
                 projectile_speed: Fx::from_int(30),
                 accel_ticks: 2,
                 turn_per_tick: 820,
-                ability_cooldown_ticks: 540,          // 9s EMP Pulse
+                ability_cooldown_ticks: 540, // 9s EMP Pulse
             },
             UnitKind::RazorMite => UnitStats {
                 max_hp: Fx::from_int(22),
                 max_shield: Fx::from_int(10),
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(490, 100),      // 4.90 u/s
-                radius: Fx::from_ratio(28, 100),
+                speed: Fx::from_ratio(490, 100), // 4.90 u/s
+                radius: Fx::from_ratio(19, 100), // 0.19 swarm
                 range: Fx::from_ratio(65, 100),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(11),
@@ -318,9 +317,9 @@ impl UnitKind {
                 max_hp: Fx::from_int(62),
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(410, 100),      // 4.10 u/s
-                radius: Fx::from_ratio(42, 100),
-                range: Fx::from_ratio(19, 10),        // 1.9 bio-whip
+                speed: Fx::from_ratio(410, 100), // 4.10 u/s
+                radius: Fx::from_ratio(34, 100), // 0.34
+                range: Fx::from_ratio(19, 10),   // 1.9 bio-whip
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(10),
                 damage: Fx::from_int(9),
@@ -331,34 +330,34 @@ impl UnitKind {
                 projectile_speed: Fx::ZERO,
                 accel_ticks: 1,
                 turn_per_tick: 1400,
-                ability_cooldown_ticks: 360,          // 6s Shadow Pounce
+                ability_cooldown_ticks: 360, // 6s Shadow Pounce
             },
             UnitKind::VesperSlinger => UnitStats {
                 max_hp: Fx::from_int(78),
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(315, 100),      // 3.15 u/s
-                radius: Fx::from_ratio(54, 100),
-                range: Fx::from_ratio(74, 10),        // 7.4
+                speed: Fx::from_ratio(315, 100), // 3.15 u/s
+                radius: Fx::from_ratio(46, 100), // 0.46
+                range: Fx::from_ratio(74, 10),   // 7.4
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(10),
                 damage: Fx::from_int(16),
-                splash_radius: Fx::from_ratio(15, 10),// 1.5 splash + Bio-Bloom pool
+                splash_radius: Fx::from_ratio(15, 10), // 1.5 splash + Bio-Bloom pool
                 damage_point: 4,
                 backswing: 10,
                 cooldown: 64,
                 projectile_speed: Fx::from_int(22),
                 accel_ticks: 1,
                 turn_per_tick: 950,
-                ability_cooldown_ticks: 480,          // 8s Spore Surge
+                ability_cooldown_ticks: 480, // 8s Spore Surge
             },
             UnitKind::MawLeviathan => UnitStats {
                 max_hp: Fx::from_int(285),
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(2),
-                speed: Fx::from_ratio(280, 100),      // 2.80 u/s
-                radius: Fx::from_ratio(84, 100),
-                range: Fx::from_ratio(16, 10),        // 1.6 heavy crush
+                speed: Fx::from_ratio(280, 100), // 2.80 u/s
+                radius: Fx::from_ratio(74, 100), // 0.74
+                range: Fx::from_ratio(16, 10),   // 1.6 heavy crush
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(10),
                 damage: Fx::from_int(24),
@@ -369,7 +368,7 @@ impl UnitKind {
                 projectile_speed: Fx::ZERO,
                 accel_ticks: 2,
                 turn_per_tick: 780,
-                ability_cooldown_ticks: 540,          // 9s Bio-Nova
+                ability_cooldown_ticks: 540, // 9s Bio-Nova
             },
 
             // --- HARVESTERS ---
@@ -377,8 +376,8 @@ impl UnitKind {
                 max_hp: Fx::from_int(85),
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(1),
-                speed: Fx::from_ratio(315, 100),      // 3.15 u/s
-                radius: Fx::from_ratio(52, 100),
+                speed: Fx::from_ratio(315, 100), // 3.15 u/s
+                radius: Fx::from_ratio(41, 100), // 0.41 — ~14% of HQ width
                 range: Fx::from_ratio(18, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -396,8 +395,8 @@ impl UnitKind {
                 max_hp: Fx::from_int(50),
                 max_shield: Fx::from_int(40),
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(355, 100),      // 3.55 u/s
-                radius: Fx::from_ratio(45, 100),
+                speed: Fx::from_ratio(355, 100), // 3.55 u/s
+                radius: Fx::from_ratio(40, 100), // 0.40
                 range: Fx::from_ratio(25, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -415,8 +414,8 @@ impl UnitKind {
                 max_hp: Fx::from_int(75),
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
-                speed: Fx::from_ratio(375, 100),      // 3.75 u/s
-                radius: Fx::from_ratio(46, 100),
+                speed: Fx::from_ratio(375, 100), // 3.75 u/s
+                radius: Fx::from_ratio(41, 100), // 0.41 — ~14% of HQ width
                 range: Fx::from_ratio(15, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -597,8 +596,12 @@ impl BuildingKind {
     pub const fn faction(self) -> Option<Faction> {
         match self {
             Self::DropArmory | Self::StriderGantry => Some(Faction::Vanguard),
-            Self::ChassisCompiler | Self::SingularityForge | Self::SiphonPylon => Some(Faction::Axiom),
-            Self::GestationPolyp | Self::ChrysalisPit | Self::BloomTendril => Some(Faction::Xenovir),
+            Self::ChassisCompiler | Self::SingularityForge | Self::SiphonPylon => {
+                Some(Faction::Axiom)
+            }
+            Self::GestationPolyp | Self::ChrysalisPit | Self::BloomTendril => {
+                Some(Faction::Xenovir)
+            }
             Self::CommandHQ => None,
         }
     }
@@ -607,7 +610,9 @@ impl BuildingKind {
     pub const fn construct_cost(self) -> Option<(i32, i32, i32)> {
         match self {
             Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => Some((150, 40, 0)),
-            Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => Some((200, 80, 40)),
+            Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => {
+                Some((200, 80, 40))
+            }
             _ => None,
         }
     }
@@ -670,27 +675,27 @@ impl BuildingKind {
                 },
             },
             Self::SiphonPylon => BuildingStats {
-                radius: Fx::from_ratio(95, 100),
+                radius: Fx::from_ratio(64, 100),
                 max_hp: Fx::from_int(220),
                 max_shield: Fx::from_int(140),
             },
             Self::BloomTendril => BuildingStats {
-                radius: Fx::from_ratio(105, 100),
+                radius: Fx::from_ratio(72, 100),
                 max_hp: Fx::from_int(280),
                 max_shield: Fx::ZERO,
             },
             Self::DropArmory => BuildingStats {
-                radius: Fx::from_ratio(24, 10),
+                radius: Fx::from_ratio(186, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
             },
             Self::StriderGantry => BuildingStats {
-                radius: Fx::from_ratio(30, 10),
+                radius: Fx::from_ratio(205, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },
             Self::ChassisCompiler => BuildingStats {
-                radius: Fx::from_ratio(24, 10),
+                radius: Fx::from_ratio(186, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: if matches!(faction, Faction::Axiom) {
                     Fx::from_int(280)
@@ -699,7 +704,7 @@ impl BuildingKind {
                 },
             },
             Self::SingularityForge => BuildingStats {
-                radius: Fx::from_ratio(30, 10),
+                radius: Fx::from_ratio(205, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: if matches!(faction, Faction::Axiom) {
                     Fx::from_int(320)
@@ -708,12 +713,12 @@ impl BuildingKind {
                 },
             },
             Self::GestationPolyp => BuildingStats {
-                radius: Fx::from_ratio(24, 10),
+                radius: Fx::from_ratio(186, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
             },
             Self::ChrysalisPit => BuildingStats {
-                radius: Fx::from_ratio(30, 10),
+                radius: Fx::from_ratio(205, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },
@@ -813,9 +818,17 @@ impl TeamEconomy {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Idle,
-    Move { x: Fx, y: Fx },
-    AttackMove { x: Fx, y: Fx },
-    AttackTarget { target_id: u32 },
+    Move {
+        x: Fx,
+        y: Fx,
+    },
+    AttackMove {
+        x: Fx,
+        y: Fx,
+    },
+    AttackTarget {
+        target_id: u32,
+    },
     HoldPosition,
     Patrol {
         ax: Fx,
@@ -824,8 +837,12 @@ pub enum Order {
         by: Fx,
         to_b: bool,
     },
-    Gather { node_id: u32 },
-    AttackBuilding { building_id: u32 },
+    Gather {
+        node_id: u32,
+    },
+    AttackBuilding {
+        building_id: u32,
+    },
 }
 
 #[derive(Clone, Debug)]

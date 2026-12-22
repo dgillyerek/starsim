@@ -43,7 +43,7 @@ async function bootstrap(): Promise<void> {
     input.selectedIds.clear();
     input.selectedBuildingId = null;
     input.cancelPlacement();
-    renderer.centerCamera(-42, 0);
+    renderer.centerCamera(-46, 0);
     accumulator = 0;
 
     const units = sim.getUnitsView();

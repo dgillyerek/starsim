@@ -371,6 +371,24 @@ void AStarSimManager::HideUnusedPool(TArray<FOverlayVisualEntry>& Pool, int32 Ac
 	}
 }
 
+// Fit each imported GLB's horizontal extent to the SC2-relative target width used by the web client.
+// Index matches UnitKind 0..12. Fallback spheres stay radius-scaled and are not in this table.
+static const float GUnitVisualScale[13] = {
+	1.349f, // Ranger        0.70 / 0.519
+	1.089f, // Aegis         1.05 / 0.964
+	1.311f, // Valkyrie      1.55 / 1.182
+	0.268f, // VectorDrone   0.78 / 2.908
+	1.071f, // Tessera       1.02 / 0.952
+	1.066f, // NaniteWeaver  1.42 / 1.332
+	0.464f, // RazorMite     0.42 / 0.906
+	0.546f, // NyxLasher     0.74 / 1.355
+	1.359f, // VesperSlinger 1.00 / 0.736
+	0.653f, // MawLeviathan  1.62 / 2.481
+	0.446f, // ScavengerRig  0.90 / 2.018
+	0.635f, // Fabricator    0.88 / 1.386
+	0.560f, // SporeForager  0.90 / 1.607
+};
+
 void AStarSimManager::SyncUnits(float Alpha)
 {
 	const uint32 Count = FStarSimNative::GetUnitsCount();
@@ -433,6 +451,10 @@ void AStarSimManager::SyncUnits(float Alpha)
 					SkelComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					SkelComp->SetupAttachment(Root);
 					SkelComp->RegisterComponent();
+					if (Kind >= 0 && Kind < UE_ARRAY_COUNT(GUnitVisualScale))
+					{
+						SkelComp->SetRelativeScale3D(FVector(GUnitVisualScale[Kind]));
+					}
 				}
 				else
 				{
@@ -441,6 +463,10 @@ void AStarSimManager::SyncUnits(float Alpha)
 					if (MeshAsset)
 					{
 						BodyComp->SetStaticMesh(MeshAsset);
+						if (Kind >= 0 && Kind < UE_ARRAY_COUNT(GUnitVisualScale))
+						{
+							BodyComp->SetRelativeScale3D(FVector(GUnitVisualScale[Kind]));
+						}
 					}
 					else if (FallbackBodyMesh)
 					{

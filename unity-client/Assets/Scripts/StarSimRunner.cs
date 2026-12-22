@@ -25,6 +25,13 @@ namespace StarSim
         /// Prefabs: resource_ferrite_alloy, resource_plasma_flux, resource_resonance_crystal.
         public GameObject[] resourcePrefabs = new GameObject[3];
 
+        // Fit each GLB's horizontal extent to the same target width the web client uses.
+        private static readonly float[] UnitVisualScale =
+        {
+            1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.464f,
+            0.546f, 1.359f, 0.653f, 0.446f, 0.635f, 0.560f,
+        };
+
         private const float TickSec = 1f / 60f;
         private float _accum;
         private float[] _unitBuf = new float[256 * StarSimNative.UnitStride];
@@ -92,6 +99,10 @@ namespace StarSim
                     var prefab = kind >= 0 && kind < unitPrefabs.Length ? unitPrefabs[kind] : null;
                     go = prefab != null ? Instantiate(prefab) : GameObject.CreatePrimitive(PrimitiveType.Capsule);
                     go.name = $"Unit_{id}_Kind{kind}";
+                    if (prefab != null && kind >= 0 && kind < UnitVisualScale.Length)
+                    {
+                        go.transform.localScale = Vector3.one * UnitVisualScale[kind];
+                    }
                     _views[id] = go;
                 }
 

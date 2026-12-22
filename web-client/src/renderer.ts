@@ -117,6 +117,7 @@ interface UnitVisual {
     attack?: THREE.AnimationAction;
   };
   activeActionName?: string;
+  visualHeight: number;
 }
 
 interface ProjVisual {
@@ -166,6 +167,23 @@ interface HpBarDom {
   hpFill: HTMLDivElement;
 }
 
+/** Horizontal extent, in world units, so units read at SC2 scale next to a 6.4-wide HQ. */
+const UNIT_TARGET_WIDTH: Record<number, number> = {
+  [UnitKind.Ranger]: 0.7,
+  [UnitKind.Aegis]: 1.05,
+  [UnitKind.Valkyrie]: 1.55,
+  [UnitKind.VectorDrone]: 0.78,
+  [UnitKind.Tessera]: 1.02,
+  [UnitKind.NaniteWeaver]: 1.42,
+  [UnitKind.RazorMite]: 0.42,
+  [UnitKind.NyxLasher]: 0.74,
+  [UnitKind.VesperSlinger]: 1.0,
+  [UnitKind.MawLeviathan]: 1.62,
+  [UnitKind.ScavengerRig]: 0.9,
+  [UnitKind.FabricatorDrone]: 0.88,
+  [UnitKind.SporeForager]: 0.9,
+};
+
 const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/models/vanguard_ranger.glb',
   [UnitKind.Aegis]: '/assets/models/vanguard_aegis.glb',
@@ -211,21 +229,30 @@ function buildingModelKey(faction: number, kind: number): string | null {
   return null;
 }
 
-function buildingHpOffset(kind: number, faction: number): number {
-  if (kind === BuildingKind.CommandHQ) {
-    if (faction === Faction.Vanguard) return 4.8;
-    if (faction === Faction.Axiom) return 4.7;
-    return 3.5;
-  }
-  if (kind === BuildingKind.DropArmory || kind === BuildingKind.ChassisCompiler) return 2.8;
-  if (kind === BuildingKind.GestationPolyp) return 3.6;
-  if (kind === BuildingKind.StriderGantry || kind === BuildingKind.SingularityForge) return 4.5;
-  if (kind === BuildingKind.ChrysalisPit) return 2.4;
-  return 2.3;
+/** GLB height at scale 1. Multiplied by building.radius (normalized extent 2.0). */
+const BUILDING_GLB_HEIGHT: Record<string, number> = {
+  vanguard_hq: 1.42,
+  vanguard_armory: 0.927,
+  vanguard_gantry: 1.374,
+  axiom_hq: 1.461,
+  axiom_compiler: 1.402,
+  axiom_forge: 1.487,
+  xenovir_hq: 1.084,
+  xenovir_polyp: 1.493,
+  xenovir_pit: 0.732,
+};
+
+function buildingHpOffset(kind: number, faction: number, radius: number): number {
+  const key = buildingModelKey(faction, kind);
+  const glbH = key ? BUILDING_GLB_HEIGHT[key] : undefined;
+  if (glbH) return glbH * radius + 0.28;
+  if (kind === BuildingKind.SiphonPylon) return 2.15;
+  if (kind === BuildingKind.BloomTendril) return 1.85;
+  return radius * 0.9 + 0.4;
 }
 
 function buildingHpBarWidth(kind: number): number {
-  if (kind === BuildingKind.CommandHQ) return 64;
+  if (kind === BuildingKind.CommandHQ) return 62;
   if (
     kind === BuildingKind.DropArmory ||
     kind === BuildingKind.StriderGantry ||
@@ -234,9 +261,9 @@ function buildingHpBarWidth(kind: number): number {
     kind === BuildingKind.GestationPolyp ||
     kind === BuildingKind.ChrysalisPit
   ) {
-    return 52;
+    return 44;
   }
-  return 34;
+  return 28;
 }
 
 const RESOURCE_MODEL_PATHS: Record<number, string> = {
@@ -316,7 +343,7 @@ export class RtsRenderer {
   private hpBars = new Map<number, HpBarDom>();
   private alwaysShowHp = false;
 
-  camTarget = new THREE.Vector3(-42, 1.2, 0);
+  camTarget = new THREE.Vector3(-46, 2.0, 0);
   camDist = 28;
   camYaw = 0;
   camPitch = THREE.MathUtils.degToRad(56);
@@ -1410,14 +1437,14 @@ export class RtsRenderer {
     const limY = Math.max(16, this.bounds.halfH - 4);
     this.camTarget.set(
       THREE.MathUtils.clamp(x, -limX, limX),
-      0.8,
+      2.0,
       THREE.MathUtils.clamp(y, -limY, limY),
     );
     this.updateCameraTransform();
   }
 
   zoomCamera(delta: number): void {
-    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 8, 95);
+    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 11, 95);
     this.updateCameraTransform();
   }
 
@@ -1427,7 +1454,7 @@ export class RtsRenderer {
       // Return to tactical RTS view on West Command Bastion
       this.camDist = 28;
       this.camPitch = THREE.MathUtils.degToRad(56);
-      this.camTarget.set(-42, 1.2, 0);
+      this.camTarget.set(-46, 2.0, 0);
     } else {
       // Exact sector09_keyart.jpg Hero Composition Framing (full West & East bastions + north radar mesas + ringed skybox!)
       this.camDist = 86;
@@ -1736,9 +1763,32 @@ export class RtsRenderer {
 
   private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
     const root = new THREE.Group();
-    const prefab = this.modelPrefabs.get(kind);
-    const modelRoot = prefab ? SkeletonUtils.clone(prefab) : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
+    const modelRoot = new THREE.Group();
     root.add(modelRoot);
+
+    const prefab = this.modelPrefabs.get(kind);
+    const model: THREE.Object3D = prefab
+      ? SkeletonUtils.clone(prefab)
+      : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
+    modelRoot.add(model);
+
+    const targetW = UNIT_TARGET_WIDTH[kind] ?? Math.max(0.5, radius * 2);
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const horiz = Math.max(size.x, size.z);
+    let visualHeight = targetW;
+    if (horiz > 0.01 && size.y > 0.01) {
+      const fit = targetW / horiz;
+      model.scale.setScalar(fit);
+      const cx = (bounds.min.x + bounds.max.x) * 0.5;
+      const cz = (bounds.min.z + bounds.max.z) * 0.5;
+      model.position.set(-cx * fit, -bounds.min.y * fit, -cz * fit);
+      visualHeight = Math.max(0.3, size.y * fit);
+    } else {
+      model.scale.setScalar(targetW);
+      visualHeight = targetW;
+    }
 
     // Subtle grounding shadow disc
     const shadowDisc = new THREE.Mesh(this.shadowDiscGeo, this.matShadowDisc);
@@ -1809,7 +1859,7 @@ export class RtsRenderer {
     let activeActionName: string | undefined;
     const clips = this.modelAnimations.get(kind);
     if (clips && clips.length > 0) {
-      mixer = new THREE.AnimationMixer(modelRoot);
+      mixer = new THREE.AnimationMixer(model);
       const findClip = (needle: string) =>
         clips.find((c) => c.name.toLowerCase().includes(needle));
       const idleClip = findClip('idle') ?? clips[0];
@@ -1828,9 +1878,9 @@ export class RtsRenderer {
     }
 
     let cargoMesh: THREE.Mesh | undefined;
-    if (kind === UnitKind.ScavengerRig) {
+    if (isHarvesterKind(kind)) {
       cargoMesh = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.20, 0),
+        new THREE.OctahedronGeometry(0.14, 0),
         new THREE.MeshStandardMaterial({
           color: 0xffb845,
           emissive: 0xffb845,
@@ -1839,7 +1889,7 @@ export class RtsRenderer {
           metalness: 0.2,
         }),
       );
-      cargoMesh.position.set(-0.28, 0.64, 0);
+      cargoMesh.position.set(-targetW * 0.28, visualHeight * 0.62, 0);
       cargoMesh.visible = false;
       modelRoot.add(cargoMesh);
     }
@@ -1874,6 +1924,7 @@ export class RtsRenderer {
       mixer,
       actions,
       activeActionName,
+      visualHeight,
     };
   }
 
@@ -2098,9 +2149,9 @@ export class RtsRenderer {
         kind === UnitKind.NaniteWeaver ||
         kind === UnitKind.VesperSlinger ||
         kind === UnitKind.FabricatorDrone
-          ? Math.sin(elapsedSec * 4.2 + id) * 0.09
+          ? Math.sin(elapsedSec * 4.2 + id) * 0.04
           : !vis.mixer && isMoving
-            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.055
+            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.028
             : 0;
       vis.modelRoot.position.y = hoverBob;
 
@@ -2119,16 +2170,11 @@ export class RtsRenderer {
       const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99);
       const hpDom = this.getOrCreateHpBar(id, team, hasShield);
       if (showHp) {
-        const hOffset = kind === UnitKind.Valkyrie || kind === UnitKind.MawLeviathan ? 1.6 : 1.15;
+        const hOffset = vis.visualHeight + 0.14;
         const scr = this.worldToScreen(ix, iz + hOffset, iy);
         if (scr.visible) {
           hpDom.root.style.display = 'block';
-          const barW =
-            kind === UnitKind.Valkyrie || kind === UnitKind.MawLeviathan
-              ? 44
-              : kind === UnitKind.Tessera || kind === UnitKind.NaniteWeaver || kind === UnitKind.Aegis
-                ? 34
-                : 26;
+          const barW = Math.round(THREE.MathUtils.clamp(16 + radius * 28, 16, 40));
           hpDom.root.style.width = `${barW}px`;
           hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
           hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
@@ -2874,7 +2920,7 @@ export class RtsRenderer {
         kind === BuildingKind.ChrysalisPit;
       const hpDom = this.getOrCreateHpBar(-id, team, hasShield);
       if (showHp) {
-        const hOffset = buildingHpOffset(kind, faction);
+        const hOffset = buildingHpOffset(kind, faction, radius);
         const scr = this.worldToScreen(x, z + hOffset, y);
         if (scr.visible) {
           hpDom.root.style.display = 'block';
