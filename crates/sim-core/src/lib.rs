@@ -8,7 +8,10 @@ pub mod terrain;
 pub mod types;
 
 use combat::{apply_damage, empty_intent, find_unit_idx_by_id, step_combat_and_orders};
-use economy::{find_building_idx_by_id, find_node_idx_by_id, step_economy};
+use economy::{
+    assign_harvester_node, find_building_idx_by_id, find_node_idx_by_id, release_harvester_claim,
+    step_economy,
+};
 use fixed::Fx;
 use scenarios::{setup_matchup, step_ai_director};
 use spatial::SpatialGrid;
@@ -117,7 +120,7 @@ impl Simulation {
             self.tick,
             self.enemy_faction,
             &mut self.units,
-            &self.resources,
+            &mut self.resources,
             &mut self.buildings,
             &mut self.economies,
             &self.tuning,
@@ -254,12 +257,27 @@ impl Simulation {
         h
     }
 
+    fn release_unit_harvest(&mut self, idx: usize) {
+        if !self.units[idx].kind.is_harvester() {
+            return;
+        }
+        let id = self.units[idx].id;
+        release_harvester_claim(&mut self.resources, id);
+        let u = &mut self.units[idx];
+        u.harvest_ticks = 0;
+        u.harvest_node_id = None;
+        u.harvest_wait_angle = -1;
+    }
+
     pub fn cmd_move(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
         let cancel_bs = self.tuning.allow_backswing_cancel;
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::Move { x: cx, y: cy };
@@ -281,6 +299,9 @@ impl Simulation {
         let cancel_bs = self.tuning.allow_backswing_cancel;
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::AttackMove { x: cx, y: cy };
@@ -295,6 +316,9 @@ impl Simulation {
     pub fn cmd_attack_target(&mut self, team: u8, unit_ids: &[u32], target_id: u32) {
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::AttackTarget { target_id };
@@ -307,6 +331,9 @@ impl Simulation {
         let cancel_bs = self.tuning.allow_backswing_cancel;
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::Idle;
@@ -328,6 +355,9 @@ impl Simulation {
         let cancel_bs = self.tuning.allow_backswing_cancel;
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::HoldPosition;
@@ -348,6 +378,9 @@ impl Simulation {
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::Patrol {
@@ -368,21 +401,26 @@ impl Simulation {
         };
         let nx = self.resources[ni].x;
         let ny = self.resources[ni].y;
+        let mut harvesters: Vec<usize> = Vec::new();
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                let u = &mut self.units[idx];
+                let u = &self.units[idx];
                 if !u.alive || u.team != team {
                     continue;
                 }
                 if u.kind.is_harvester() {
-                    u.order = Order::Gather { node_id };
-                    u.harvest_node_id = Some(node_id);
-                    u.harvest_ticks = 0;
-                    u.attack_phase = AttackPhase::Ready;
+                    harvesters.push(idx);
                 } else {
-                    u.order = Order::AttackMove { x: nx, y: ny };
+                    self.units[idx].order = Order::AttackMove { x: nx, y: ny };
                 }
             }
+        }
+        // Lowest unit id claims first so slot assignment does not depend on selection order.
+        harvesters.sort_by_key(|&idx| self.units[idx].id);
+        harvesters.dedup();
+        for idx in harvesters {
+            assign_harvester_node(&mut self.resources, &mut self.units[idx], node_id);
+            self.units[idx].attack_phase = AttackPhase::Ready;
         }
     }
 
@@ -392,6 +430,9 @@ impl Simulation {
         }
         for &id in unit_ids {
             if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
+                if self.units[idx].alive && self.units[idx].team == team {
+                    self.release_unit_harvest(idx);
+                }
                 let u = &mut self.units[idx];
                 if u.alive && u.team == team {
                     u.order = Order::AttackBuilding { building_id };
@@ -1926,5 +1967,377 @@ mod tests {
             .expect("placed extra gantry")
             .id;
         assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
+    }
+
+    fn clear_units_and_occupancy(sim: &mut Simulation) {
+        sim.units.clear();
+        for node in &mut sim.resources {
+            node.occupied_by = None;
+        }
+    }
+
+    fn push_harvester(sim: &mut Simulation, id: u32, kind: UnitKind, x: Fx, y: Fx) {
+        let z = crate::terrain::terrain_height(x, y);
+        sim.units.push(Unit::new(id, 0, kind, x, y, z, 0));
+    }
+
+    fn west_node(sim: &Simulation, kind: crate::types::ResourceKind) -> u32 {
+        sim.resources
+            .iter()
+            .find(|n| n.kind == kind && n.x.0 < 0 && n.amount > 0)
+            .expect("west resource node")
+            .id
+    }
+
+    fn assert_one_harvester_per_node(sim: &Simulation) {
+        let mut seen = std::collections::BTreeSet::new();
+        for u in &sim.units {
+            if !u.alive || u.harvest_ticks == 0 {
+                continue;
+            }
+            let nid = u
+                .harvest_node_id
+                .expect("an attached harvester must name its node");
+            assert!(
+                seen.insert(nid),
+                "two harvesters attached to node {nid} at tick {}",
+                sim.tick
+            );
+            let node = sim.resources.iter().find(|n| n.id == nid).unwrap();
+            assert_eq!(
+                node.occupied_by,
+                Some(u.id),
+                "node {nid} occupancy must match the attached harvester"
+            );
+        }
+        for node in &sim.resources {
+            let Some(uid) = node.occupied_by else {
+                continue;
+            };
+            let holder = sim.units.iter().find(|u| u.id == uid);
+            assert!(
+                holder.map(|u| u.alive && u.carry_amount == 0).unwrap_or(false),
+                "node {} held by missing or departed harvester {uid}",
+                node.id
+            );
+        }
+    }
+
+    #[test]
+    fn test_second_harvester_redirects_to_free_node() {
+        let mut sim = Simulation::new(0, 2, 11);
+        clear_units_and_occupancy(&mut sim);
+        let clicked = west_node(&sim, crate::types::ResourceKind::Alloy);
+        push_harvester(
+            &mut sim,
+            21,
+            UnitKind::ScavengerRig,
+            Fx::from_int(-48),
+            Fx::from_ratio(-20, 10),
+        );
+        push_harvester(
+            &mut sim,
+            20,
+            UnitKind::ScavengerRig,
+            Fx::from_int(-48),
+            Fx::from_ratio(4, 10),
+        );
+        // Selection order is reversed; assignment still follows unit id.
+        sim.cmd_gather(0, &[21, 20], clicked);
+
+        let owner = sim
+            .resources
+            .iter()
+            .find(|n| n.id == clicked)
+            .unwrap()
+            .occupied_by;
+        assert_eq!(owner, Some(20), "lowest unit id should claim the clicked node");
+        let other = sim.units.iter().find(|u| u.id == 21).unwrap();
+        match other.order {
+            Order::Gather { node_id } => {
+                assert_ne!(
+                    node_id, clicked,
+                    "second harvester should redirect to a free alloy node"
+                );
+                let node = sim.resources.iter().find(|n| n.id == node_id).unwrap();
+                assert_eq!(node.kind, crate::types::ResourceKind::Alloy);
+                assert_eq!(node.occupied_by, Some(21));
+            }
+            other_order => panic!("redirected harvester should keep gathering, got {other_order:?}"),
+        }
+
+        let mut saw_first = false;
+        let mut saw_second = false;
+        for _ in 0..220 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            if sim.units.iter().any(|u| u.id == 20 && u.harvest_ticks > 0) {
+                saw_first = true;
+            }
+            if sim.units.iter().any(|u| u.id == 21 && u.harvest_ticks > 0) {
+                saw_second = true;
+            }
+        }
+        assert!(saw_first && saw_second, "both harvesters should attach to their own nodes");
+    }
+
+    #[test]
+    fn test_second_harvester_waits_then_takes_freed_node() {
+        let mut sim = Simulation::new(0, 2, 13);
+        clear_units_and_occupancy(&mut sim);
+        let only = west_node(&sim, crate::types::ResourceKind::Alloy);
+        for node in &mut sim.resources {
+            if node.kind == crate::types::ResourceKind::Alloy && node.id != only {
+                node.amount = 0;
+            }
+        }
+        push_harvester(
+            &mut sim,
+            30,
+            UnitKind::ScavengerRig,
+            Fx::from_int(-48),
+            Fx::from_ratio(-16, 10),
+        );
+        push_harvester(
+            &mut sim,
+            31,
+            UnitKind::ScavengerRig,
+            Fx::from_int(-48),
+            Fx::from_ratio(2, 10),
+        );
+        sim.cmd_gather(0, &[30, 31], only);
+        assert_eq!(
+            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            Some(30)
+        );
+        let waiter = sim.units.iter().find(|u| u.id == 31).unwrap();
+        assert!(matches!(waiter.order, Order::Gather { node_id } if node_id == only));
+        assert_eq!(waiter.harvest_node_id, None);
+
+        let node = sim.resources.iter().find(|n| n.id == only).unwrap().clone();
+        let attach = crate::economy::attach_radius(UnitKind::ScavengerRig, &node);
+        let mut occupant_attached = false;
+        let mut settled = 0u32;
+        for _ in 0..240 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            let a = sim.units.iter().find(|u| u.id == 30).unwrap();
+            let b = sim.units.iter().find(|u| u.id == 31).unwrap();
+            if a.harvest_ticks > 0 {
+                occupant_attached = true;
+                assert_eq!(b.harvest_ticks, 0, "waiting harvester must not extract");
+                settled += 1;
+                if settled >= 40 {
+                    break;
+                }
+            }
+        }
+        assert!(occupant_attached, "first harvester should attach");
+
+        let a = sim.units.iter().find(|u| u.id == 30).unwrap();
+        let b = sim.units.iter().find(|u| u.id == 31).unwrap();
+        let dx = b.x.sub(node.x);
+        let dy = b.y.sub(node.y);
+        assert!(
+            !Fx::within_dist(dx, dy, attach),
+            "waiting harvester should sit outside the attach radius"
+        );
+        let sep = Fx::len(a.x.sub(b.x), a.y.sub(b.y));
+        let min_sep = UnitKind::ScavengerRig
+            .stats()
+            .radius
+            .add(UnitKind::ScavengerRig.stats().radius)
+            .sub(Fx::from_ratio(8, 100));
+        assert!(
+            sep >= min_sep,
+            "waiting harvester overlapped the attached harvester"
+        );
+
+        sim.cmd_move(0, &[30], Fx::from_int(-40), Fx::ZERO);
+        assert_eq!(
+            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            None,
+            "redirecting the occupant must free the node immediately"
+        );
+
+        let mut waiter_attached = false;
+        for _ in 0..180 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            if sim
+                .units
+                .iter()
+                .any(|u| u.id == 31 && u.harvest_ticks > 0 && u.harvest_node_id == Some(only))
+            {
+                waiter_attached = true;
+                break;
+            }
+        }
+        assert!(waiter_attached, "waiter should attach after the occupant leaves");
+    }
+
+    #[test]
+    fn test_occupancy_releases_on_cargo_and_death() {
+        let mut sim = Simulation::new(0, 2, 17);
+        clear_units_and_occupancy(&mut sim);
+        let only = west_node(&sim, crate::types::ResourceKind::Flux);
+        for node in &mut sim.resources {
+            if node.kind == crate::types::ResourceKind::Flux && node.id != only {
+                node.amount = 0;
+            }
+        }
+        let node = sim.resources.iter().find(|n| n.id == only).unwrap();
+        let nx = node.x;
+        let ny = node.y;
+        push_harvester(&mut sim, 40, UnitKind::ScavengerRig, nx.sub(Fx::from_int(3)), ny);
+        push_harvester(
+            &mut sim,
+            41,
+            UnitKind::ScavengerRig,
+            nx.sub(Fx::from_int(3)),
+            ny.add(Fx::from_ratio(12, 10)),
+        );
+        sim.cmd_gather(0, &[40, 41], only);
+
+        let mut released_for_cargo = false;
+        for _ in 0..360 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            let holder = sim.units.iter().find(|u| u.id == 40).unwrap();
+            if holder.carry_amount > 0 {
+                assert_ne!(
+                    sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+                    Some(40),
+                    "departing with cargo must release occupancy"
+                );
+                released_for_cargo = true;
+                break;
+            }
+        }
+        assert!(released_for_cargo, "first harvester should finish a cargo trip");
+
+        let mut waiter_took_slot = false;
+        for _ in 0..180 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            if sim.units.iter().any(|u| {
+                u.id == 41 && u.harvest_ticks > 0 && u.harvest_node_id == Some(only)
+            }) {
+                waiter_took_slot = true;
+                break;
+            }
+        }
+        assert!(
+            waiter_took_slot,
+            "waiter should attach once the cargo carrier leaves"
+        );
+
+        // Kill the new occupant and confirm the slot opens for the survivor.
+        if let Some(u) = sim.units.iter_mut().find(|u| u.id == 41) {
+            u.alive = false;
+            u.hp = Fx::ZERO;
+        }
+        sim.step();
+        assert_ne!(
+            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            Some(41),
+            "a destroyed harvester must release occupancy"
+        );
+    }
+
+    #[test]
+    fn test_one_harvester_per_node_all_factions_and_resources() {
+        let matchups = [(0u32, 2u32), (1, 0), (2, 1)];
+        let kinds = [
+            crate::types::ResourceKind::Alloy,
+            crate::types::ResourceKind::Flux,
+            crate::types::ResourceKind::Resonance,
+        ];
+        for (pf, ef) in matchups {
+            for kind in kinds {
+                let mut sim = Simulation::new(pf, ef, 19 + pf);
+                clear_units_and_occupancy(&mut sim);
+                let only = west_node(&sim, kind);
+                for node in &mut sim.resources {
+                    if node.kind == kind && node.id != only {
+                        node.amount = 0;
+                    }
+                }
+                let harvester = UnitKind::harvester_for(sim.player_faction);
+                let node = sim.resources.iter().find(|n| n.id == only).unwrap();
+                let nx = node.x;
+                let ny = node.y;
+                push_harvester(&mut sim, 50, harvester, nx.sub(Fx::from_int(3)), ny);
+                push_harvester(
+                    &mut sim,
+                    51,
+                    harvester,
+                    nx.sub(Fx::from_int(3)),
+                    ny.add(Fx::from_ratio(14, 10)),
+                );
+                sim.cmd_gather(0, &[51, 50], only);
+                let mut attached = false;
+                for _ in 0..200 {
+                    sim.step();
+                    assert_one_harvester_per_node(&sim);
+                    let active = sim
+                        .units
+                        .iter()
+                        .filter(|u| u.alive && u.harvest_ticks > 0)
+                        .count();
+                    assert!(
+                        active <= 1,
+                        "faction {pf:?} {kind:?} had {active} harvesters extracting at once"
+                    );
+                    if active == 1 {
+                        attached = true;
+                    }
+                    let occupant_busy = sim
+                        .units
+                        .iter()
+                        .any(|u| u.id == 50 && u.harvest_ticks > 0);
+                    let waiter = sim.units.iter().find(|u| u.id == 51).unwrap();
+                    if occupant_busy {
+                        assert_eq!(
+                            waiter.harvest_ticks, 0,
+                            "queued harvester extracted while the node was occupied"
+                        );
+                    }
+                }
+                assert!(attached, "faction {pf:?} should attach one harvester to {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_gather_slot_assignment_is_deterministic() {
+        let mut a = Simulation::new(0, 2, 23);
+        let mut b = Simulation::new(0, 2, 23);
+        clear_units_and_occupancy(&mut a);
+        clear_units_and_occupancy(&mut b);
+        let clicked = west_node(&a, crate::types::ResourceKind::Alloy);
+        for sim in [&mut a, &mut b] {
+            push_harvester(
+                sim,
+                60,
+                UnitKind::ScavengerRig,
+                Fx::from_int(-48),
+                Fx::from_ratio(-10, 10),
+            );
+            push_harvester(
+                sim,
+                61,
+                UnitKind::ScavengerRig,
+                Fx::from_int(-48),
+                Fx::from_ratio(10, 10),
+            );
+            sim.cmd_gather(0, &[61, 60], clicked);
+        }
+        for tick in 0..180 {
+            a.step();
+            b.step();
+            assert_eq!(a.state_hash(), b.state_hash(), "diverged at tick {tick}");
+            assert_one_harvester_per_node(&a);
+        }
     }
 }

@@ -72,6 +72,143 @@ pub fn find_nearest_non_depleted_node(
     best
 }
 
+/// Same-base cluster. Main-base flux vents are ~8.4 apart; expansions sit ~25 away.
+pub const HARVEST_CLUSTER_RADIUS: Fx = Fx::from_int(12);
+
+/// Distance at which a harvester of `kind` counts as attached to `node`.
+pub fn attach_radius(kind: UnitKind, node: &ResourceNode) -> Fx {
+    let nr = node.radius;
+    match kind {
+        UnitKind::ScavengerRig => match node.kind {
+            ResourceKind::Flux => Fx::from_ratio(50, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(28, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(42, 100)),
+        },
+        UnitKind::FabricatorDrone => match node.kind {
+            ResourceKind::Flux => Fx::from_ratio(25, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(72, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(82, 100)),
+        },
+        UnitKind::SporeForager => match node.kind {
+            ResourceKind::Flux => Fx::from_ratio(20, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(24, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(30, 100)),
+        },
+        _ => nr.add(kind.stats().radius),
+    }
+}
+
+pub fn release_harvester_claim(nodes: &mut [ResourceNode], unit_id: u32) {
+    for node in nodes.iter_mut() {
+        if node.occupied_by == Some(unit_id) {
+            node.occupied_by = None;
+        }
+    }
+}
+
+/// Nearest non-depleted node that no other harvester currently holds.
+/// Ties break toward the lower node id.
+pub fn find_nearest_open_node(
+    nodes: &[ResourceNode],
+    ux: Fx,
+    uy: Fx,
+    prefer_kind: Option<ResourceKind>,
+    max_dist: Fx,
+) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    let mut best_d2 = i64::MAX;
+    let mut best_id = u32::MAX;
+    for (ni, n) in nodes.iter().enumerate() {
+        if n.amount <= 0 || n.occupied_by.is_some() {
+            continue;
+        }
+        if let Some(pk) = prefer_kind {
+            if n.kind != pk {
+                continue;
+            }
+        }
+        let dx = n.x.sub(ux);
+        let dy = n.y.sub(uy);
+        if max_dist.0 > 0 && !Fx::within_dist(dx, dy, max_dist) {
+            continue;
+        }
+        let d2 = Fx::dist_sq_i64(dx, dy);
+        if d2 < best_d2 || (d2 == best_d2 && n.id < best_id) {
+            best_d2 = d2;
+            best_id = n.id;
+            best = Some(ni);
+        }
+    }
+    best
+}
+
+fn try_claim_node(nodes: &mut [ResourceNode], ni: usize, unit_id: u32) -> bool {
+    if nodes[ni].amount <= 0 {
+        return false;
+    }
+    match nodes[ni].occupied_by {
+        None => {
+            nodes[ni].occupied_by = Some(unit_id);
+            true
+        }
+        Some(id) if id == unit_id => true,
+        Some(_) => false,
+    }
+}
+
+/// Assign `unit` to `preferred_id`, or redirect / queue if that node is taken.
+/// Callers that assign several harvesters should process them in ascending unit id.
+pub fn assign_harvester_node(nodes: &mut [ResourceNode], unit: &mut Unit, preferred_id: u32) {
+    let held = nodes
+        .iter()
+        .find(|n| n.occupied_by == Some(unit.id))
+        .map(|n| n.id);
+    let prev_order = match unit.order {
+        Order::Gather { node_id } => Some(node_id),
+        _ => None,
+    };
+    let prev_ticks = unit.harvest_ticks;
+
+    release_harvester_claim(nodes, unit.id);
+    unit.harvest_ticks = 0;
+    unit.harvest_node_id = None;
+    unit.harvest_wait_angle = -1;
+
+    let Some(pref_ni) = find_node_idx_by_id(nodes, preferred_id) else {
+        unit.order = Order::Idle;
+        return;
+    };
+    let kind = nodes[pref_ni].kind;
+    let px = nodes[pref_ni].x;
+    let py = nodes[pref_ni].y;
+
+    let chosen = if try_claim_node(nodes, pref_ni, unit.id) {
+        Some(pref_ni)
+    } else {
+        find_nearest_open_node(nodes, px, py, Some(kind), HARVEST_CLUSTER_RADIUS).and_then(|ni| {
+            if try_claim_node(nodes, ni, unit.id) {
+                Some(ni)
+            } else {
+                None
+            }
+        })
+    };
+
+    if let Some(ni) = chosen {
+        let nid = nodes[ni].id;
+        unit.order = Order::Gather { node_id: nid };
+        unit.harvest_node_id = Some(nid);
+        if prev_order == Some(nid) && held == Some(nid) {
+            unit.harvest_ticks = prev_ticks;
+        }
+    } else {
+        unit.order = Order::Gather {
+            node_id: preferred_id,
+        };
+        unit.harvest_node_id = None;
+    }
+}
+
 fn steer_to(ux: Fx, uy: Fx, tx: Fx, ty: Fx, hovers: bool) -> MoveIntent {
     let (wx, wy) = if hovers {
         (tx, ty)
@@ -102,6 +239,189 @@ fn pick_build_pos_near_node(node: &ResourceNode, hq_opt: Option<(Fx, Fx)>, offse
     (node.x.add(offset), node.y)
 }
 
+enum SlotAction {
+    Idle,
+    Wait { ni: usize },
+    Harvest { ni: usize },
+}
+
+fn reconcile_harvester_occupancy(units: &[Unit], resources: &mut [ResourceNode]) {
+    for node in resources.iter_mut() {
+        let Some(uid) = node.occupied_by else {
+            continue;
+        };
+        let valid = units.iter().any(|u| {
+            u.id == uid
+                && u.alive
+                && u.carry_amount == 0
+                && matches!(u.order, Order::Gather { node_id } if node_id == node.id)
+        });
+        if !valid {
+            node.occupied_by = None;
+        }
+    }
+}
+
+fn release_after_cargo(resources: &mut [ResourceNode], unit: &mut Unit, ni: usize) {
+    if resources[ni].occupied_by == Some(unit.id) {
+        resources[ni].occupied_by = None;
+    }
+    unit.harvest_node_id = None;
+    unit.harvest_wait_angle = -1;
+}
+
+fn resolve_harvest_slot(
+    units: &mut [Unit],
+    i: usize,
+    resources: &mut [ResourceNode],
+) -> SlotAction {
+    let uid = units[i].id;
+    let ux = units[i].x;
+    let uy = units[i].y;
+    let Order::Gather { node_id } = units[i].order else {
+        return SlotAction::Idle;
+    };
+
+    for node in resources.iter_mut() {
+        if node.occupied_by == Some(uid) && node.id != node_id {
+            node.occupied_by = None;
+        }
+    }
+
+    let mut cur = find_node_idx_by_id(resources, node_id);
+    let depleted = cur.map(|ni| resources[ni].amount <= 0).unwrap_or(true);
+    if depleted {
+        let old_kind = cur.map(|ni| resources[ni].kind);
+        let search = Fx::from_int(45);
+        let next_ni = old_kind
+            .and_then(|pk| find_nearest_open_node(resources, ux, uy, Some(pk), search))
+            .or_else(|| find_nearest_open_node(resources, ux, uy, None, search))
+            .or_else(|| {
+                old_kind.and_then(|pk| {
+                    find_nearest_non_depleted_node(resources, ux, uy, Some(pk), search, false)
+                })
+            })
+            .or_else(|| find_nearest_non_depleted_node(resources, ux, uy, None, search, false));
+        if let Some(ni) = next_ni {
+            units[i].order = Order::Gather {
+                node_id: resources[ni].id,
+            };
+            units[i].harvest_ticks = 0;
+            units[i].harvest_wait_angle = -1;
+            cur = Some(ni);
+        } else {
+            release_harvester_claim(resources, uid);
+            units[i].order = Order::Idle;
+            units[i].harvest_ticks = 0;
+            units[i].harvest_node_id = None;
+            units[i].harvest_wait_angle = -1;
+            return SlotAction::Idle;
+        }
+    }
+
+    let Some(mut ni) = cur else {
+        units[i].order = Order::Idle;
+        units[i].harvest_node_id = None;
+        return SlotAction::Idle;
+    };
+
+    if try_claim_node(resources, ni, uid) {
+        units[i].harvest_node_id = Some(resources[ni].id);
+        units[i].harvest_wait_angle = -1;
+        return SlotAction::Harvest { ni };
+    }
+
+    // Occupied by another harvester: redirect to the nearest free node of the same type nearby.
+    let kind = resources[ni].kind;
+    let nx = resources[ni].x;
+    let ny = resources[ni].y;
+    if let Some(alt) = find_nearest_open_node(resources, nx, ny, Some(kind), HARVEST_CLUSTER_RADIUS) {
+        if try_claim_node(resources, alt, uid) {
+            let aid = resources[alt].id;
+            units[i].order = Order::Gather { node_id: aid };
+            units[i].harvest_node_id = Some(aid);
+            units[i].harvest_ticks = 0;
+            units[i].harvest_wait_angle = -1;
+            ni = alt;
+            return SlotAction::Harvest { ni };
+        }
+    }
+
+    units[i].harvest_node_id = None;
+    units[i].harvest_ticks = 0;
+    SlotAction::Wait { ni }
+}
+
+fn waiter_slot(units: &[Unit], node_id: u32, self_id: u32, occupant: Option<u32>) -> u32 {
+    let mut slot = 0u32;
+    for u in units {
+        if !u.alive || u.id == self_id || Some(u.id) == occupant || u.carry_amount > 0 {
+            continue;
+        }
+        if u.id < self_id {
+            if let Order::Gather { node_id: nid } = u.order {
+                if nid == node_id {
+                    slot += 1;
+                }
+            }
+        }
+    }
+    slot
+}
+
+fn steer_waiter(
+    units: &mut [Unit],
+    i: usize,
+    resources: &[ResourceNode],
+    intents: &mut [MoveIntent],
+    ni: usize,
+    hovers: bool,
+) {
+    let nx = resources[ni].x;
+    let ny = resources[ni].y;
+    let nr = resources[ni].radius;
+    let node_id = resources[ni].id;
+    let occupant = resources[ni].occupied_by;
+    let kind = units[i].kind;
+    let ur = kind.stats().radius;
+    let ux = units[i].x;
+    let uy = units[i].y;
+    let attach = attach_radius(kind, &resources[ni]);
+    let gap = ur.add(ur).add(Fx::from_ratio(28, 100));
+    let outside_node = nr.add(ur).add(Fx::from_ratio(20, 100));
+    let wait_dist = attach.add(gap).max(outside_node);
+
+    let slot = waiter_slot(units, node_id, units[i].id, occupant);
+    if units[i].harvest_wait_angle < 0 {
+        let on_node = Fx::within_dist(ux.sub(nx), uy.sub(ny), Fx::from_ratio(8, 100));
+        let approach = if on_node {
+            ((units[i].id as i32).wrapping_mul(256)) & Fx::ANGLE_MASK
+        } else {
+            Fx::angle_from_vec(ux.sub(nx), uy.sub(ny))
+        };
+        let spread = (slot as i32).wrapping_mul(Fx::ANGLE_FULL / 8);
+        units[i].harvest_wait_angle = (approach + spread) & Fx::ANGLE_MASK;
+    }
+
+    let ring = slot / 8;
+    let dist = wait_dist.add(Fx::from_ratio(95, 100).mul(Fx::from_int(ring as i32)));
+    let (sy, cx) = Fx::sin_cos(units[i].harvest_wait_angle);
+    let wx = nx.add(cx.mul(dist));
+    let wy = ny.add(sy.mul(dist));
+    let dx = wx.sub(ux);
+    let dy = wy.sub(uy);
+    if Fx::within_dist(dx, dy, Fx::from_ratio(22, 100)) {
+        intents[i].active = false;
+        let face_dx = nx.sub(ux);
+        let face_dy = ny.sub(uy);
+        if face_dx.0 != 0 || face_dy.0 != 0 {
+            units[i].facing = Fx::angle_from_vec(face_dx, face_dy);
+        }
+    } else {
+        intents[i] = steer_to(ux, uy, wx, wy, hovers);
+    }
+}
+
 pub fn step_economy(
     tick: u32,
     units: &mut Vec<Unit>,
@@ -127,15 +447,15 @@ pub fn step_economy(
         }
     }
 
-    // 2. Step harvester unit gather orders
+    // 2. Release harvester occupancy the moment the holder leaves, dies, or turns in cargo.
+    reconcile_harvester_occupancy(units, resources);
+
+    // 3. Step harvester unit gather orders
     let u_len = units.len();
     for i in 0..u_len {
         if !units[i].alive || !units[i].kind.is_harvester() {
             continue;
         }
-        let Order::Gather { node_id } = units[i].order else {
-            continue;
-        };
 
         let ux = units[i].x;
         let uy = units[i].y;
@@ -147,43 +467,11 @@ pub fn step_economy(
         let hq_idx = find_nearest_hq(buildings, uteam, ux, uy);
         let hq_pos = hq_idx.map(|bi| (buildings[bi].x, buildings[bi].y, buildings[bi].radius));
 
-        // Ensure target node exists and is not depleted (unless carrying cargo back to HQ)
-        let mut cur_node_idx = find_node_idx_by_id(resources, node_id);
-        let node_depleted = cur_node_idx
-            .map(|ni| resources[ni].amount <= 0)
-            .unwrap_or(true);
-        if node_depleted && units[i].carry_amount == 0 {
-            let old_kind = cur_node_idx.map(|ni| resources[ni].kind);
-            let next_ni = old_kind
-                .and_then(|pk| {
-                    find_nearest_non_depleted_node(
-                        resources,
-                        ux,
-                        uy,
-                        Some(pk),
-                        Fx::from_int(45),
-                        false,
-                    )
-                })
-                .or_else(|| {
-                    find_nearest_non_depleted_node(resources, ux, uy, None, Fx::from_int(45), false)
-                });
-            if let Some(ni) = next_ni {
-                units[i].order = Order::Gather {
-                    node_id: resources[ni].id,
-                };
-                units[i].harvest_node_id = Some(resources[ni].id);
-                units[i].harvest_ticks = 0;
-                cur_node_idx = Some(ni);
-            } else {
-                units[i].order = Order::Idle;
-                units[i].harvest_ticks = 0;
-                intents[i].active = false;
-                continue;
-            }
-        }
+        let Order::Gather { .. } = units[i].order else {
+            continue;
+        };
 
-        // Handle returning manual cargo (Vanguard shuttle or Axiom/Xenovir low-Alloy fallback)
+        // Handle returning manual cargo (Vanguard shuttle or Axiom/Xenovir deposit)
         if units[i].carry_amount > 0 {
             if let Some((hx, hy, hr)) = hq_pos {
                 let dx = hx.sub(ux);
@@ -216,26 +504,27 @@ pub fn step_economy(
             continue;
         }
 
-        let Some(ni) = cur_node_idx else {
-            units[i].order = Order::Idle;
-            intents[i].active = false;
-            continue;
+        let ni = match resolve_harvest_slot(units, i, resources) {
+            SlotAction::Idle => {
+                intents[i].active = false;
+                continue;
+            }
+            SlotAction::Wait { ni } => {
+                steer_waiter(units, i, resources, intents, ni, hovers);
+                continue;
+            }
+            SlotAction::Harvest { ni } => ni,
         };
 
         let nx = resources[ni].x;
         let ny = resources[ni].y;
-        let nr = resources[ni].radius;
         let nkind = resources[ni].kind;
         let _claim_bid = resources[ni].claimed_by_building;
 
         match uk {
             // VANGUARD: Modular Shuttle Mining Rig (Rock Drill / Geothermal Siphon / Faraday Cage)
             UnitKind::ScavengerRig => {
-                let gather_dist = match nkind {
-                    ResourceKind::Flux => Fx::from_ratio(50, 100),
-                    ResourceKind::Alloy => nr.add(Fx::from_ratio(28, 100)),
-                    ResourceKind::Resonance => nr.add(Fx::from_ratio(42, 100)),
-                };
+                let gather_dist = attach_radius(uk, &resources[ni]);
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
@@ -263,6 +552,7 @@ pub fn step_economy(
                             units[i].carry_amount = taken;
                         }
                         units[i].harvest_ticks = 0;
+                        release_after_cargo(resources, &mut units[i], ni);
                     }
                 } else {
                     units[i].harvest_ticks = 0;
@@ -273,11 +563,7 @@ pub fn step_economy(
             // AXIOM: Surgical Field Extraction & Return-to-Base Deposit
             UnitKind::FabricatorDrone => {
                 let is_flux = nkind == ResourceKind::Flux;
-                let gather_dist = match nkind {
-                    ResourceKind::Flux => Fx::from_ratio(25, 100),
-                    ResourceKind::Alloy => nr.add(Fx::from_ratio(72, 100)),
-                    ResourceKind::Resonance => nr.add(Fx::from_ratio(82, 100)),
-                };
+                let gather_dist = attach_radius(uk, &resources[ni]);
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
@@ -313,6 +599,7 @@ pub fn step_economy(
                             units[i].carry_amount = taken;
                         }
                         units[i].harvest_ticks = 0;
+                        release_after_cargo(resources, &mut units[i], ni);
                     }
                 } else {
                     units[i].harvest_ticks = 0;
@@ -322,11 +609,7 @@ pub fn step_economy(
 
             // XENOVIR: Direct Organic Digestion / Gill-Siphon / Mycelial Feeding + BioBloom Seeding
             UnitKind::SporeForager => {
-                let gather_dist = match nkind {
-                    ResourceKind::Flux => Fx::from_ratio(20, 100),
-                    ResourceKind::Alloy => nr.add(Fx::from_ratio(24, 100)),
-                    ResourceKind::Resonance => nr.add(Fx::from_ratio(30, 100)),
-                };
+                let gather_dist = attach_radius(uk, &resources[ni]);
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
@@ -368,6 +651,7 @@ pub fn step_economy(
                             units[i].carry_amount = taken;
                         }
                         units[i].harvest_ticks = 0;
+                        release_after_cargo(resources, &mut units[i], ni);
                     }
                 } else {
                     units[i].harvest_ticks = 0;
@@ -601,10 +885,7 @@ pub fn step_economy(
             )
             .or_else(|| find_nearest_non_depleted_node(resources, sx, sy, None, Fx::ZERO, false));
             if let Some(ni) = node_opt {
-                u.order = Order::Gather {
-                    node_id: resources[ni].id,
-                };
-                u.harvest_node_id = Some(resources[ni].id);
+                assign_harvester_node(resources, &mut u, resources[ni].id);
             }
         }
         units.push(u);

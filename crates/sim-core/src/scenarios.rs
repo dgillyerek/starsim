@@ -1,4 +1,4 @@
-use crate::economy::find_nearest_non_depleted_node;
+use crate::economy::{assign_harvester_node, find_nearest_non_depleted_node};
 use crate::fixed::{Fx, Rng32};
 use crate::terrain::terrain_height;
 use crate::types::{
@@ -57,6 +57,7 @@ pub fn setup_matchup(
             amount,
             max_amount: amount,
             claimed_by_building: None,
+            occupied_by: None,
         });
     };
 
@@ -295,7 +296,7 @@ fn try_queue_ai_unit(
 
 fn spawn_faction_force(
     units: &mut Vec<Unit>,
-    resources: &[ResourceNode],
+    resources: &mut [ResourceNode],
     next_id: &mut u32,
     team: u8,
     faction: Faction,
@@ -340,10 +341,7 @@ fn spawn_faction_force(
             Fx::from_int(12),
             false,
         ) {
-            u.order = Order::Gather {
-                node_id: resources[ni].id,
-            };
-            u.harvest_node_id = Some(resources[ni].id);
+            assign_harvester_node(resources, &mut u, resources[ni].id);
         }
         units.push(u);
     }
@@ -504,7 +502,7 @@ pub fn step_ai_director(
     tick: u32,
     enemy_faction: Faction,
     units: &mut [Unit],
-    resources: &[ResourceNode],
+    resources: &mut [ResourceNode],
     buildings: &mut [Building],
     economies: &mut [TeamEconomy; 2],
     tuning: &TuningParams,
@@ -536,10 +534,7 @@ pub fn step_ai_director(
                 .or_else(|| {
                     find_nearest_non_depleted_node(resources, u.x, u.y, None, Fx::ZERO, false)
                 }) {
-                    u.order = Order::Gather {
-                        node_id: resources[ni].id,
-                    };
-                    u.harvest_node_id = Some(resources[ni].id);
+                    assign_harvester_node(resources, u, resources[ni].id);
                 }
             }
         }

@@ -9,7 +9,7 @@
 class STARSIM_API FStarSimNative
 {
 public:
-	static constexpr int32 UnitStride = 20;
+	static constexpr int32 UnitStride = 21; // [20] = active harvest node id (0 if not attached)
 	static constexpr int32 ProjStride = 10;
 	static constexpr int32 EventStride = 8;
 	static constexpr int32 ZoneStride = 6;

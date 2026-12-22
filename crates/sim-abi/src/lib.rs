@@ -7,7 +7,7 @@ use sim_core::terrain::{
 };
 use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, Order};
 
-pub const UNIT_STRIDE: usize = 20;
+pub const UNIT_STRIDE: usize = 21;
 pub const PROJ_STRIDE: usize = 10;
 pub const EVENT_STRIDE: usize = 8;
 pub const OBSTACLE_STRIDE: usize = 4;
@@ -115,16 +115,14 @@ impl AbiState {
                 if u.carry_amount > 0 {
                     u.carry_kind.map(|k| (k as u8 + 1) as f32).unwrap_or(1.0)
                 } else if u.harvest_ticks > 0 {
-                    if let Order::Gather { node_id } = u.order {
-                        self.sim
-                            .resources
-                            .iter()
-                            .find(|r| r.id == node_id)
-                            .map(|r| (r.kind as u8 + 11) as f32)
-                            .unwrap_or(11.0)
-                    } else {
-                        11.0
-                    }
+                    let node_id = u.harvest_node_id.or(match u.order {
+                        Order::Gather { node_id } => Some(node_id),
+                        _ => None,
+                    });
+                    node_id
+                        .and_then(|nid| self.sim.resources.iter().find(|r| r.id == nid))
+                        .map(|r| (r.kind as u8 + 11) as f32)
+                        .unwrap_or(11.0)
                 } else {
                     0.0
                 }
@@ -156,6 +154,13 @@ impl AbiState {
             } else {
                 u.mesh_links as f32
             });
+            // Active harvest node id. 0 when the harvester is not attached.
+            let harvest_node = if u.kind.is_harvester() && u.harvest_ticks > 0 {
+                u.harvest_node_id.unwrap_or(0) as f32
+            } else {
+                0.0
+            };
+            self.unit_buf.push(harvest_node);
         }
 
         self.proj_buf.clear();
