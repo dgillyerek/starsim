@@ -141,6 +141,7 @@ void AStarSimManager::RestartMatchup(int32 NewPlayerFaction, int32 NewEnemyFacti
 	EnemyFaction = FMath::Clamp(NewEnemyFaction, 0, 2);
 	Accumulator = 0.f;
 	SelectedIds.Empty();
+	SelectedBuildingId = -1;
 	ClearAllVfx();
 
 	for (auto& Pair : UnitPool)
@@ -159,6 +160,19 @@ void AStarSimManager::RestartMatchup(int32 NewPlayerFaction, int32 NewEnemyFacti
 void AStarSimManager::SetSelectedUnits(const TSet<int32>& InSelected)
 {
 	SelectedIds = InSelected;
+	if (InSelected.Num() > 0)
+	{
+		SelectedBuildingId = -1;
+	}
+}
+
+void AStarSimManager::SetSelectedBuilding(int32 BuildingId)
+{
+	SelectedBuildingId = BuildingId;
+	if (BuildingId >= 0)
+	{
+		SelectedIds.Empty();
+	}
 }
 
 void AStarSimManager::Tick(float DeltaTime)
@@ -566,6 +580,28 @@ void AStarSimManager::RenderTacticalOverlays(float Alpha)
 			const float Rad = UData[Off + 12] * SimUnitsToCm;
 			const FColor Col = bSel ? FColor(70, 255, 145) : (Team == 0 ? FColor(60, 165, 255) : FColor(255, 70, 90));
 			DrawDebugCircle(World, FVector(IX, IY, IZ), Rad * (bSel ? 1.35f : 1.05f), 20, Col, false, -1.f, 0, bSel ? 3.5f : 1.5f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+		}
+	}
+
+	// Building ground rings stay hidden unless that specific building is selected.
+	if (SelectedBuildingId >= 0)
+	{
+		const uint32 BCount = FStarSimNative::GetBuildingsCount();
+		const float* BData = FStarSimNative::GetBuildingsPtr();
+		if (BData)
+		{
+			for (uint32 i = 0; i < BCount; i++)
+			{
+				const int32 Off = i * FStarSimNative::BuildingStride;
+				const int32 Id = FMath::RoundToInt(BData[Off]);
+				if (Id != SelectedBuildingId) continue;
+				const float BX = BData[Off + 4] * SimUnitsToCm;
+				const float BY = BData[Off + 5] * SimUnitsToCm;
+				const float BZ = BData[Off + 6] * SimUnitsToCm + 8.f;
+				const float Rad = BData[Off + 7] * SimUnitsToCm;
+				DrawDebugCircle(World, FVector(BX, BY, BZ), Rad * 1.12f, 28, FColor(70, 255, 145), false, -1.f, 0, 3.5f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+				break;
+			}
 		}
 	}
 

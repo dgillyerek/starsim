@@ -5,7 +5,8 @@ export const OBSTACLE_STRIDE = 4;
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
 export const RESOURCE_STRIDE = 8;
-export const BUILDING_STRIDE = 14;
+export const BUILDING_STRIDE = 20;
+export const TRAIN_QUEUE_CAP = 6;
 
 export const Faction = {
   Vanguard: 0,
@@ -68,6 +69,60 @@ export function producerKindForUnit(faction: number, unitKind: number): number {
     return unitKind === UnitKind.NaniteWeaver ? BuildingKind.SingularityForge : BuildingKind.ChassisCompiler;
   }
   return unitKind === UnitKind.MawLeviathan ? BuildingKind.ChrysalisPit : BuildingKind.GestationPolyp;
+}
+
+export function isConstructableBuilding(kind: number): boolean {
+  return (
+    kind === BuildingKind.DropArmory ||
+    kind === BuildingKind.StriderGantry ||
+    kind === BuildingKind.ChassisCompiler ||
+    kind === BuildingKind.SingularityForge ||
+    kind === BuildingKind.GestationPolyp ||
+    kind === BuildingKind.ChrysalisPit
+  );
+}
+
+export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number }[] {
+  if (faction === Faction.Vanguard) {
+    return [
+      { kind: BuildingKind.DropArmory, name: 'Drop Armory', alloy: 150, flux: 40, resonance: 0 },
+      { kind: BuildingKind.StriderGantry, name: 'Strider Gantry', alloy: 200, flux: 80, resonance: 40 },
+    ];
+  }
+  if (faction === Faction.Axiom) {
+    return [
+      { kind: BuildingKind.ChassisCompiler, name: 'Chassis Compiler', alloy: 150, flux: 40, resonance: 0 },
+      { kind: BuildingKind.SingularityForge, name: 'Singularity Forge', alloy: 200, flux: 80, resonance: 40 },
+    ];
+  }
+  return [
+    { kind: BuildingKind.GestationPolyp, name: 'Gestation Polyp', alloy: 150, flux: 40, resonance: 0 },
+    { kind: BuildingKind.ChrysalisPit, name: 'Chrysalis Pit', alloy: 200, flux: 80, resonance: 40 },
+  ];
+}
+
+export function buildingDisplayName(kind: number, faction: number): string {
+  if (kind === BuildingKind.CommandHQ) {
+    if (faction === Faction.Axiom) return 'Consensus Spire';
+    if (faction === Faction.Xenovir) return 'Brood-Ark Heart';
+    return 'Command HQ';
+  }
+  if (kind === BuildingKind.DropArmory) return 'Drop Armory';
+  if (kind === BuildingKind.StriderGantry) return 'Strider Gantry';
+  if (kind === BuildingKind.ChassisCompiler) return 'Chassis Compiler';
+  if (kind === BuildingKind.SingularityForge) return 'Singularity Forge';
+  if (kind === BuildingKind.GestationPolyp) return 'Gestation Polyp';
+  if (kind === BuildingKind.ChrysalisPit) return 'Chrysalis Pit';
+  if (kind === BuildingKind.SiphonPylon) return 'Siphon Pylon';
+  if (kind === BuildingKind.BloomTendril) return 'Bloom Tendril';
+  return 'Building';
+}
+
+export function buildingTrainsUnit(buildingKind: number, faction: number, unitKind: number, producerAlive: boolean): boolean {
+  if (isHarvesterKind(unitKind)) return buildingKind === BuildingKind.CommandHQ;
+  const producer = producerKindForUnit(faction, unitKind);
+  if (buildingKind === producer) return true;
+  return buildingKind === BuildingKind.CommandHQ && !producerAlive;
 }
 
 export function isHarvesterKind(kind: number): boolean {
@@ -183,6 +238,9 @@ interface WasmExports extends WebAssembly.Exports {
   sim_cmd_gather: (team: number, count: number, nodeId: number) => void;
   sim_cmd_attack_building: (team: number, count: number, buildingId: number) => void;
   sim_cmd_train: (team: number, unitKind: number) => number;
+  sim_cmd_train_at: (team: number, unitKind: number, buildingId: number) => number;
+  sim_cmd_cancel_train: (team: number, buildingId: number, slot: number) => number;
+  sim_cmd_build: (team: number, buildingKind: number, x: number, y: number) => number;
   sim_cmd_upgrade: (team: number, upgradeId: number) => number;
   sim_get_arena_bounds_ptr: () => number;
   sim_get_units_ptr: () => number;
@@ -316,6 +374,18 @@ export class SimBridge {
 
   cmdTrain(unitKind: number, team = 0): boolean {
     return this.exports.sim_cmd_train(team >>> 0, unitKind >>> 0) !== 0;
+  }
+
+  cmdTrainAt(unitKind: number, buildingId: number, team = 0): boolean {
+    return this.exports.sim_cmd_train_at(team >>> 0, unitKind >>> 0, buildingId >>> 0) !== 0;
+  }
+
+  cmdCancelTrain(buildingId: number, slot: number, team = 0): boolean {
+    return this.exports.sim_cmd_cancel_train(team >>> 0, buildingId >>> 0, slot >>> 0) !== 0;
+  }
+
+  cmdBuild(buildingKind: number, x: number, y: number, team = 0): boolean {
+    return this.exports.sim_cmd_build(team >>> 0, buildingKind >>> 0, x, y) !== 0;
   }
 
   cmdUpgrade(upgradeId: number, team = 0): boolean {

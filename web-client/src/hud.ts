@@ -4,6 +4,9 @@ import {
   BuildingKind,
   Faction,
   FACTION_ROSTERS,
+  buildingDisplayName,
+  buildingTrainsUnit,
+  constructableBuildingsForFaction,
   isProductionBuilding,
   producerKindForUnit,
   ScenarioState,
@@ -31,6 +34,9 @@ export interface HudCallbacks {
   onHoldCommand: () => void;
   onTrainUnit: (unitKind: number) => void;
   onBuyUpgrade: (upgradeId: number) => void;
+  onSelectBuilding: (buildingId: number) => void;
+  onBeginBuild: (buildingKind: number) => void;
+  onCancelQueueSlot: (buildingId: number, slot: number) => void;
 }
 
 const FACTIONS = [
@@ -92,7 +98,15 @@ export class HudController {
   private trainGridEl!: HTMLDivElement;
   private upgradeGridEl!: HTMLDivElement;
   private hqQueueEl!: HTMLDivElement;
+  private buildingChipsEl!: HTMLDivElement;
+  private queueTrackEl!: HTMLDivElement;
+  private queueBadgesEl!: HTMLDivElement;
+  private buildGridEl!: HTMLDivElement;
   private currentFaction: number = Faction.Vanguard;
+  private lastTrainKey = '';
+  private lastChipHtml = '';
+  private lastQueueHtml = '';
+  private lastBuildHtml = '';
   minimapCanvas!: HTMLCanvasElement;
 
   constructor(private root: HTMLElement, private cb: HudCallbacks) {
@@ -222,10 +236,14 @@ export class HudController {
 
         <div class="hq-panel">
           <div class="hq-header">
-            <span class="squad-title">PRODUCTION · TRAIN & UPGRADE</span>
+            <span class="squad-title" id="prod-title">PRODUCTION · TRAIN & UPGRADE</span>
             <span id="hq-queue-label" class="hq-queue-label">Idle</span>
           </div>
+          <div id="building-chips" class="building-chips"></div>
+          <div class="queue-track"><div id="queue-fill" class="queue-fill"></div></div>
+          <div id="queue-badges" class="queue-badges"></div>
           <div id="train-grid" class="train-grid"></div>
+          <div id="build-grid" class="build-grid"></div>
           <div id="upgrade-grid" class="upgrade-grid"></div>
         </div>
 
@@ -281,6 +299,10 @@ export class HudController {
     this.trainGridEl = this.root.querySelector('#train-grid')!;
     this.upgradeGridEl = this.root.querySelector('#upgrade-grid')!;
     this.hqQueueEl = this.root.querySelector('#hq-queue-label')!;
+    this.buildingChipsEl = this.root.querySelector('#building-chips')!;
+    this.queueTrackEl = this.root.querySelector('#queue-fill')!;
+    this.queueBadgesEl = this.root.querySelector('#queue-badges')!;
+    this.buildGridEl = this.root.querySelector('#build-grid')!;
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
     this.speedBtns = Array.from(this.root.querySelectorAll('.speed-btn'));
 
@@ -311,6 +333,18 @@ export class HudController {
     this.upgradeGridEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-upgrade-id]') as HTMLButtonElement | null;
       if (btn) this.cb.onBuyUpgrade(Number(btn.dataset.upgradeId));
+    });
+    this.buildingChipsEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-building-id]') as HTMLButtonElement | null;
+      if (btn) this.cb.onSelectBuilding(Number(btn.dataset.buildingId));
+    });
+    this.buildGridEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-build-kind]') as HTMLButtonElement | null;
+      if (btn) this.cb.onBeginBuild(Number(btn.dataset.buildKind));
+    });
+    this.queueBadgesEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-queue-slot]') as HTMLButtonElement | null;
+      if (btn) this.cb.onCancelQueueSlot(Number(btn.dataset.buildingId), Number(btn.dataset.queueSlot));
     });
     this.setPlayerFaction(Faction.Vanguard);
     this.abilityBtn.addEventListener('click', () => this.cb.onTriggerAbility());
@@ -371,6 +405,7 @@ export class HudController {
 
   setPlayerFaction(faction: number): void {
     this.currentFaction = faction;
+    this.lastTrainKey = '';
     const roster = FACTION_ROSTERS[faction] ?? FACTION_ROSTERS[Faction.Vanguard];
     this.trainGridEl.innerHTML = roster
       .map((opt) => {
@@ -415,6 +450,7 @@ export class HudController {
     selectedIds: ReadonlySet<number>,
     units: ReadonlyMap<number, RenderedUnitInfo>,
     cursorMode: CursorCommandMode,
+    selectedBuildingId: number | null = null,
   ): void {
     const elA = this.resStripEl.querySelector('#res-alloy');
     const elF = this.resStripEl.querySelector('#res-flux');
@@ -438,30 +474,108 @@ export class HudController {
       if (isProductionBuilding(b.kind)) playerProducers.push(b);
     }
 
-    const findProducer = (unitKind: number): RenderedBuildingInfo | undefined => {
+    const producerAlive = (unitKind: number): boolean => {
       const want = producerKindForUnit(this.currentFaction, unitKind);
-      return (
-        playerProducers.find((b) => b.kind === want) ??
-        (want !== BuildingKind.CommandHQ ? playerHq : undefined)
-      );
+      return playerProducers.some((b) => b.kind === want);
     };
 
-    const activeQueues = playerProducers.filter((b) => b.queueLen > 0);
+    const findProducer = (unitKind: number): RenderedBuildingInfo | undefined => {
+      const selected = selectedBuildingId !== null ? buildings.get(selectedBuildingId) : undefined;
+      if (selected && selected.team === 0 && buildingTrainsUnit(selected.kind, this.currentFaction, unitKind, producerAlive(unitKind))) {
+        return selected;
+      }
+      const want = producerKindForUnit(this.currentFaction, unitKind);
+      const matches = playerProducers.filter((b) => b.kind === want && b.queueLen < 6);
+      matches.sort((a, b) => a.queueLen - b.queueLen || a.id - b.id);
+      return matches[0] ?? (want !== BuildingKind.CommandHQ && !producerAlive(unitKind) ? playerHq : undefined);
+    };
+
+    const selectedBldg =
+      selectedBuildingId !== null ? buildings.get(selectedBuildingId) : undefined;
+    const focusBldg = selectedBldg && selectedBldg.team === 0 ? selectedBldg : undefined;
+    const prodTitle = this.root.querySelector('#prod-title');
+    if (prodTitle) {
+      prodTitle.textContent = focusBldg
+        ? buildingDisplayName(focusBldg.kind, focusBldg.faction).toUpperCase()
+        : 'PRODUCTION · TRAIN & UPGRADE';
+    }
+
+    const chipHtml = playerProducers
+      .slice()
+      .sort((a, b) => a.kind - b.kind || a.id - b.id)
+      .map((b) => {
+        const active = focusBldg?.id === b.id ? ' active' : '';
+        const q = b.queueLen > 0 ? ` · Q${b.queueLen}` : '';
+        return `<button class="bldg-chip${active}" data-building-id="${b.id}" title="Select ${buildingDisplayName(b.kind, b.faction)}">${buildingDisplayName(b.kind, b.faction)}${q}</button>`;
+      })
+      .join('');
+    if (chipHtml !== this.lastChipHtml) {
+      this.lastChipHtml = chipHtml;
+      this.buildingChipsEl.innerHTML = chipHtml;
+    }
+
+    const queueSource = focusBldg ?? playerProducers.find((b) => b.queueLen > 0);
     if (!playerHq) {
       this.hqQueueEl.textContent = 'HQ Destroyed';
-    } else if (activeQueues.length > 0) {
-      const lead = activeQueues[0];
-      const unitLabel = UNIT_NAMES[lead.activeTrainKind] ?? 'Unit';
-      const extra = activeQueues.length > 1 ? ` · ${activeQueues.length} lines` : '';
-      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(lead.trainProgress * 100)}%) · Q:${lead.queueLen}${extra}`;
+      this.queueTrackEl.style.width = '0%';
+      if (this.lastQueueHtml !== '') {
+        this.lastQueueHtml = '';
+        this.queueBadgesEl.innerHTML = '';
+      }
+    } else if (queueSource && queueSource.queueLen > 0) {
+      const unitLabel = UNIT_NAMES[queueSource.activeTrainKind] ?? 'Unit';
+      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(queueSource.trainProgress * 100)}%) · Q:${queueSource.queueLen}`;
+      this.queueTrackEl.style.width = `${Math.round(queueSource.trainProgress * 100)}%`;
+      const queueHtml = queueSource.queue
+        .map((kind, slot) => {
+          const label = UNIT_NAMES[kind] ?? 'Unit';
+          return `<button class="queue-badge" data-building-id="${queueSource.id}" data-queue-slot="${slot}" title="Cancel ${label} (refund)">${slot + 1}. ${label}</button>`;
+        })
+        .join('');
+      if (queueHtml !== this.lastQueueHtml) {
+        this.lastQueueHtml = queueHtml;
+        this.queueBadgesEl.innerHTML = queueHtml;
+      }
     } else {
-      this.hqQueueEl.textContent = 'Production Ready';
+      this.hqQueueEl.textContent = focusBldg ? `${buildingDisplayName(focusBldg.kind, focusBldg.faction)} Ready` : 'Production Ready';
+      this.queueTrackEl.style.width = '0%';
+      if (this.lastQueueHtml !== '') {
+        this.lastQueueHtml = '';
+        this.queueBadgesEl.innerHTML = '';
+      }
     }
 
     const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];
+    const visibleRoster = focusBldg
+      ? roster.filter((opt) => buildingTrainsUnit(focusBldg.kind, this.currentFaction, opt.kind, producerAlive(opt.kind)))
+      : roster;
+    const trainKey = `${this.currentFaction}:${focusBldg?.id ?? 'all'}:${visibleRoster.map((o) => o.kind).join(',')}`;
+    if (trainKey !== this.lastTrainKey) {
+      this.lastTrainKey = trainKey;
+      this.trainGridEl.innerHTML = visibleRoster
+        .map((opt, idx) => {
+          const costs = [
+            `<span class="c-a">${opt.alloy}A</span>`,
+            opt.flux > 0 ? `<span class="c-f">${opt.flux}F</span>` : '',
+            opt.resonance > 0 ? `<span class="c-r">${opt.resonance}R</span>` : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return `
+          <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+            <span class="t-name">${opt.name}</span>
+            <span class="t-cost">${costs}</span>
+            <span class="t-key">${idx + 1}</span>
+          </button>
+        `;
+        })
+        .join('');
+    }
+
     const trainBtns = this.trainGridEl.querySelectorAll<HTMLButtonElement>('button[data-train-kind]');
-    trainBtns.forEach((btn, idx) => {
-      const opt = roster[idx];
+    trainBtns.forEach((btn) => {
+      const kind = Number(btn.dataset.trainKind);
+      const opt = roster.find((o) => o.kind === kind);
       if (!opt) return;
       const producer = findProducer(opt.kind);
       const canAfford =
@@ -471,7 +585,31 @@ export class HudController {
         eco.flux >= opt.flux &&
         eco.resonance >= opt.resonance;
       btn.disabled = !canAfford;
+      const queued = producer?.queue.filter((k) => k === opt.kind).length ?? 0;
+      btn.classList.toggle('queued', queued > 0);
+      btn.title = queued > 0 ? `Train ${opt.name} · ${queued} queued` : `Train ${opt.name}`;
     });
+
+    const showBuild = !focusBldg || focusBldg.kind === BuildingKind.CommandHQ;
+    const builds = constructableBuildingsForFaction(this.currentFaction);
+    this.buildGridEl.style.display = showBuild ? 'grid' : 'none';
+    const buildHtml = builds
+      .map((b) => {
+        const costs = [
+          `<span class="c-a">${b.alloy}A</span>`,
+          b.flux > 0 ? `<span class="c-f">${b.flux}F</span>` : '',
+          b.resonance > 0 ? `<span class="c-r">${b.resonance}R</span>` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const afford = Boolean(playerHq) && eco.alloy >= b.alloy && eco.flux >= b.flux && eco.resonance >= b.resonance;
+        return `<button class="build-btn" data-build-kind="${b.kind}" ${afford ? '' : 'disabled'} title="Build extra ${b.name}"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span></button>`;
+      })
+      .join('');
+    if (buildHtml !== this.lastBuildHtml) {
+      this.lastBuildHtml = buildHtml;
+      this.buildGridEl.innerHTML = buildHtml;
+    }
 
     const levels = [eco.weaponLevel, eco.armorLevel, eco.overdriveLevel];
     const upgBtns = this.upgradeGridEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-id]');

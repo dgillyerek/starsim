@@ -1,11 +1,23 @@
 import { SoundEngine } from './audio';
 import { RtsRenderer } from './renderer';
-import { BuildingKind, isHarvesterKind, ResourceKind, SimBridge, UnitKind } from './simBridge';
+import {
+  BuildingKind,
+  FACTION_ROSTERS,
+  buildingTrainsUnit,
+  isHarvesterKind,
+  isProductionBuilding,
+  producerKindForUnit,
+  ResourceKind,
+  SimBridge,
+  UnitKind,
+} from './simBridge';
 
 export type CursorCommandMode = 'normal' | 'attack' | 'patrol';
 
 export class RtsInput {
   readonly selectedIds = new Set<number>();
+  selectedBuildingId: number | null = null;
+  placingBuildingKind: number | null = null;
   private controlGroups = new Map<number, number[]>();
   private lastGroupTap = { group: -1, time: 0 };
   private lastClickUnit = { id: -1, time: 0 };
@@ -30,6 +42,7 @@ export class RtsInput {
     private onRestart: () => void,
     private onTogglePause: () => void,
     private onToggleHp: () => void,
+    private onTrainHotkey: (unitKind: number) => void,
   ) {
     this.bindEvents();
   }
@@ -46,7 +59,30 @@ export class RtsInput {
     this.commandTimestamps.push(performance.now());
   }
 
+  clearBuildingSelection(): void {
+    this.selectedBuildingId = null;
+  }
+
+  selectBuilding(id: number): void {
+    const b = this.renderer.lastBuildings.get(id);
+    if (!b || b.team !== 0) return;
+    this.selectedIds.clear();
+    this.selectedBuildingId = id;
+  }
+
+  beginPlacement(kind: number): void {
+    this.placingBuildingKind = kind;
+    this.canvas.style.cursor = 'crosshair';
+  }
+
+  cancelPlacement(): void {
+    this.placingBuildingKind = null;
+    this.renderer.clearPlacementGhost();
+    this.canvas.style.cursor = this.cursorMode === 'attack' ? 'crosshair' : this.cursorMode === 'patrol' ? 'cell' : 'default';
+  }
+
   selectAllPlayerUnits(): void {
+    this.selectedBuildingId = null;
     this.selectedIds.clear();
     for (const u of this.renderer.lastRenderedUnits.values()) {
       if (u.team === 0 && !isHarvesterKind(u.kind)) {
@@ -63,6 +99,7 @@ export class RtsInput {
   }
 
   selectHarvesters(centerCam = false): void {
+    this.selectedBuildingId = null;
     this.selectedIds.clear();
     let sx = 0;
     let sy = 0;
@@ -95,6 +132,9 @@ export class RtsInput {
       if (!this.renderer.lastRenderedUnits.has(id)) {
         this.selectedIds.delete(id);
       }
+    }
+    if (this.selectedBuildingId !== null && !this.renderer.lastBuildings.has(this.selectedBuildingId)) {
+      this.selectedBuildingId = null;
     }
   }
 
@@ -171,6 +211,10 @@ export class RtsInput {
       }
 
       if (e.button === 0) {
+        if (this.placingBuildingKind !== null) {
+          this.finishPlacement(e.clientX, e.clientY);
+          return;
+        }
         if (this.cursorMode === 'attack' || this.cursorMode === 'patrol') {
           this.executeLeftClickCommand(e.clientX, e.clientY);
           this.setCursorMode('normal');
@@ -179,6 +223,10 @@ export class RtsInput {
         this.dragStart = { x: e.clientX, y: e.clientY };
         this.isBoxDragging = false;
       } else if (e.button === 2) {
+        if (this.placingBuildingKind !== null) {
+          this.cancelPlacement();
+          return;
+        }
         if (this.cursorMode !== 'normal') {
           this.setCursorMode('normal');
           return;
@@ -196,6 +244,10 @@ export class RtsInput {
         this.panLast = { x: e.clientX, y: e.clientY };
         this.renderer.panCamera(dx, dy);
         return;
+      }
+
+      if (this.placingBuildingKind !== null) {
+        this.updatePlacementGhost(e.clientX, e.clientY);
       }
 
       if (this.dragStart) {
@@ -255,10 +307,13 @@ export class RtsInput {
         return;
       }
       if (key === 'escape') {
-        if (this.cursorMode !== 'normal') {
+        if (this.placingBuildingKind !== null) {
+          this.cancelPlacement();
+        } else if (this.cursorMode !== 'normal') {
           this.setCursorMode('normal');
         } else {
           this.selectedIds.clear();
+          this.selectedBuildingId = null;
         }
         return;
       }
@@ -307,6 +362,14 @@ export class RtsInput {
         e.preventDefault();
         this.onToggleHp();
         return;
+      }
+
+      if (e.key >= '1' && e.key <= '4' && !e.ctrlKey && this.selectedBuildingId !== null) {
+        const trained = this.trainHotkeyForSelectedBuilding(Number(e.key));
+        if (trained !== null) {
+          this.onTrainHotkey(trained);
+          return;
+        }
       }
 
       if (e.key >= '1' && e.key <= '5') {
@@ -448,12 +511,66 @@ export class RtsInput {
     return best;
   }
 
+  private producerAliveFor(unitKind: number, faction: number): boolean {
+    const want = producerKindForUnit(faction, unitKind);
+    for (const b of this.renderer.lastBuildings.values()) {
+      if (b.team === 0 && b.kind === want) return true;
+    }
+    return false;
+  }
+
+  private trainHotkeyForSelectedBuilding(slot: number): number | null {
+    if (this.selectedBuildingId === null) return null;
+    const b = this.renderer.lastBuildings.get(this.selectedBuildingId);
+    if (!b || !isProductionBuilding(b.kind)) return null;
+    const roster = FACTION_ROSTERS[b.faction] ?? [];
+    const trainable = roster.filter((opt) =>
+      buildingTrainsUnit(b.kind, b.faction, opt.kind, this.producerAliveFor(opt.kind, b.faction)),
+    );
+    return trainable[slot - 1]?.kind ?? null;
+  }
+
+  private updatePlacementGhost(clientX: number, clientY: number): void {
+    if (this.placingBuildingKind === null) return;
+    const world = this.renderer.screenToGround(clientX, clientY);
+    if (!world) return;
+    const radius =
+      this.placingBuildingKind === BuildingKind.StriderGantry ||
+      this.placingBuildingKind === BuildingKind.SingularityForge ||
+      this.placingBuildingKind === BuildingKind.ChrysalisPit
+        ? 3.0
+        : 2.4;
+    this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
+  }
+
+  private finishPlacement(clientX: number, clientY: number): void {
+    if (this.placingBuildingKind === null) return;
+    const world = this.renderer.screenToGround(clientX, clientY);
+    if (!world) return;
+    const kind = this.placingBuildingKind;
+    if (this.sim.cmdBuild(kind, world.x, world.y, 0)) {
+      this.audio.playCommand('move');
+      this.recordAction();
+      this.cancelPlacement();
+    }
+  }
+
   private finishSingleSelect(clientX: number, clientY: number, shift: boolean): void {
     const picked = this.pickUnitAt(clientX, clientY, 0);
     if (picked === null) {
-      if (!shift) this.selectedIds.clear();
+      const bldg = this.pickBuildingAt(clientX, clientY, 0);
+      if (bldg) {
+        if (!shift) this.selectedIds.clear();
+        this.selectedBuildingId = bldg.id;
+        return;
+      }
+      if (!shift) {
+        this.selectedIds.clear();
+        this.selectedBuildingId = null;
+      }
       return;
     }
+    this.selectedBuildingId = null;
 
     const now = performance.now();
     const isDoubleClick = this.lastClickUnit.id === picked && now - this.lastClickUnit.time < 340;
@@ -511,9 +628,16 @@ export class RtsInput {
 
     if (!shift) {
       this.selectedIds.clear();
+      this.selectedBuildingId = null;
     }
     for (const id of hits) {
       this.selectedIds.add(id);
+    }
+    if (hits.length === 0 && !shift) {
+      const cx = (x0 + x1) * 0.5;
+      const cy = (y0 + y1) * 0.5;
+      const bldg = this.pickBuildingAt(cx, cy, 0);
+      if (bldg) this.selectedBuildingId = bldg.id;
     }
   }
 

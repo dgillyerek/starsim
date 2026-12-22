@@ -18,6 +18,7 @@ import {
   RESOURCE_STRIDE,
   ResourceKind,
   SimEventKind,
+  TRAIN_QUEUE_CAP,
   UNIT_STRIDE,
   UnitKind,
   ZONE_STRIDE,
@@ -50,6 +51,7 @@ export interface RenderedBuildingInfo {
   trainProgress: number;
   queueLen: number;
   activeTrainKind: number;
+  queue: number[];
 }
 
 export interface RenderedUnitInfo {
@@ -336,7 +338,8 @@ export class RtsRenderer {
   private resourceGroup = new THREE.Group();
   private resourceVisuals = new Map<number, ResourceVisual>();
   private buildingGroup = new THREE.Group();
-  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number }>();
+  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number }>();
+  private placementGhost: THREE.Mesh | null = null;
   private sunLight!: THREE.DirectionalLight;
   private bounds: ArenaBounds = {
     halfW: 60,
@@ -411,24 +414,26 @@ export class RtsRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    // Procedural equirectangular twilight HDRI -> PMREM for realistic metallic/roughness reflections
+    // Procedural twilight sci-fi studio -> PMREM IBL for brushed metals, obsidian, and glossy PBR
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const hdriTex = this.createTwilightHdriEnv();
-    const envTex = pmrem.fromEquirectangular(hdriTex).texture;
+    pmrem.compileCubemapShader();
+    const envScene = this.createTwilightStudioEnvScene();
+    const envTex = pmrem.fromScene(envScene, 0.035, 0.1, 40).texture;
     this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.85;
-    hdriTex.dispose();
+    this.scene.environmentIntensity = 1.0;
+    this.disposeEnvScene(envScene);
     pmrem.dispose();
 
     this.microWearMap = this.createMicroWearTexture();
     this.matShadowDisc.map = this.createSoftShadowTexture();
 
-    // Tighter selective HDR Bloom (keeps central octagon & conduits crisp cyan without white blowout)
+    // Selective HDR bloom: emissive crystals/prisms halo cleanly; grey deck and UI stay unbloomed
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.26, 0.40, 1.15);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.34, 1.22);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -446,54 +451,142 @@ export class RtsRenderer {
     this.updateCameraTransform();
   }
 
-  private createTwilightHdriEnv(): THREE.DataTexture {
-    const w = 256;
-    const h = 128;
-    const data = new Float32Array(w * h * 4);
-    for (let y = 0; y < h; y++) {
-      const v = y / (h - 1); // 0 = bottom, 1 = top in DataTexture
-      const elev = (v - 0.5) * Math.PI; // -pi/2 .. +pi/2
-      const sinE = Math.sin(elev);
-      const cosE = Math.cos(elev);
-      for (let x = 0; x < w; x++) {
-        const u = x / w;
-        const az = u * Math.PI * 2.0;
-        let r = 0.04;
-        let g = 0.05;
-        let b = 0.08;
-        if (sinE >= 0) {
-          // Deep indigo twilight zenith -> luminous dusk violet-blue horizon
-          const horizon = Math.pow(1.0 - sinE, 3.2);
-          const duskDir = Math.max(0, Math.cos(az - 0.7)) * Math.pow(1.0 - sinE, 2.0);
-          r = 0.08 + horizon * 0.42 + duskDir * 1.45;
-          g = 0.12 + horizon * 0.50 + duskDir * 1.38;
-          b = 0.26 + horizon * 0.85 + duskDir * 1.75;
-        } else {
-          // Dark volcanic ground bounce + faint central cyan nadir glint
-          const nadir = Math.pow(-sinE, 2.5);
-          r = 0.035 + nadir * 0.02;
-          g = 0.040 + nadir * 0.14;
-          b = 0.055 + nadir * 0.22;
-        }
-        // Subtle planetary ring reflection streak in upper sky
-        const ringBand = Math.exp(-Math.pow((sinE - 0.38 - Math.sin(az) * 0.12) * 14.0, 2.0)) * cosE;
-        r += ringBand * 0.32;
-        g += ringBand * 0.38;
-        b += ringBand * 0.54;
+  private createTwilightStudioEnvScene(): THREE.Scene {
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x121a2c);
 
-        const idx = (y * w + x) * 4;
-        data[idx] = r;
-        data[idx + 1] = g;
-        data[idx + 2] = b;
-        data[idx + 3] = 1.0;
-      }
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(16, 32, 20),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vDir;
+          void main() {
+            vec3 n = normalize(vDir);
+            float h = n.y;
+            vec3 zenith = vec3(0.07, 0.12, 0.24);
+            vec3 slate = vec3(0.16, 0.22, 0.34);
+            vec3 horizon = vec3(0.30, 0.28, 0.34);
+            vec3 ground = vec3(0.035, 0.038, 0.048);
+            vec3 col = mix(ground, horizon, smoothstep(-0.42, 0.02, h));
+            col = mix(col, slate, smoothstep(0.02, 0.38, h));
+            col = mix(col, zenith, smoothstep(0.38, 0.92, h));
+            float dusk = pow(max(0.0, 1.0 - abs(h) * 2.4), 2.0) * max(0.0, n.x * 0.55 + 0.45);
+            col += vec3(0.42, 0.22, 0.08) * dusk * 0.55;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      }),
+    );
+    envScene.add(sky);
+
+    const addCard = (
+      color: THREE.ColorRepresentation,
+      intensity: number,
+      size: [number, number],
+      pos: [number, number, number],
+      rot: [number, number, number],
+    ) => {
+      const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog: false });
+      mat.color.set(color).multiplyScalar(intensity);
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), mat);
+      card.position.set(pos[0], pos[1], pos[2]);
+      card.rotation.set(rot[0], rot[1], rot[2]);
+      envScene.add(card);
+    };
+
+    // Warm amber horizon bounce cards for gold/obsidian fill
+    addCard(0xffb060, 3.4, [10.5, 2.4], [0.0, 0.35, -11.2], [0.0, 0.0, 0.0]);
+    addCard(0xff9a48, 2.6, [8.4, 2.0], [10.6, 0.15, 2.4], [0.0, -Math.PI * 0.5, 0.0]);
+    addCard(0xffc078, 2.2, [7.6, 1.8], [-10.4, 0.2, -1.6], [0.0, Math.PI * 0.5, 0.0]);
+    addCard(0xffaa55, 1.8, [9.0, 1.6], [1.2, 0.05, 11.0], [0.0, Math.PI, 0.0]);
+
+    // Crisp cyan/white overhead specular strips for metallic highlights
+    addCard(0xf4fbff, 9.5, [11.5, 0.22], [0.4, 9.4, 0.2], [Math.PI * 0.5, 0.0, 0.18]);
+    addCard(0x7aefff, 8.2, [9.8, 0.16], [-1.6, 8.8, -2.4], [Math.PI * 0.5, 0.0, -0.42]);
+    addCard(0xffffff, 7.4, [6.4, 0.12], [3.2, 8.2, 3.1], [Math.PI * 0.5, 0.0, 0.72]);
+    addCard(0x9af6ff, 6.0, [4.8, 0.10], [-3.8, 7.6, 2.6], [Math.PI * 0.5, 0.0, -0.9]);
+
+    const key = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xeaf6ff, fog: false }),
+    );
+    (key.material as THREE.MeshBasicMaterial).color.multiplyScalar(12.0);
+    key.position.set(4.6, 8.8, 3.4);
+    envScene.add(key);
+
+    return envScene;
+  }
+
+  private disposeEnvScene(envScene: THREE.Scene): void {
+    envScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) mat.dispose();
+    });
+  }
+
+  private calibrateLoadedPbrMaterial(mat: THREE.Material, envMapIntensity: number): void {
+    if (mat instanceof THREE.MeshStandardMaterial) {
+      // Keep GLTFLoader emissiveIntensity / normalScale; only tune IBL response.
+      mat.envMapIntensity = envMapIntensity;
     }
-    const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    return tex;
+  }
+
+  private isHeroBuildingKind(kind: number): boolean {
+    return (
+      kind === BuildingKind.CommandHQ ||
+      kind === BuildingKind.DropArmory ||
+      kind === BuildingKind.StriderGantry ||
+      kind === BuildingKind.ChassisCompiler ||
+      kind === BuildingKind.SingularityForge ||
+      kind === BuildingKind.GestationPolyp ||
+      kind === BuildingKind.ChrysalisPit
+    );
+  }
+
+  private createHeroBounceLight(faction: number, kind: number, radius: number): THREE.PointLight | null {
+    if (!this.isHeroBuildingKind(kind)) return null;
+
+    let color = 0x38e8ff;
+    if (faction === Faction.Vanguard) {
+      color = 0xffaa44;
+    } else if (faction === Faction.Xenovir) {
+      color = kind === BuildingKind.CommandHQ ? 0x66d8ff : 0xe855ff;
+    }
+
+    const isHq = kind === BuildingKind.CommandHQ;
+    const isT3 =
+      kind === BuildingKind.StriderGantry ||
+      kind === BuildingKind.SingularityForge ||
+      kind === BuildingKind.ChrysalisPit;
+    const height = radius * (isHq ? 0.92 : isT3 ? 0.78 : 0.64);
+    const intensity = isHq ? 3.6 : isT3 ? 2.9 : 2.5;
+    const distance = Math.max(6.5, radius * 2.55);
+    const light = new THREE.PointLight(color, intensity, distance, 2);
+    light.position.set(0, height, 0);
+    light.castShadow = false;
+    light.name = 'heroBounceLight';
+    return light;
+  }
+
+  private disposeBuildingVisual(vis: { root: THREE.Group }): void {
+    vis.root.traverse((obj) => {
+      const light = obj as THREE.PointLight;
+      if (light.isPointLight) light.dispose();
+    });
+    this.buildingGroup.remove(vis.root);
   }
 
   private setupSkyDome(): void {
@@ -1067,7 +1160,7 @@ export class RtsRenderer {
               m.material.bumpMap = this.microWearMap;
               m.material.bumpScale = 0.018;
             }
-            m.material.envMapIntensity = 1.25;
+            this.calibrateLoadedPbrMaterial(m.material, 1.32);
           }
         }
       });
@@ -1083,9 +1176,8 @@ export class RtsRenderer {
             const m = obj as THREE.Mesh;
             m.castShadow = true;
             m.receiveShadow = true;
-            if (m.material instanceof THREE.MeshStandardMaterial) {
-              m.material.envMapIntensity = 1.15;
-            }
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.38);
           }
         });
         this.buildingPrefabs.set(key, gltf.scene);
@@ -1102,9 +1194,8 @@ export class RtsRenderer {
             const m = obj as THREE.Mesh;
             m.castShadow = true;
             m.receiveShadow = true;
-            if (m.material instanceof THREE.MeshStandardMaterial) {
-              m.material.envMapIntensity = 1.12;
-            }
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.28);
           }
         });
         this.resourcePrefabs.set(Number(key), gltf.scene);
@@ -1136,10 +1227,10 @@ export class RtsRenderer {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0x88a4dc, 0x161b28, 0.44);
+    const hemi = new THREE.HemisphereLight(0x7f9ad0, 0x10141e, 0.30);
     this.scene.add(hemi);
 
-    this.sunLight = new THREE.DirectionalLight(0xd4e4ff, 1.48);
+    this.sunLight = new THREE.DirectionalLight(0xd4e4ff, 1.58);
     this.sunLight.position.set(30, 38, 24);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -1156,7 +1247,7 @@ export class RtsRenderer {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rim = new THREE.DirectionalLight(0x6c96e4, 0.68);
+    const rim = new THREE.DirectionalLight(0x78a4ee, 0.84);
     rim.position.set(-48, 22, -38);
     this.scene.add(rim);
 
@@ -2243,13 +2334,14 @@ export class RtsRenderer {
     alpha: number,
     dt: number,
     elapsedSec: number,
+    selectedBuildingId: number | null = null,
   ): void {
     const aliveIds = new Set<number>();
     this.lastRenderedUnits.clear();
     this.renderer.shadowMap.enabled = unitCount <= 120;
 
     this.syncResources(resData, resCount, elapsedSec, dt);
-    this.syncBuildings(bldgData, bldgCount, elapsedSec, dt);
+    this.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
 
     for (let i = 0; i < unitCount; i++) {
       const off = i * UNIT_STRIDE;
@@ -3106,7 +3198,7 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -3325,17 +3417,42 @@ export class RtsRenderer {
       root.add(bulb);
     }
 
-    const baseRing = new THREE.Mesh(this.thinRingGeo, new THREE.MeshBasicMaterial({ color: teamCol, side: THREE.DoubleSide, transparent: true, opacity: 0.5, depthWrite: false }));
+    if (!root.getObjectByName('heroBounceLight')) {
+      const bounce = this.createHeroBounceLight(faction, kind, radius);
+      if (bounce) root.add(bounce);
+    }
+
+    const baseRing = new THREE.Mesh(this.thinRingGeo, new THREE.MeshBasicMaterial({ color: teamCol, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }));
     baseRing.rotation.x = -Math.PI / 2;
     baseRing.scale.setScalar(radius * 1.08);
     baseRing.position.y = 0.04;
+    baseRing.visible = false;
     root.add(baseRing);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, team, kind, faction };
+    return { root, spin, orb, baseRing, team, kind, faction };
   }
 
-  private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number): void {
+  setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
+    if (!this.placementGhost) {
+      this.placementGhost = new THREE.Mesh(
+        this.thinRingGeo,
+        new THREE.MeshBasicMaterial({ color: 0x3eff8b, side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false }),
+      );
+      this.placementGhost.rotation.x = -Math.PI / 2;
+      this.scene.add(this.placementGhost);
+    }
+    this.placementGhost.visible = true;
+    this.placementGhost.position.set(x, z + 0.06, y);
+    this.placementGhost.scale.setScalar(radius * 1.15);
+    (this.placementGhost.material as THREE.MeshBasicMaterial).color.setHex(valid ? 0x3eff8b : 0xff4655);
+  }
+
+  clearPlacementGhost(): void {
+    if (this.placementGhost) this.placementGhost.visible = false;
+  }
+
+  private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number, selectedBuildingId: number | null): void {
     this.lastBuildings.clear();
     const alive = new Set<number>();
 
@@ -3355,6 +3472,11 @@ export class RtsRenderer {
       const trainProgress = bldgData[off + 11];
       const queueLen = Math.round(bldgData[off + 12]);
       const activeTrainKind = Math.round(bldgData[off + 13]);
+      const queue: number[] = [];
+      for (let s = 0; s < TRAIN_QUEUE_CAP; s++) {
+        const qk = Math.round(bldgData[off + 14 + s]);
+        if (qk >= 0) queue.push(qk);
+      }
 
       alive.add(id);
       this.lastBuildings.set(id, {
@@ -3372,11 +3494,12 @@ export class RtsRenderer {
         trainProgress,
         queueLen,
         activeTrainKind,
+        queue,
       });
 
       let vis = this.buildingVisuals.get(id);
       if (vis && (vis.team !== team || vis.kind !== kind || vis.faction !== faction)) {
-        this.buildingGroup.remove(vis.root);
+        this.disposeBuildingVisual(vis);
         this.buildingVisuals.delete(id);
         vis = undefined;
       }
@@ -3385,6 +3508,7 @@ export class RtsRenderer {
         this.buildingVisuals.set(id, vis);
       }
       vis.root.position.set(x, z, y);
+      vis.baseRing.visible = selectedBuildingId === id;
       if (vis.spin) {
         vis.spin.rotation.y += dt * 1.4;
         if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ) {
@@ -3435,7 +3559,7 @@ export class RtsRenderer {
 
     for (const [id, vis] of this.buildingVisuals.entries()) {
       if (!alive.has(id)) {
-        this.buildingGroup.remove(vis.root);
+        this.disposeBuildingVisual(vis);
         this.buildingVisuals.delete(id);
       }
     }
@@ -3618,7 +3742,7 @@ export class RtsRenderer {
     this.resourceVisuals.clear();
     this.lastResources.clear();
     for (const vis of this.buildingVisuals.values()) {
-      this.buildingGroup.remove(vis.root);
+      this.disposeBuildingVisual(vis);
     }
     this.buildingVisuals.clear();
     this.lastBuildings.clear();

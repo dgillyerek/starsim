@@ -41,6 +41,8 @@ async function bootstrap(): Promise<void> {
     renderer.setObstacles(obs.data, obs.count);
     renderer.clearTransientState();
     input.selectedIds.clear();
+    input.selectedBuildingId = null;
+    input.cancelPlacement();
     renderer.centerCamera(-42, 0);
     accumulator = 0;
 
@@ -67,6 +69,7 @@ async function bootstrap(): Promise<void> {
       1,
       0,
       0,
+      input.selectedBuildingId,
     );
   };
 
@@ -90,6 +93,11 @@ async function bootstrap(): Promise<void> {
     () => loadMatchup(playerFaction, enemyFaction),
     togglePause,
     toggleHp,
+    (unitKind) => {
+      const bid = input.selectedBuildingId;
+      const ok = bid !== null ? sim.cmdTrainAt(unitKind, bid, 0) : sim.cmdTrain(unitKind, 0);
+      if (ok) audio.playCommand('move');
+    },
   );
 
   const hud = new HudController(hudRoot, {
@@ -119,10 +127,17 @@ async function bootstrap(): Promise<void> {
     onStopCommand: () => input.issueStop(),
     onHoldCommand: () => input.issueHold(),
     onTrainUnit: (unitKind) => {
-      if (sim.cmdTrain(unitKind, 0)) audio.playCommand('move');
+      const bid = input.selectedBuildingId;
+      const ok = bid !== null ? sim.cmdTrainAt(unitKind, bid, 0) : sim.cmdTrain(unitKind, 0);
+      if (ok) audio.playCommand('move');
     },
     onBuyUpgrade: (upgradeId) => {
       if (sim.cmdUpgrade(upgradeId, 0)) audio.playCommand('ability');
+    },
+    onSelectBuilding: (buildingId) => input.selectBuilding(buildingId),
+    onBeginBuild: (buildingKind) => input.beginPlacement(buildingKind),
+    onCancelQueueSlot: (buildingId, slot) => {
+      if (sim.cmdCancelTrain(buildingId, slot, 0)) audio.playCommand('move');
     },
   });
 
@@ -203,6 +218,7 @@ async function bootstrap(): Promise<void> {
       alpha,
       frameDt,
       now / 1000,
+      input.selectedBuildingId,
     );
     input.pruneDeadSelections();
 
@@ -215,6 +231,7 @@ async function bootstrap(): Promise<void> {
       input.selectedIds,
       renderer.getViewportGroundBounds(),
       frameDt,
+      input.selectedBuildingId,
     );
 
     fpsCounter++;
@@ -232,6 +249,7 @@ async function bootstrap(): Promise<void> {
         input.selectedIds,
         renderer.lastRenderedUnits,
         input.cursorMode,
+        input.selectedBuildingId,
       );
     }
   };

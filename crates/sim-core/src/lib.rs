@@ -13,11 +13,11 @@ use fixed::Fx;
 use scenarios::{setup_matchup, step_ai_director};
 use spatial::SpatialGrid;
 use steering::{MoveIntent, step_movement};
-use terrain::terrain_height;
+use terrain::{is_cliff_blocked, terrain_height};
 use types::{
     ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Building, BuildingKind, Faction, GroundZone,
     MeshLink, Obstacle, Order, Projectile, ResourceNode, ScenarioState, SimEvent, SimEventKind,
-    TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind,
+    TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind, TRAIN_QUEUE_CAP,
 };
 
 pub struct Simulation {
@@ -238,6 +238,10 @@ impl Simulation {
             mix(b.hp.raw() as u32 as u64);
             mix(b.shield.raw() as u32 as u64);
             mix(b.train_ticks_left as u64);
+            mix(b.train_queue.len() as u64);
+            for k in &b.train_queue {
+                mix(*k as u8 as u64);
+            }
         }
         for e in &self.economies {
             mix(e.alloy as u32 as u64);
@@ -396,43 +400,237 @@ impl Simulation {
         }
     }
 
+    fn team_faction(&self, team: u8) -> Faction {
+        if team == 0 {
+            self.player_faction
+        } else {
+            self.enemy_faction
+        }
+    }
+
+    fn matching_producer_exists(&self, team: u8, producer: BuildingKind) -> bool {
+        self.buildings
+            .iter()
+            .any(|b| b.alive && b.team == team && b.kind == producer)
+    }
+
+    fn building_accepts_unit(&self, building: &Building, kind: UnitKind) -> bool {
+        if !building.alive {
+            return false;
+        }
+        let faction = building.faction;
+        if !building.kind.trains_unit(faction, kind) {
+            return false;
+        }
+        if building.kind == BuildingKind::CommandHQ && !kind.is_harvester() {
+            let producer = BuildingKind::producer_for(faction, kind);
+            return !self.matching_producer_exists(building.team, producer);
+        }
+        true
+    }
+
+    fn pick_global_producer(&self, team: u8, kind: UnitKind) -> Option<usize> {
+        let faction = self.team_faction(team);
+        let producer = BuildingKind::producer_for(faction, kind);
+        let mut best: Option<usize> = None;
+        let mut best_len = usize::MAX;
+        let mut best_id = u32::MAX;
+        for (i, b) in self.buildings.iter().enumerate() {
+            if !b.alive || b.team != team || b.kind != producer {
+                continue;
+            }
+            if b.train_queue.len() >= TRAIN_QUEUE_CAP {
+                continue;
+            }
+            let qlen = b.train_queue.len();
+            if qlen < best_len || (qlen == best_len && b.id < best_id) {
+                best = Some(i);
+                best_len = qlen;
+                best_id = b.id;
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
+        if producer != BuildingKind::CommandHQ && !self.matching_producer_exists(team, producer) {
+            return self.buildings.iter().position(|b| {
+                b.alive
+                    && b.team == team
+                    && b.kind == BuildingKind::CommandHQ
+                    && b.train_queue.len() < TRAIN_QUEUE_CAP
+            });
+        }
+        None
+    }
+
+    fn queue_unit_on_building(&mut self, team: u8, bi: usize, kind: UnitKind) -> bool {
+        if self.buildings[bi].train_queue.len() >= TRAIN_QUEUE_CAP {
+            return false;
+        }
+        let cost = kind.cost();
+        if !self.economies[(team as usize).min(1)].spend(cost.alloy, cost.flux, cost.resonance) {
+            return false;
+        }
+        self.buildings[bi].train_queue.push(kind);
+        true
+    }
+
+    /// Queue `kind` on the shortest-queue matching producer (HQ fallback if that producer is gone).
     pub fn cmd_train(&mut self, team: u8, kind_u8: u8) -> bool {
         let Some(kind) = UnitKind::from_u8(kind_u8) else {
             return false;
         };
-        let faction = if team == 0 {
-            self.player_faction
-        } else {
-            self.enemy_faction
-        };
-        if kind.faction() != faction {
+        if kind.faction() != self.team_faction(team) {
             return false;
         }
-        let producer = BuildingKind::producer_for(faction, kind);
-        let Some(bi) = self
-            .buildings
-            .iter()
-            .position(|b| b.alive && b.team == team && b.kind == producer)
-            .or_else(|| {
-                if producer != BuildingKind::CommandHQ {
-                    self.buildings.iter().position(|b| {
-                        b.alive && b.team == team && b.kind == BuildingKind::CommandHQ
-                    })
-                } else {
-                    None
-                }
-            })
-        else {
+        let Some(bi) = self.pick_global_producer(team, kind) else {
             return false;
         };
-        if self.buildings[bi].train_queue.len() >= 6 {
+        self.queue_unit_on_building(team, bi, kind)
+    }
+
+    /// Queue `kind` on a specific owned production building.
+    pub fn cmd_train_at(&mut self, team: u8, kind_u8: u8, building_id: u32) -> bool {
+        let Some(kind) = UnitKind::from_u8(kind_u8) else {
             return false;
+        };
+        if kind.faction() != self.team_faction(team) {
+            return false;
+        }
+        let Some(bi) = find_building_idx_by_id(&self.buildings, building_id) else {
+            return false;
+        };
+        if self.buildings[bi].team != team || !self.building_accepts_unit(&self.buildings[bi], kind) {
+            return false;
+        }
+        self.queue_unit_on_building(team, bi, kind)
+    }
+
+    /// Cancel a queued unit on `building_id` at `slot` (0 = currently training) and refund its cost.
+    pub fn cmd_cancel_train(&mut self, team: u8, building_id: u32, slot: u8) -> bool {
+        let Some(bi) = find_building_idx_by_id(&self.buildings, building_id) else {
+            return false;
+        };
+        if !self.buildings[bi].alive || self.buildings[bi].team != team {
+            return false;
+        }
+        let slot = slot as usize;
+        if slot >= self.buildings[bi].train_queue.len() {
+            return false;
+        }
+        let kind = self.buildings[bi].train_queue.remove(slot);
+        if slot == 0 {
+            self.buildings[bi].train_ticks_left = 0;
+            self.buildings[bi].train_total_ticks = 0;
         }
         let cost = kind.cost();
-        if !self.economies[team as usize].spend(cost.alloy, cost.flux, cost.resonance) {
+        let eco = &mut self.economies[(team as usize).min(1)];
+        eco.alloy += cost.alloy;
+        eco.flux += cost.flux;
+        eco.resonance += cost.resonance;
+        true
+    }
+
+    fn placement_blocked(&self, x: Fx, y: Fx, radius: Fx) -> bool {
+        if is_cliff_blocked(x, y) {
+            return true;
+        }
+        if x.abs() > ARENA_HALF_W || y.abs() > ARENA_HALF_H {
+            return true;
+        }
+        for b in &self.buildings {
+            if !b.alive {
+                continue;
+            }
+            let min_d = radius.add(b.radius).add(Fx::from_ratio(6, 10));
+            if Fx::within_dist(b.x.sub(x), b.y.sub(y), min_d) {
+                return true;
+            }
+        }
+        for n in &self.resources {
+            if n.amount <= 0 {
+                continue;
+            }
+            let min_d = radius.add(n.radius).add(Fx::from_ratio(4, 10));
+            if Fx::within_dist(n.x.sub(x), n.y.sub(y), min_d) {
+                return true;
+            }
+        }
+        for o in &self.obstacles {
+            let min_d = radius.add(o.radius).add(Fx::from_ratio(4, 10));
+            if Fx::within_dist(o.x.sub(x), o.y.sub(y), min_d) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Place an extra T1/T2 or T3 production building at `(x, y)`.
+    pub fn cmd_build(&mut self, team: u8, kind_u8: u8, x: Fx, y: Fx) -> bool {
+        let Some(kind) = BuildingKind::from_u8(kind_u8) else {
+            return false;
+        };
+        if !kind.is_constructable() {
             return false;
         }
-        self.buildings[bi].train_queue.push(kind);
+        let faction = self.team_faction(team);
+        if kind.faction() != Some(faction) {
+            return false;
+        }
+        let has_hq = self
+            .buildings
+            .iter()
+            .any(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ);
+        if !has_hq {
+            return false;
+        }
+        let Some((ca, cf, cr)) = kind.construct_cost() else {
+            return false;
+        };
+        let stats = kind.stats(faction);
+        let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
+        let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
+        if self.placement_blocked(cx, cy, stats.radius) {
+            return false;
+        }
+        if !self.economies[(team as usize).min(1)].spend(ca, cf, cr) {
+            return false;
+        }
+        let bid = self.next_building_id;
+        self.next_building_id = self.next_building_id.wrapping_add(1);
+        let z = terrain_height(cx, cy);
+        self.buildings.push(Building {
+            id: bid,
+            team,
+            faction,
+            kind,
+            x: cx,
+            y: cy,
+            z,
+            radius: stats.radius,
+            hp: stats.max_hp,
+            max_hp: stats.max_hp,
+            shield: stats.max_shield,
+            max_shield: stats.max_shield,
+            shield_regen_delay: 0,
+            target_node_id: None,
+            harvest_timer: 0,
+            bloom_timer: 0,
+            train_queue: Vec::new(),
+            train_ticks_left: 0,
+            train_total_ticks: 0,
+            alive: true,
+        });
+        self.events.push(SimEvent {
+            kind: SimEventKind::BuildingPlaced,
+            team,
+            x: cx,
+            y: cy,
+            tx: cx,
+            ty: cy,
+            radius: stats.radius,
+            value: Fx::from_int(kind as i32),
+        });
         true
     }
 
@@ -1234,5 +1432,202 @@ mod tests {
             any_attacking,
             "Enemy combat units should receive AttackMove orders at 1 minute (tick 3600)"
         );
+    }
+
+    fn player_building_id(sim: &Simulation, kind: BuildingKind) -> u32 {
+        sim.buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == kind)
+            .unwrap_or_else(|| panic!("missing player building {:?}", kind))
+            .id
+    }
+
+    #[test]
+    fn test_per_building_multi_unit_queue_and_completion_order() {
+        let mut sim = Simulation::new(0, 2, 808);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 200;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Aegis as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.len(), 3);
+            assert_eq!(armory.train_queue[0], UnitKind::Ranger);
+            assert_eq!(armory.train_queue[1], UnitKind::Aegis);
+            assert_eq!(armory.train_queue[2], UnitKind::Ranger);
+        }
+
+        let rangers_before = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .count();
+        let aegis_before = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Aegis)
+            .count();
+
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
+            sim.step();
+        }
+        let rangers_mid = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .count();
+        assert_eq!(rangers_mid, rangers_before + 1, "First queued Ranger should finish first");
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Aegis));
+        }
+
+        for _ in 0..UnitKind::Aegis.cost().train_ticks {
+            sim.step();
+        }
+        let aegis_after = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Aegis)
+            .count();
+        assert_eq!(aegis_after, aegis_before + 1, "Aegis should complete second");
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Ranger));
+        }
+    }
+
+    #[test]
+    fn test_train_at_selected_building_and_shortest_queue_routing() {
+        let mut sim = Simulation::new(0, 2, 809);
+        sim.economies[0].alloy = 1200;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 80;
+        let first_armory = player_building_id(&sim, BuildingKind::DropArmory);
+        assert!(sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::from_int(-40), Fx::from_int(18)));
+        let second_armory = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .map(|b| b.id)
+            .find(|id| *id != first_armory)
+            .expect("second Drop Armory");
+
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, second_armory));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.id == first_armory)
+                .unwrap()
+                .train_queue
+                .len(),
+            0,
+            "Selected-building train must not leak onto the other Armory"
+        );
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.id == second_armory)
+                .unwrap()
+                .train_queue
+                .len(),
+            1
+        );
+
+        assert!(!sim.cmd_train_at(0, UnitKind::Valkyrie as u8, second_armory));
+        assert!(!sim.cmd_train_at(0, UnitKind::ScavengerRig as u8, second_armory));
+
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        let first_len = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == first_armory)
+            .unwrap()
+            .train_queue
+            .len();
+        let second_len = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == second_armory)
+            .unwrap()
+            .train_queue
+            .len();
+        assert_eq!(first_len, 1, "Global train should pick the empty Armory");
+        assert_eq!(second_len, 1);
+    }
+
+    #[test]
+    fn test_cancel_train_refunds_and_advances_queue() {
+        let mut sim = Simulation::new(0, 2, 810);
+        sim.economies[0].alloy = 400;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+        let alloy_before = sim.economies[0].alloy;
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert_eq!(sim.economies[0].alloy, alloy_before - 130);
+        assert!(sim.cmd_cancel_train(0, armory_id, 0));
+        assert_eq!(sim.economies[0].alloy, alloy_before - 65);
+        let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+        assert_eq!(armory.train_queue.len(), 1);
+        assert_eq!(armory.train_ticks_left, 0);
+    }
+
+    #[test]
+    fn test_build_extra_production_buildings() {
+        let mut sim = Simulation::new(0, 2, 811);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 120;
+        let before = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .count();
+        assert!(sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::from_int(-40), Fx::from_int(18)));
+        let after = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .count();
+        assert_eq!(after, before + 1);
+        assert!(!sim.cmd_build(0, BuildingKind::ChassisCompiler as u8, Fx::from_int(-40), Fx::from_int(-18)));
+        assert!(!sim.cmd_build(0, BuildingKind::CommandHQ as u8, Fx::from_int(-40), Fx::from_int(-18)));
+        assert!(!sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::ZERO, Fx::ZERO));
+
+        let extra_id = sim
+            .buildings
+            .iter()
+            .find(|b| {
+                b.alive
+                    && b.team == 0
+                    && b.kind == BuildingKind::DropArmory
+                    && b.y == Fx::from_int(18)
+                    && b.x == Fx::from_int(-40)
+            })
+            .expect("placed extra armory")
+            .id;
+        assert!(sim.cmd_train_at(0, UnitKind::Aegis as u8, extra_id));
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::StriderGantry as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
+        let gantry_id = sim
+            .buildings
+            .iter()
+            .find(|b| {
+                b.alive
+                    && b.team == 0
+                    && b.kind == BuildingKind::StriderGantry
+                    && b.y == Fx::from_int(-18)
+                    && b.x == Fx::from_int(-40)
+            })
+            .expect("placed extra gantry")
+            .id;
+        assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
     }
 }
