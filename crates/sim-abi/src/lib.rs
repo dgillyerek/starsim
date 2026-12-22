@@ -94,7 +94,7 @@ impl AbiState {
                     let full_ticks = match u.kind {
                         sim_core::types::UnitKind::ScavengerRig => 135.0,
                         sim_core::types::UnitKind::SporeForager => 120.0,
-                        _ => 60.0,
+                        _ => 120.0,
                     };
                     (u.harvest_ticks as f32 / full_ticks).clamp(0.0, 1.0)
                 } else {

@@ -231,8 +231,11 @@ pub fn step_economy(
         match uk {
             // VANGUARD: Modular Shuttle Mining Rig (Rock Drill / Geothermal Siphon / Faraday Cage)
             UnitKind::ScavengerRig => {
-                // 0.42 standoff: the scaled shuttle's drill reaches a 0.78-radius patch.
-                let gather_dist = nr.add(ur).add(Fx::from_ratio(42, 100));
+                let gather_dist = match nkind {
+                    ResourceKind::Flux => Fx::from_ratio(50, 100),
+                    ResourceKind::Alloy => nr.add(Fx::from_ratio(28, 100)),
+                    ResourceKind::Resonance => nr.add(Fx::from_ratio(42, 100)),
+                };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
@@ -267,14 +270,13 @@ pub fn step_economy(
                 }
             }
 
-            // AXIOM: Direct Surgical Field Extraction & Wireless Mesh-Link Streaming (no SiphonPylon)
+            // AXIOM: Surgical Field Extraction & Return-to-Base Deposit
             UnitKind::FabricatorDrone => {
                 let is_flux = nkind == ResourceKind::Flux;
-                let gather_dist = if is_flux {
-                    Fx::from_ratio(45, 100)
-                } else {
-                    // Scaled drone: close enough for the siphon beams to meet the patch.
-                    nr.add(ur).add(Fx::from_ratio(55, 100))
+                let gather_dist = match nkind {
+                    ResourceKind::Flux => Fx::from_ratio(25, 100),
+                    ResourceKind::Alloy => nr.add(Fx::from_ratio(72, 100)),
+                    ResourceKind::Resonance => nr.add(Fx::from_ratio(82, 100)),
                 };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
@@ -287,25 +289,6 @@ pub fn step_economy(
                         units[i].harvest_ticks = 1;
                     } else {
                         units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);
-                    }
-
-                    // Live wireless Mesh-Link telemetry beam straight from dorsal crystal to Command HQ
-                    if tick % 6 == 1 {
-                        if let Some((hx, hy, _)) = hq_pos {
-                            if mesh_links.len() < 126 {
-                                let uz = units[i].z;
-                                let hz = terrain_height(hx, hy);
-                                mesh_links.push(MeshLink {
-                                    team: uteam,
-                                    x0: ux,
-                                    y0: uy,
-                                    z0: uz.add(Fx::from_ratio(12, 10)),
-                                    x1: hx,
-                                    y1: hy,
-                                    z1: hz.add(Fx::from_ratio(18, 10)),
-                                });
-                            }
-                        }
                     }
 
                     if units[i].harvest_ticks % 24 == 10 {
@@ -321,26 +304,15 @@ pub fn step_economy(
                         });
                     }
 
-                    if units[i].harvest_ticks >= 60 {
-                        if let Some((hx, hy, _)) = hq_pos {
-                            let want = nkind.pylon_rate_per_sec();
-                            let taken = resources[ni].amount.min(want);
-                            if taken > 0 {
-                                resources[ni].amount -= taken;
-                                economies[uteam as usize].add_resource(nkind, taken);
-                                events.push(SimEvent {
-                                    kind: SimEventKind::HarvestPulse,
-                                    team: uteam,
-                                    x: ux,
-                                    y: uy,
-                                    tx: hx,
-                                    ty: hy,
-                                    radius: encode_harvest_meta(Faction::Axiom, nkind),
-                                    value: Fx::from_int(taken),
-                                });
-                            }
+                    if units[i].harvest_ticks >= 120 {
+                        let want = nkind.shuttle_payload();
+                        let taken = resources[ni].amount.min(want);
+                        if taken > 0 {
+                            resources[ni].amount -= taken;
+                            units[i].carry_kind = Some(nkind);
+                            units[i].carry_amount = taken;
                         }
-                        units[i].harvest_ticks = 1;
+                        units[i].harvest_ticks = 0;
                     }
                 } else {
                     units[i].harvest_ticks = 0;
@@ -350,17 +322,16 @@ pub fn step_economy(
 
             // XENOVIR: Direct Organic Digestion / Gill-Siphon / Mycelial Feeding + BioBloom Seeding
             UnitKind::SporeForager => {
-                let is_flux = nkind == ResourceKind::Flux;
-                let gather_dist = if is_flux {
-                    Fx::from_ratio(55, 100)
-                } else {
-                    nr.add(ur).add(Fx::from_ratio(50, 100))
+                let gather_dist = match nkind {
+                    ResourceKind::Flux => Fx::from_ratio(20, 100),
+                    ResourceKind::Alloy => nr.add(Fx::from_ratio(24, 100)),
+                    ResourceKind::Resonance => nr.add(Fx::from_ratio(30, 100)),
                 };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
                     intents[i].active = false;
-                    if !is_flux {
+                    if dx.0 != 0 || dy.0 != 0 {
                         units[i].facing = Fx::angle_from_vec(dx, dy);
                     }
                     units[i].harvest_ticks = units[i].harvest_ticks.saturating_add(1);

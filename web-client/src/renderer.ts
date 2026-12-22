@@ -115,16 +115,20 @@ interface UnitVisual {
     };
     axiom?: {
       ferriteHalo: THREE.Object3D;
-      ferriteBeamL: THREE.Mesh;
-      ferriteBeamR: THREE.Mesh;
+      ferriteBeamLCore: THREE.Mesh;
+      ferriteBeamLGlow: THREE.Mesh;
+      ferriteBeamRCore: THREE.Mesh;
+      ferriteBeamRGlow: THREE.Mesh;
+      ferriteFlareL: THREE.Mesh;
+      ferriteFlareR: THREE.Mesh;
       ferriteStream: THREE.Group;
       plasmaRings: THREE.Object3D;
       plasmaVortex: THREE.Mesh;
-      plasmaCoreGlow: THREE.Mesh;
       resonancePrism: THREE.Object3D;
-      resonanceWireL: THREE.Mesh;
-      resonanceWireR: THREE.Mesh;
-      resonanceHarmonicBeam: THREE.Mesh;
+      resonanceLattice: THREE.LineSegments;
+      resonanceArcMagenta: THREE.Line;
+      resonanceArcCyan: THREE.Line;
+      resonanceSpireFlare: THREE.Mesh;
     };
     xenovir?: {
       abdomenGlow: THREE.Object3D;
@@ -1729,20 +1733,17 @@ export class RtsRenderer {
             this.spawnSparkBurst(tx, z1 + 0.72, ty, 0xe04dff, 5, 2.6, 11);
           }
         } else if (faction === 1) {
-          // Axiom Fabricator Drone: laser lattice / induction vortex / harmonic beam
+          // Axiom Fabricator Drone: laser lattice / induction vortex / harmonic resonance
           if (resKind === ResourceKind.Alloy) {
-            this.spawnTracer(x - 0.18, z0 + 0.55, y + 0.18, tx, z1 + 0.52, ty, 0x32e6ff, 0.26);
-            this.spawnTracer(x + 0.18, z0 + 0.55, y - 0.18, tx, z1 + 0.52, ty, 0x32e6ff, 0.26);
-            this.spawnTracer(tx, z1 + 0.45, ty, x, z0 + 0.48, y, 0xffc44d, 0.30);
-            this.spawnSparkBurst(tx, z1 + 0.50, ty, 0xffc44d, 4, 1.6, 10);
+            this.spawnSparkBurst(tx, z1 + 0.48, ty, 0xffc44d, 4, 1.5, 9);
+            this.triggerLight(tx, z1 + 0.48, ty, 0x32e6ff, 1.4, 0.12);
           } else if (resKind === ResourceKind.Flux) {
             this.spawnRing(tx, z1 + 0.22, ty, 0.75, 0x32e6ff, 0.38);
             this.spawnRing(tx, z1 + 0.55, ty, 0.52, 0x72f2ff, 0.34);
             this.spawnTracer(tx, z1 + 0.25, ty, x, z0 + 0.65, y, 0x32e6ff, 0.32);
           } else {
-            this.spawnTracer(x - 0.16, z0 + 0.48, y, tx + 0.18, z1 + 0.62, ty, 0xffd970, 0.30);
-            this.spawnTracer(x + 0.16, z0 + 0.48, y, tx - 0.18, z1 + 0.62, ty, 0x32e6ff, 0.30);
-            this.spawnTracer(x, z0 + 0.95, y, tx, z1 + 1.05, ty, 0xe04dff, 0.34);
+            this.spawnSparkBurst(tx, z1 + 1.10, ty, 0xe04dff, 3, 1.4, 8);
+            this.spawnSparkBurst(tx, z1 + 0.85, ty, 0x42ecff, 2, 1.2, 8);
           }
         } else {
           // Xenovir Spore Forager: corrosive acid / gill-vent siphon / bio-harmonic tendrils
@@ -2158,11 +2159,27 @@ export class RtsRenderer {
       resonancePrism.visible = false;
       model.add(aClone);
 
-      const ferriteBeamL = mkLocalBeam(0x32e6ff, 0.024, 0.90);
-      const ferriteBeamR = mkLocalBeam(0x32e6ff, 0.024, 0.90);
+      const ferriteBeamLCore = mkLocalBeam(0xd8fcff, 0.005, 0.95);
+      const ferriteBeamLGlow = mkLocalBeam(0x22e0ff, 0.013, 0.26);
+      const ferriteBeamRCore = mkLocalBeam(0xd8fcff, 0.005, 0.95);
+      const ferriteBeamRGlow = mkLocalBeam(0x22e0ff, 0.013, 0.26);
+
+      const flareGeo = new THREE.SphereGeometry(0.032, 8, 6);
+      const flareMat = new THREE.MeshBasicMaterial({
+        color: 0x7af6ff,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ferriteFlareL = new THREE.Mesh(flareGeo, flareMat);
+      const ferriteFlareR = new THREE.Mesh(flareGeo, flareMat);
+      ferriteFlareL.visible = false;
+      ferriteFlareR.visible = false;
+      modelRoot.add(ferriteFlareL, ferriteFlareR);
 
       const ferriteStream = new THREE.Group();
-      const streamGeo = new THREE.OctahedronGeometry(0.055, 0);
+      const streamGeo = new THREE.OctahedronGeometry(0.03, 0);
       const streamMat = new THREE.MeshStandardMaterial({
         color: 0xf0b242,
         emissive: 0xa86814,
@@ -2192,37 +2209,85 @@ export class RtsRenderer {
       plasmaVortex.visible = false;
       model.add(plasmaVortex);
 
-      const plasmaCoreGlow = new THREE.Mesh(
-        new THREE.SphereGeometry(0.22, 12, 10),
-        new THREE.MeshBasicMaterial({
-          color: 0x62f2ff,
+      // 10 wireframe lattice segments (6 arm-to-cradle + 4 cradle-to-crystal)
+      const latticeSegCount = 10;
+      const latticeGeo = new THREE.BufferGeometry();
+      latticeGeo.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(latticeSegCount * 2 * 3), 3),
+      );
+      latticeGeo.setAttribute(
+        'color',
+        new THREE.BufferAttribute(new Float32Array(latticeSegCount * 2 * 3), 3),
+      );
+      const resonanceLattice = new THREE.LineSegments(
+        latticeGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
           transparent: true,
-          opacity: 0.45,
+          opacity: 0.78,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
       );
-      plasmaCoreGlow.position.set(0, 0.82, 0);
-      plasmaCoreGlow.visible = false;
-      model.add(plasmaCoreGlow);
+      resonanceLattice.visible = false;
+      modelRoot.add(resonanceLattice);
 
-      const resonanceWireL = mkLocalBeam(0xffd970, 0.016, 0.82);
-      const resonanceWireR = mkLocalBeam(0x32e6ff, 0.016, 0.82);
-      const resonanceHarmonicBeam = mkLocalBeam(0xe04dff, 0.036, 0.88);
+      // Two dynamic 12-segment harmonic strands from dorsal crystal to spire
+      const arcSegs = 12;
+      const mkHarmonicArc = (color: number, opacity: number) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute(
+          'position',
+          new THREE.BufferAttribute(new Float32Array((arcSegs + 1) * 3), 3),
+        );
+        const line = new THREE.Line(
+          g,
+          new THREE.LineBasicMaterial({
+            color,
+            transparent: true,
+            opacity,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        line.visible = false;
+        modelRoot.add(line);
+        return line;
+      };
+      const resonanceArcMagenta = mkHarmonicArc(0xf264ff, 0.95);
+      const resonanceArcCyan = mkHarmonicArc(0x42ecff, 0.62);
+
+      const resonanceSpireFlare = new THREE.Mesh(
+        new THREE.SphereGeometry(0.038, 8, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xf062ff,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      resonanceSpireFlare.visible = false;
+      modelRoot.add(resonanceSpireFlare);
 
       harvesterRig = {
         axiom: {
           ferriteHalo,
-          ferriteBeamL,
-          ferriteBeamR,
+          ferriteBeamLCore,
+          ferriteBeamLGlow,
+          ferriteBeamRCore,
+          ferriteBeamRGlow,
+          ferriteFlareL,
+          ferriteFlareR,
           ferriteStream,
           plasmaRings,
           plasmaVortex,
-          plasmaCoreGlow,
           resonancePrism,
-          resonanceWireL,
-          resonanceWireR,
-          resonanceHarmonicBeam,
+          resonanceLattice,
+          resonanceArcMagenta,
+          resonanceArcCyan,
+          resonanceSpireFlare,
         },
       };
     } else if (kind === UnitKind.SporeForager) {
@@ -2523,6 +2588,18 @@ export class RtsRenderer {
       if (vis.weapon) {
         vis.weapon.position.x = (kind === UnitKind.Valkyrie ? 0.35 : kind === UnitKind.ScavengerRig ? 0.48 : 0.24) - vis.recoil;
       }
+      // Compute hoverBob before harvester targeting so 3D beam endpoints match rendered transforms
+      const hoverBob =
+        kind === UnitKind.VectorDrone ||
+        kind === UnitKind.Tessera ||
+        kind === UnitKind.NaniteWeaver ||
+        kind === UnitKind.VesperSlinger ||
+        kind === UnitKind.FabricatorDrone
+          ? Math.sin(elapsedSec * 4.2 + id) * 0.04
+          : !vis.mixer && isMoving
+            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.028
+            : 0;
+
       // Reset procedural harvester body transforms every frame before applying active animation
       let harvOffsetX = 0;
       let harvOffsetY = 0;
@@ -2544,11 +2621,10 @@ export class RtsRenderer {
         }
         const fillRatio = vis.harvestFill;
 
-        // Find nearest matching resource node in local modelRoot space for accurate 60fps beam targeting
-        const localTarget = new THREE.Vector3(1.5, 0.5, 0);
+        // Find nearest matching resource node for exact 60fps 3D beam targeting
+        let foundNode: RenderedResourceInfo | undefined;
         if (isActive) {
           let bestDist2 = 6.5 * 6.5;
-          let found: RenderedResourceInfo | undefined;
           for (const r of this.lastResources.values()) {
             if (r.kind !== resCode - 1) continue;
             const ddx = r.x - ix;
@@ -2556,18 +2632,30 @@ export class RtsRenderer {
             const d2 = ddx * ddx + ddy * ddy;
             if (d2 < bestDist2) {
               bestDist2 = d2;
-              found = r;
+              foundNode = r;
             }
           }
-          if (found) {
-            const wx = found.x - ix;
-            const wz = found.y - iy;
-            const cosF = Math.cos(facing);
-            const sinF = Math.sin(facing);
-            // Transform world delta into modelRoot local space (modelRoot.rotation.y = -facing)
-            localTarget.set(wx * cosF + wz * sinF, 0.55, -wx * sinF + wz * cosF);
-          }
         }
+
+        const worldToModelLocal = (
+          wx: number,
+          wy: number,
+          wz: number,
+          offX: number,
+          offY: number,
+          pitchZ: number,
+          yawExtra: number,
+        ): THREE.Vector3 => {
+          const v = new THREE.Vector3(
+            wx - ix - offX,
+            wy - iz - hoverBob - offY,
+            wz - iy,
+          );
+          const invQ = new THREE.Quaternion()
+            .setFromEuler(new THREE.Euler(0, -facing + yawExtra, pitchZ, 'XYZ'))
+            .invert();
+          return v.applyQuaternion(invQ);
+        };
 
         // Body anchors were authored on the unscaled GLB. Map them onto the fitted mesh.
         const anchor = (x: number, y: number, z: number) =>
@@ -2626,7 +2714,7 @@ export class RtsRenderer {
           }
           v.plasmaShroud.visible = isActive && resCode === 2;
           if (v.plasmaShroud.visible) {
-            harvPitchZ = -0.04 + Math.sin(elapsedSec * 5 + id) * 0.025;
+            harvPitchZ = -0.015 + Math.sin(elapsedSec * 5 + id) * 0.012;
           }
 
           v.resonanceCage.visible = resCode === 3;
@@ -2646,7 +2734,18 @@ export class RtsRenderer {
           if (isActive && resCode === 3) {
             harvPitchZ = 0.03 + Math.sin(elapsedSec * 4 + id) * 0.02;
             const rail = anchor(1.36, 0.44, 0);
-            placeBeam(v.resonanceBeam, rail.x, rail.y, rail.z, localTarget.x, localTarget.y + 0.35, localTarget.z);
+            const target = foundNode
+              ? worldToModelLocal(
+                  foundNode.x,
+                  foundNode.z + 0.85 * foundNode.radius,
+                  foundNode.y,
+                  harvOffsetX,
+                  harvOffsetY,
+                  harvPitchZ,
+                  harvYawExtra,
+                )
+              : new THREE.Vector3(1.2, 0.72, 0);
+            placeBeam(v.resonanceBeam, rail.x, rail.y, rail.z, target.x, target.y, target.z);
           } else {
             v.resonanceBeam.visible = false;
           }
@@ -2659,32 +2758,65 @@ export class RtsRenderer {
             harvOffsetY = 0.48 * vis.bodyFit;
             harvPitchZ = -0.18;
             harvYawExtra = Math.sin(elapsedSec * 1.6 + id) * 0.10;
-            const sweep = Math.sin(elapsedSec * 3.2 + id) * 0.32;
-            const beamL = anchor(0.68, 0.36, 0.46);
-            const beamR = anchor(0.68, 0.36, -0.46);
-            const home = anchor(0.1, 0.16, 0);
-            placeBeam(a.ferriteBeamL, beamL.x, beamL.y, beamL.z, localTarget.x, localTarget.y, localTarget.z + sweep);
-            placeBeam(a.ferriteBeamR, beamR.x, beamR.y, beamR.z, localTarget.x, localTarget.y, localTarget.z - sweep);
+            let oreTarget: THREE.Vector3;
+            if (foundNode) {
+              const dx = foundNode.x - ix;
+              const dz = foundNode.y - iy;
+              const dist = Math.hypot(dx, dz);
+              const pullDist = 0.32 * foundNode.radius;
+              const pull = dist > pullDist + 0.05 ? pullDist / dist : 0;
+              oreTarget = worldToModelLocal(
+                foundNode.x - dx * pull,
+                foundNode.z + 0.45 * foundNode.radius,
+                foundNode.y - dz * pull,
+                harvOffsetX,
+                harvOffsetY,
+                harvPitchZ,
+                harvYawExtra,
+              );
+            } else {
+              oreTarget = new THREE.Vector3(1.1, 0.36, 0);
+            }
+            const sweep = Math.sin(elapsedSec * 3.2 + id) * 0.08;
+            const hitL = new THREE.Vector3(oreTarget.x, oreTarget.y, oreTarget.z + sweep);
+            const hitR = new THREE.Vector3(oreTarget.x, oreTarget.y, oreTarget.z - sweep * 0.8);
+            const armL = anchor(0.69, 0.185, 0.45);
+            const armR = anchor(0.69, 0.185, -0.45);
+            const home = anchor(0.05, 0.12, 0);
+            placeBeam(a.ferriteBeamLCore, armL.x, armL.y, armL.z, hitL.x, hitL.y, hitL.z);
+            placeBeam(a.ferriteBeamLGlow, armL.x, armL.y, armL.z, hitL.x, hitL.y, hitL.z);
+            placeBeam(a.ferriteBeamRCore, armR.x, armR.y, armR.z, hitR.x, hitR.y, hitR.z);
+            placeBeam(a.ferriteBeamRGlow, armR.x, armR.y, armR.z, hitR.x, hitR.y, hitR.z);
+            a.ferriteFlareL.visible = true;
+            a.ferriteFlareR.visible = true;
+            a.ferriteFlareL.position.copy(hitL);
+            a.ferriteFlareR.position.copy(hitR);
+            const flScale = 0.85 + Math.sin(elapsedSec * 24 + id) * 0.25;
+            a.ferriteFlareL.scale.setScalar(flScale);
+            a.ferriteFlareR.scale.setScalar(flScale);
             a.ferriteStream.visible = true;
             for (let k = 0; k < a.ferriteStream.children.length; k++) {
               const t = (elapsedSec * 1.2 + k / a.ferriteStream.children.length) % 1;
               const child = a.ferriteStream.children[k];
               child.position.set(
-                THREE.MathUtils.lerp(localTarget.x, home.x, t),
-                THREE.MathUtils.lerp(localTarget.y - 0.1, home.y, t) + Math.sin(t * Math.PI) * 0.25,
-                THREE.MathUtils.lerp(localTarget.z, home.z, t) + Math.sin(t * 8 + k) * 0.12,
+                THREE.MathUtils.lerp(oreTarget.x, home.x, t),
+                THREE.MathUtils.lerp(oreTarget.y - 0.04, home.y, t) + Math.sin(t * Math.PI) * 0.16,
+                THREE.MathUtils.lerp(oreTarget.z, home.z, t) + Math.sin(t * 8 + k) * 0.07,
               );
               child.rotation.y += dt * 3;
             }
           } else {
-            a.ferriteBeamL.visible = false;
-            a.ferriteBeamR.visible = false;
+            a.ferriteBeamLCore.visible = false;
+            a.ferriteBeamLGlow.visible = false;
+            a.ferriteBeamRCore.visible = false;
+            a.ferriteBeamRGlow.visible = false;
+            a.ferriteFlareL.visible = false;
+            a.ferriteFlareR.visible = false;
             a.ferriteStream.visible = false;
           }
 
           a.plasmaRings.visible = isActive && resCode === 2;
           a.plasmaVortex.visible = isActive && resCode === 2;
-          a.plasmaCoreGlow.visible = isActive && resCode === 2;
           if (isActive && resCode === 2) {
             harvOffsetY = 1.25 * vis.bodyFit;
             a.plasmaVortex.rotation.y += dt * 5.5;
@@ -2692,26 +2824,128 @@ export class RtsRenderer {
               const rp = 1.0 + Math.sin(elapsedSec * 6.5 - k * 1.4 + id) * 0.16;
               a.plasmaRings.children[k].scale.set(rp, rp, 1);
             }
-            const cp = 1.0 + Math.sin(elapsedSec * 9 + id) * 0.18;
-            a.plasmaCoreGlow.scale.setScalar(cp);
           }
 
-          a.resonancePrism.visible = isActive && resCode === 3;
+          a.resonancePrism.visible = resCode === 3;
+          if (resCode === 3 && !isActive) {
+            a.resonancePrism.rotation.y += dt * 1.8;
+            a.resonancePrism.position.set(0.80, 0.42, 0);
+          }
           if (isActive && resCode === 3) {
             harvOffsetY = 0.60 * vis.bodyFit;
             a.resonancePrism.rotation.y += dt * 1.8;
-            a.resonancePrism.position.y = 0.46 + Math.sin(elapsedSec * 4.5 + id) * 0.05;
-            const wireL = anchor(0.68, 0.36, 0.46);
-            const wireR = anchor(0.68, 0.36, -0.46);
-            const cradle = anchor(0.92, a.resonancePrism.position.y, 0);
-            const crown = anchor(0, 0.85, 0);
-            placeBeam(a.resonanceWireL, wireL.x, wireL.y, wireL.z, cradle.x, cradle.y, cradle.z);
-            placeBeam(a.resonanceWireR, wireR.x, wireR.y, wireR.z, cradle.x, cradle.y, cradle.z);
-            placeBeam(a.resonanceHarmonicBeam, crown.x, crown.y, crown.z, localTarget.x, localTarget.y + 0.65, localTarget.z);
+            const cx = 0.92;
+            const cy = 0.36 + Math.sin(elapsedSec * 4.5 + id) * 0.04;
+            a.resonancePrism.position.set(cx, cy, 0);
+
+            const armL = anchor(0.69, 0.185, 0.45);
+            const armR = anchor(0.69, 0.185, -0.45);
+            const crTop = anchor(cx, cy + 0.24, 0);
+            const crBot = anchor(cx, cy - 0.24, 0);
+            const crL = anchor(cx, cy, 0.18);
+            const crR = anchor(cx, cy, -0.18);
+            const crown = anchor(0, 0.80, 0);
+
+            const spireTarget = foundNode
+              ? worldToModelLocal(
+                  foundNode.x,
+                  foundNode.z + 1.20 * foundNode.radius,
+                  foundNode.y,
+                  harvOffsetX,
+                  harvOffsetY,
+                  harvPitchZ,
+                  harvYawExtra,
+                )
+              : new THREE.Vector3(1.25, 0.88, 0);
+            const cryBase = foundNode
+              ? worldToModelLocal(
+                  foundNode.x,
+                  foundNode.z + 0.50 * foundNode.radius,
+                  foundNode.y,
+                  harvOffsetX,
+                  harvOffsetY,
+                  harvPitchZ,
+                  harvYawExtra,
+                )
+              : new THREE.Vector3(1.15, 0.28, 0);
+            const cryMid = foundNode
+              ? worldToModelLocal(
+                  foundNode.x,
+                  foundNode.z + 0.85 * foundNode.radius,
+                  foundNode.y,
+                  harvOffsetX,
+                  harvOffsetY,
+                  harvPitchZ,
+                  harvYawExtra,
+                )
+              : new THREE.Vector3(1.15, 0.54, 0);
+
+            // Update wireframe containment lattice (arm tips -> cradle -> crystal)
+            const latPos = a.resonanceLattice.geometry.getAttribute('position') as THREE.BufferAttribute;
+            const latCol = a.resonanceLattice.geometry.getAttribute('color') as THREE.BufferAttribute;
+            const cCyan = [0.26, 0.93, 1.0];
+            const cGold = [1.0, 0.85, 0.44];
+            let si = 0;
+            const writeSeg = (
+              p0: THREE.Vector3, c0: number[],
+              x1: number, y1: number, z1: number, c1: number[],
+            ) => {
+              latPos.setXYZ(si, p0.x, p0.y, p0.z);
+              latCol.setXYZ(si, c0[0], c0[1], c0[2]);
+              si++;
+              latPos.setXYZ(si, x1, y1, z1);
+              latCol.setXYZ(si, c1[0], c1[1], c1[2]);
+              si++;
+            };
+            // Left arm -> cradle
+            writeSeg(armL, cCyan, crTop.x, crTop.y, crTop.z, cGold);
+            writeSeg(armL, cCyan, crBot.x, crBot.y, crBot.z, cGold);
+            writeSeg(armL, cCyan, crL.x, crL.y, crL.z, cGold);
+            // Right arm -> cradle
+            writeSeg(armR, cCyan, crTop.x, crTop.y, crTop.z, cGold);
+            writeSeg(armR, cCyan, crBot.x, crBot.y, crBot.z, cGold);
+            writeSeg(armR, cCyan, crR.x, crR.y, crR.z, cGold);
+            // Cradle -> crystal base/lower spire
+            writeSeg(crTop, cGold, cryMid.x, cryMid.y, cryMid.z, cCyan);
+            writeSeg(crBot, cGold, cryBase.x, cryBase.y, cryBase.z, cCyan);
+            writeSeg(crL, cGold, cryBase.x, cryBase.y, cryBase.z + 0.06, cCyan);
+            writeSeg(crR, cGold, cryBase.x, cryBase.y, cryBase.z - 0.06, cCyan);
+            latPos.needsUpdate = true;
+            latCol.needsUpdate = true;
+            a.resonanceLattice.visible = true;
+
+            // Update twin crackling harmonic resonance arcs (dorsal crystal -> floating spire)
+            const arcDir = spireTarget.clone().sub(crown);
+            const upRef = Math.abs(arcDir.clone().normalize().y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+            const perpA = arcDir.clone().cross(upRef).normalize();
+            const perpB = arcDir.clone().cross(perpA).normalize();
+            const updateArc = (line: THREE.Line, amp: number, freq: number, phaseShift: number) => {
+              const attr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+              const segs = attr.count - 1;
+              for (let k = 0; k <= segs; k++) {
+                const t = k / segs;
+                const env = Math.sin(t * Math.PI);
+                const waveA = Math.sin(t * freq + elapsedSec * 14 + phaseShift + id) * amp * env;
+                const waveB = Math.cos(t * (freq * 1.4) - elapsedSec * 18 + phaseShift * 1.7) * (amp * 0.65) * env;
+                const px = THREE.MathUtils.lerp(crown.x, spireTarget.x, t) + perpA.x * waveA + perpB.x * waveB;
+                const py = THREE.MathUtils.lerp(crown.y, spireTarget.y, t) + perpA.y * waveA + perpB.y * waveB;
+                const pz = THREE.MathUtils.lerp(crown.z, spireTarget.z, t) + perpA.z * waveA + perpB.z * waveB;
+                attr.setXYZ(k, px, py, pz);
+              }
+              attr.needsUpdate = true;
+              line.visible = true;
+            };
+            updateArc(a.resonanceArcMagenta, 0.048, 11.0, 0);
+            updateArc(a.resonanceArcCyan, 0.064, 15.0, 2.2);
+
+            a.resonanceSpireFlare.position.copy(spireTarget);
+            a.resonanceSpireFlare.scale.setScalar(0.85 + Math.sin(elapsedSec * 20 + id) * 0.28);
+            a.resonanceSpireFlare.visible = true;
           } else {
-            a.resonanceWireL.visible = false;
-            a.resonanceWireR.visible = false;
-            a.resonanceHarmonicBeam.visible = false;
+            a.resonanceLattice.visible = false;
+            a.resonanceArcMagenta.visible = false;
+            a.resonanceArcCyan.visible = false;
+            a.resonanceSpireFlare.visible = false;
           }
         } else if (vis.harvesterRig.xenovir) {
           const x = vis.harvesterRig.xenovir;
@@ -2776,8 +3010,30 @@ export class RtsRenderer {
               const wave = Math.sin(elapsedSec * 7 + id) * 0.14;
               const tendL = anchor(0.76, 0.56, 0.14);
               const tendR = anchor(0.76, 0.56, -0.14);
-              placeBeam(x.tendrilL, tendL.x, tendL.y, tendL.z, localTarget.x, localTarget.y + 0.65, localTarget.z + wave);
-              placeBeam(x.tendrilR, tendR.x, tendR.y, tendR.z, localTarget.x, localTarget.y + 0.45, localTarget.z - wave);
+              const tL = foundNode
+                ? worldToModelLocal(
+                    foundNode.x,
+                    foundNode.z + 0.82 * foundNode.radius,
+                    foundNode.y,
+                    harvOffsetX,
+                    harvOffsetY,
+                    harvPitchZ,
+                    harvYawExtra,
+                  )
+                : new THREE.Vector3(1.1, 0.72, 0);
+              const tR = foundNode
+                ? worldToModelLocal(
+                    foundNode.x,
+                    foundNode.z + 0.56 * foundNode.radius,
+                    foundNode.y,
+                    harvOffsetX,
+                    harvOffsetY,
+                    harvPitchZ,
+                    harvYawExtra,
+                  )
+                : new THREE.Vector3(1.1, 0.48, 0);
+              placeBeam(x.tendrilL, tendL.x, tendL.y, tendL.z, tL.x, tL.y, tL.z + wave);
+              placeBeam(x.tendrilR, tendR.x, tendR.y, tendR.z, tR.x, tR.y, tR.z - wave);
               const dp = 1.0 + Math.sin(elapsedSec * 9 + id) * 0.22;
               x.dorsalGlow.scale.setScalar(dp);
             } else {
@@ -2831,16 +3087,6 @@ export class RtsRenderer {
         vis.mixer.update(dt);
       }
 
-      const hoverBob =
-        kind === UnitKind.VectorDrone ||
-        kind === UnitKind.Tessera ||
-        kind === UnitKind.NaniteWeaver ||
-        kind === UnitKind.VesperSlinger ||
-        kind === UnitKind.FabricatorDrone
-          ? Math.sin(elapsedSec * 4.2 + id) * 0.04
-          : !vis.mixer && isMoving
-            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.028
-            : 0;
       vis.modelRoot.position.set(harvOffsetX, hoverBob + harvOffsetY, 0);
       vis.modelRoot.rotation.z = harvPitchZ;
       vis.modelRoot.rotation.y = -facing + harvYawExtra;

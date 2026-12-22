@@ -1281,20 +1281,12 @@ mod tests {
     fn test_axiom_wireless_siphon_harvesting() {
         let mut sim = Simulation::new(1, 0, 202);
         let init_flux = sim.economies[0].flux;
-        let mut saw_mesh_link = false;
-        for _ in 0..480 {
+        for _ in 0..600 {
             sim.step();
-            if !sim.mesh_links.is_empty() {
-                saw_mesh_link = true;
-            }
         }
         assert!(
             sim.economies[0].flux > init_flux,
-            "FabricatorDrones should wirelessly stream Flux directly"
-        );
-        assert!(
-            saw_mesh_link,
-            "FabricatorDrones should emit MeshLink transfer beams to HQ"
+            "FabricatorDrones should harvest Flux and return it to HQ"
         );
     }
 
