@@ -1,4 +1,4 @@
-export const UNIT_STRIDE = 20;
+export const UNIT_STRIDE = 21;
 export const PROJ_STRIDE = 10;
 export const EVENT_STRIDE = 8;
 export const OBSTACLE_STRIDE = 4;

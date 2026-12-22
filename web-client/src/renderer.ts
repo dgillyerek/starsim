@@ -2482,6 +2482,19 @@ export class RtsRenderer {
     this.syncResources(resData, resCount, elapsedSec, dt);
     this.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
 
+    // Lowest unit id owns the siphon visual if two snapshots ever name the same node.
+    const harvestOwner = new Map<number, number>();
+    for (let i = 0; i < unitCount; i++) {
+      const off = i * UNIT_STRIDE;
+      const id = Math.round(unitData[off]);
+      const kind = Math.round(unitData[off + 2]);
+      const formMode = Math.round(unitData[off + 18]);
+      const harvestNodeId = Math.round(unitData[off + 20] ?? 0);
+      if (!isHarvesterKind(kind) || formMode < 11 || formMode > 13 || harvestNodeId <= 0) continue;
+      const prev = harvestOwner.get(harvestNodeId);
+      if (prev === undefined || id < prev) harvestOwner.set(harvestNodeId, id);
+    }
+
     for (let i = 0; i < unitCount; i++) {
       const off = i * UNIT_STRIDE;
       const id = Math.round(unitData[off]);
@@ -2504,6 +2517,7 @@ export class RtsRenderer {
       const orderFlag = Math.round(unitData[off + 17]);
       const formMode = Math.round(unitData[off + 18]);
       const meshLinks = Math.round(unitData[off + 19]);
+      const harvestNodeId = Math.round(unitData[off + 20] ?? 0);
 
       aliveIds.add(id);
 
@@ -2623,8 +2637,14 @@ export class RtsRenderer {
       let harvYawExtra = 0;
 
       if (vis.harvesterRig && isHarvesterKind(kind)) {
-        const isActive = formMode >= 11 && formMode <= 13;
-        const resCode = isActive ? formMode - 10 : formMode; // 1=Alloy, 2=Flux, 3=Resonance, 0=Idle
+        const claimedActive = formMode >= 11 && formMode <= 13;
+        const exclusive =
+          claimedActive &&
+          harvestNodeId > 0 &&
+          harvestOwner.get(harvestNodeId) === id &&
+          this.lastResources.has(harvestNodeId);
+        const isActive = exclusive;
+        const resCode = isActive ? formMode - 10 : formMode >= 11 && formMode <= 13 ? 0 : formMode; // 1=Alloy, 2=Flux, 3=Resonance, 0=Idle
         if (abilityCdRatio > 0.005) {
           vis.harvestFill = THREE.MathUtils.clamp(abilityCdRatio, 0, 1);
         } else if (isActive) {
@@ -2637,19 +2657,12 @@ export class RtsRenderer {
         }
         const fillRatio = vis.harvestFill;
 
-        // Find nearest matching resource node for exact 60fps 3D beam targeting
+        // Aim beams at the node the simulation says this harvester occupies.
         let foundNode: RenderedResourceInfo | undefined;
         if (isActive) {
-          let bestDist2 = 6.5 * 6.5;
-          for (const r of this.lastResources.values()) {
-            if (r.kind !== resCode - 1) continue;
-            const ddx = r.x - ix;
-            const ddy = r.y - iy;
-            const d2 = ddx * ddx + ddy * ddy;
-            if (d2 < bestDist2) {
-              bestDist2 = d2;
-              foundNode = r;
-            }
+          const assigned = this.lastResources.get(harvestNodeId);
+          if (assigned && assigned.kind === resCode - 1) {
+            foundNode = assigned;
           }
         }
 

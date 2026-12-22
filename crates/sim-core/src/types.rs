@@ -518,6 +518,9 @@ pub struct ResourceNode {
     pub amount: i32,
     pub max_amount: i32,
     pub claimed_by_building: Option<u32>,
+    /// Unit id of the single harvester holding this node. At most one harvester
+    /// may occupy a node at a time; waiters keep a Gather order but do not claim.
+    pub occupied_by: Option<u32>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -885,6 +888,8 @@ pub struct Unit {
     pub carry_amount: i32,
     pub harvest_ticks: u16,
     pub harvest_node_id: Option<u32>,
+    /// Locked wait-ring angle while queued outside an occupied node. `-1` when unset.
+    pub harvest_wait_angle: i32,
 }
 
 impl Unit {
@@ -934,6 +939,7 @@ impl Unit {
             carry_amount: 0,
             harvest_ticks: 0,
             harvest_node_id: None,
+            harvest_wait_angle: -1,
         }
     }
 

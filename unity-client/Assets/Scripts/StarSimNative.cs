@@ -9,7 +9,7 @@ namespace StarSim
     {
         private const string DllName = "sim_abi";
 
-        public const int UnitStride = 20;
+        public const int UnitStride = 21; // [20] = active harvest node id (0 if not attached)
         public const int ProjStride = 10;
         public const int EventStride = 8;
         public const int ZoneStride = 6;
