@@ -87,7 +87,22 @@ impl AbiState {
                 0.0
             };
             let max_cd = stats.ability_cooldown_ticks.max(1) as f32;
-            let ability_cd_ratio = (u.ability_cooldown as f32 / max_cd).clamp(0.0, 1.0);
+            let ability_cd_ratio = if u.kind.is_harvester() {
+                if u.carry_amount > 0 {
+                    1.0
+                } else if u.harvest_ticks > 0 {
+                    let full_ticks = match u.kind {
+                        sim_core::types::UnitKind::ScavengerRig => 135.0,
+                        sim_core::types::UnitKind::SporeForager => 120.0,
+                        _ => 60.0,
+                    };
+                    (u.harvest_ticks as f32 / full_ticks).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            } else {
+                (u.ability_cooldown as f32 / max_cd).clamp(0.0, 1.0)
+            };
             let order_flag = match u.order {
                 Order::HoldPosition => 1.0,
                 Order::AttackMove { .. } => 2.0,
@@ -99,6 +114,17 @@ impl AbiState {
             let form_or_cargo = if u.kind.is_harvester() {
                 if u.carry_amount > 0 {
                     u.carry_kind.map(|k| (k as u8 + 1) as f32).unwrap_or(1.0)
+                } else if u.harvest_ticks > 0 {
+                    if let Order::Gather { node_id } = u.order {
+                        self.sim
+                            .resources
+                            .iter()
+                            .find(|r| r.id == node_id)
+                            .map(|r| (r.kind as u8 + 11) as f32)
+                            .unwrap_or(11.0)
+                    } else {
+                        11.0
+                    }
                 } else {
                     0.0
                 }

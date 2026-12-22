@@ -1281,21 +1281,20 @@ mod tests {
     fn test_axiom_wireless_siphon_harvesting() {
         let mut sim = Simulation::new(1, 0, 202);
         let init_flux = sim.economies[0].flux;
+        let mut saw_mesh_link = false;
         for _ in 0..480 {
             sim.step();
+            if !sim.mesh_links.is_empty() {
+                saw_mesh_link = true;
+            }
         }
-        let pylons = sim
-            .buildings
-            .iter()
-            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::SiphonPylon)
-            .count();
-        assert!(
-            pylons >= 2,
-            "Axiom FabricatorDrones should deploy SiphonPylons"
-        );
         assert!(
             sim.economies[0].flux > init_flux,
-            "SiphonPylons should wirelessly stream Flux"
+            "FabricatorDrones should wirelessly stream Flux directly"
+        );
+        assert!(
+            saw_mesh_link,
+            "FabricatorDrones should emit MeshLink transfer beams to HQ"
         );
     }
 
@@ -1306,22 +1305,13 @@ mod tests {
         for _ in 0..480 {
             sim.step();
         }
-        let tendrils = sim
-            .buildings
-            .iter()
-            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::BloomTendril)
-            .count();
-        assert!(
-            tendrils >= 2,
-            "Xenovir SporeForagers should root BloomTendrils"
-        );
         assert!(
             sim.economies[0].resonance > init_res,
-            "BloomTendrils should harvest Resonance"
+            "SporeForagers should directly harvest & return Resonance"
         );
         assert!(
             !sim.zones.is_empty(),
-            "BloomTendrils should emit BioBloom zones"
+            "SporeForagers should seed BioBloom zones while feeding"
         );
     }
 

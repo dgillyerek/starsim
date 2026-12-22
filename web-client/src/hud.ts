@@ -46,9 +46,9 @@ const FACTIONS = [
 ];
 
 const HARVEST_STYLE_BADGES: Record<number, string> = {
-  [Faction.Vanguard]: 'Shuttle Rigs',
-  [Faction.Axiom]: 'Wireless Siphons',
-  [Faction.Xenovir]: 'Bio-Bloom Tendrils',
+  [Faction.Vanguard]: 'Modular Rigs',
+  [Faction.Axiom]: 'Field Extractors',
+  [Faction.Xenovir]: 'Bio-Foragers',
 };
 
 const UNIT_NAMES: Record<number, string> = {

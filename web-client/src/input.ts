@@ -761,7 +761,7 @@ export function describeSelection(
     matched++;
     hpSum += u.hpRatio;
     counts[u.kind] = (counts[u.kind] ?? 0) + 1;
-    if (u.buffActive || u.formMode === 1) buffActive = true;
+    if (u.buffActive || (!isHarvesterKind(u.kind) && u.formMode === 1)) buffActive = true;
     if (u.abilityCdRatio <= 0.02 && ABILITY_LABELS[u.kind]) readyCount++;
     if (ABILITY_LABELS[u.kind] && counts[u.kind] > bestCount) {
       bestCount = counts[u.kind];
