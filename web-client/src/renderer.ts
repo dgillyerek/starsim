@@ -1748,7 +1748,7 @@ export class RtsRenderer {
         } else {
           // Xenovir Spore Forager: corrosive acid / gill-vent siphon / bio-harmonic tendrils
           if (resKind === ResourceKind.Alloy) {
-            this.spawnRing(tx, z1 + 0.18, ty, 0.80, 0x28f0c8, 0.40);
+            this.spawnRing(tx, z1 + 0.18, ty, 0.62, 0x28f0c8, 0.40);
             this.spawnSparkBurst(tx, z1 + 0.42, ty, 0xffaa2b, 5, 2.1, 11);
           } else if (resKind === ResourceKind.Flux) {
             this.spawnTracer(tx, z1 + 0.40, ty, x, z0 + 0.52, y, 0x30e8ff, 0.30);
@@ -2293,24 +2293,40 @@ export class RtsRenderer {
     } else if (kind === UnitKind.SporeForager) {
       const xPrefab = this.harvestPrefabs.get('xenovir_harvest');
       const xClone = xPrefab ? xPrefab.clone(true) : new THREE.Group();
-      const abdomenGlow = xClone.getObjectByName('AbdomenSacs') ?? new THREE.Group();
+      const oldSacs = xClone.getObjectByName('AbdomenSacs');
+      if (oldSacs) oldSacs.visible = false;
       const gillGlow = xClone.getObjectByName('GillVents') ?? new THREE.Group();
 
-      // Clone AbdomenMembrane material per-unit so each Forager shifts color independently
-      let abdomenMat = new THREE.MeshStandardMaterial({
+      // Discreet under-abdomen bioluminescent sacs tucked beneath the rear carapace
+      const abdomenMat = new THREE.MeshStandardMaterial({
         color: 0x1b7a74,
         emissive: 0x104a46,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.30,
         transparent: true,
-        opacity: 0.28,
-        roughness: 0.16,
+        opacity: 0.24,
+        roughness: 0.24,
+        metalness: 0.06,
       });
-      const memMesh = xClone.getObjectByName('AbdomenMembrane') as THREE.Mesh | undefined;
-      if (memMesh && memMesh.isMesh) {
-        memMesh.material = abdomenMat;
+      const abdomenGlow = new THREE.Group();
+      abdomenGlow.position.set(-0.56, 0.31, 0);
+      const podDefs: Array<[number, number, number, number, number, number, number]> = [
+        [0.10, 0.02, 0.125, 0.062, 1.15, 0.85, 0.80],
+        [0.10, 0.02, -0.125, 0.062, 1.15, 0.85, 0.80],
+        [-0.02, 0.00, 0.118, 0.068, 1.20, 0.88, 0.82],
+        [-0.02, 0.00, -0.118, 0.068, 1.20, 0.88, 0.82],
+        [-0.13, -0.01, 0.088, 0.052, 1.15, 0.85, 0.78],
+        [-0.13, -0.01, -0.088, 0.052, 1.15, 0.85, 0.78],
+        [-0.02, -0.045, 0, 0.065, 1.35, 0.72, 0.95],
+      ];
+      for (const [px, py, pz, r, sx, sy, sz] of podDefs) {
+        const pod = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), abdomenMat);
+        pod.position.set(px, py, pz);
+        pod.scale.set(sx, sy, sz);
+        abdomenGlow.add(pod);
       }
       gillGlow.visible = false;
       model.add(xClone);
+      model.add(abdomenGlow);
 
       const acidPool = new THREE.Mesh(
         new THREE.CircleGeometry(0.46, 18),
@@ -2949,21 +2965,21 @@ export class RtsRenderer {
           }
         } else if (vis.harvesterRig.xenovir) {
           const x = vis.harvesterRig.xenovir;
-          const pulse = Math.sin(elapsedSec * 6.5 + id) * (0.04 + fillRatio * 0.06);
+          const pulse = Math.sin(elapsedSec * 5.5 + id) * (0.02 + fillRatio * 0.03);
           const f = fillRatio;
           const emptyCol = new THREE.Color(0x1b7a74);
           const emptyEm = new THREE.Color(0x104a46);
           const applyAbdomenFill = (targetColor: number, targetEmissive: number) => {
             x.abdomenMat.color.copy(emptyCol).lerp(new THREE.Color(targetColor), f);
             x.abdomenMat.emissive.copy(emptyEm).lerp(new THREE.Color(targetEmissive), f);
-            x.abdomenMat.opacity = THREE.MathUtils.lerp(0.25, 0.90, f);
-            x.abdomenMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 2.0, f);
-            const sacScale = THREE.MathUtils.lerp(0.58, 1.38, f) + pulse;
-            x.abdomenGlow.scale.setScalar(sacScale);
+            x.abdomenMat.opacity = THREE.MathUtils.lerp(0.22, 0.78, f);
+            x.abdomenMat.emissiveIntensity = THREE.MathUtils.lerp(0.30, 0.95, f);
+            const sacScale = THREE.MathUtils.lerp(0.68, 1.04, f) + pulse;
+            x.abdomenGlow.scale.set(sacScale, sacScale, sacScale);
           };
 
           if (resCode === 1) {
-            applyAbdomenFill(0xf5b038, 0xd97d1a);
+            applyAbdomenFill(0xd88e22, 0xa85e0e);
             x.acidPool.visible = isActive;
             x.gillGlow.visible = false;
             x.plasmaColumn.visible = false;
@@ -2982,7 +2998,7 @@ export class RtsRenderer {
               x.acidStream.visible = false;
             }
           } else if (resCode === 2) {
-            applyAbdomenFill(0x38eeff, 0x1ac8ff);
+            applyAbdomenFill(0x28d6f0, 0x109ec8);
             x.acidPool.visible = false;
             x.acidStream.visible = false;
             x.gillGlow.visible = isActive;
@@ -2998,7 +3014,7 @@ export class RtsRenderer {
               x.gillGlow.scale.set(1, gp, 1);
             }
           } else if (resCode === 3) {
-            applyAbdomenFill(0xe652ff, 0xc832ff);
+            applyAbdomenFill(0xc83ee8, 0x8e1ec4);
             x.acidPool.visible = false;
             x.acidStream.visible = false;
             x.gillGlow.visible = false;
@@ -3043,9 +3059,9 @@ export class RtsRenderer {
           } else {
             x.abdomenMat.color.copy(emptyCol);
             x.abdomenMat.emissive.copy(emptyEm);
-            x.abdomenMat.opacity = 0.25;
-            x.abdomenMat.emissiveIntensity = 0.45;
-            x.abdomenGlow.scale.setScalar(0.58);
+            x.abdomenMat.opacity = 0.22;
+            x.abdomenMat.emissiveIntensity = 0.30;
+            x.abdomenGlow.scale.setScalar(0.68);
             x.acidPool.visible = false;
             x.acidStream.visible = false;
             x.gillGlow.visible = false;
