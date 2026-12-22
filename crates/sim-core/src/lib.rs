@@ -12,12 +12,12 @@ use economy::{find_building_idx_by_id, find_node_idx_by_id, step_economy};
 use fixed::Fx;
 use scenarios::{setup_matchup, step_ai_director};
 use spatial::SpatialGrid;
-use steering::{MoveIntent, step_movement};
+use steering::{step_movement, MoveIntent};
 use terrain::{is_cliff_blocked, terrain_height};
 use types::{
-    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Building, BuildingKind, Faction, GroundZone,
-    MeshLink, Obstacle, Order, Projectile, ResourceNode, ScenarioState, SimEvent, SimEventKind,
-    TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind, TRAIN_QUEUE_CAP,
+    AttackPhase, Building, BuildingKind, Faction, GroundZone, MeshLink, Obstacle, Order,
+    Projectile, ResourceNode, ScenarioState, SimEvent, SimEventKind, TeamEconomy, TuningParams,
+    Unit, UnitKind, ZoneKind, ARENA_HALF_H, ARENA_HALF_W, TRAIN_QUEUE_CAP,
 };
 
 pub struct Simulation {
@@ -500,7 +500,8 @@ impl Simulation {
         let Some(bi) = find_building_idx_by_id(&self.buildings, building_id) else {
             return false;
         };
-        if self.buildings[bi].team != team || !self.building_accepts_unit(&self.buildings[bi], kind) {
+        if self.buildings[bi].team != team || !self.building_accepts_unit(&self.buildings[bi], kind)
+        {
             return false;
         }
         self.queue_unit_on_building(team, bi, kind)
@@ -542,7 +543,7 @@ impl Simulation {
             if !b.alive {
                 continue;
             }
-            let min_d = radius.add(b.radius).add(Fx::from_ratio(6, 10));
+            let min_d = radius.add(b.radius).add(Fx::from_ratio(45, 100));
             if Fx::within_dist(b.x.sub(x), b.y.sub(y), min_d) {
                 return true;
             }
@@ -551,7 +552,7 @@ impl Simulation {
             if n.amount <= 0 {
                 continue;
             }
-            let min_d = radius.add(n.radius).add(Fx::from_ratio(4, 10));
+            let min_d = radius.add(n.radius).add(Fx::from_ratio(28, 100));
             if Fx::within_dist(n.x.sub(x), n.y.sub(y), min_d) {
                 return true;
             }
@@ -695,8 +696,12 @@ impl Simulation {
                     };
                     let dash_dist = Fx::from_ratio(42, 10);
                     let r = u.kind.stats().radius;
-                    let mut nx = old_x.add(dir_x.mul(dash_dist)).clamp(ARENA_HALF_W.sub(r).neg(), ARENA_HALF_W.sub(r));
-                    let mut ny = old_y.add(dir_y.mul(dash_dist)).clamp(ARENA_HALF_H.sub(r).neg(), ARENA_HALF_H.sub(r));
+                    let mut nx = old_x
+                        .add(dir_x.mul(dash_dist))
+                        .clamp(ARENA_HALF_W.sub(r).neg(), ARENA_HALF_W.sub(r));
+                    let mut ny = old_y
+                        .add(dir_y.mul(dash_dist))
+                        .clamp(ARENA_HALF_H.sub(r).neg(), ARENA_HALF_H.sub(r));
                     (nx, ny) = terrain::resolve_cliff_collision(nx, ny, r);
                     u.x = nx;
                     u.y = ny;
@@ -951,7 +956,10 @@ impl Simulation {
             });
             let mut hit_indices = Vec::new();
             for (ei, e) in self.units.iter().enumerate() {
-                if e.alive && e.team != src_team && Fx::within_dist(e.x.sub(nx), e.y.sub(ny), nova_r) {
+                if e.alive
+                    && e.team != src_team
+                    && Fx::within_dist(e.x.sub(nx), e.y.sub(ny), nova_r)
+                {
                     hit_indices.push(ei);
                 }
             }
@@ -984,8 +992,14 @@ mod tests {
     #[test]
     fn test_sector09_terrain_ramps_and_cliffs() {
         assert_eq!(terrain_height(Fx::ZERO, Fx::ZERO), Fx::ZERO);
-        assert_eq!(terrain_height(Fx::from_int(-46), Fx::ZERO), Fx::from_ratio(32, 10));
-        assert_eq!(terrain_height(Fx::from_int(46), Fx::ZERO), Fx::from_ratio(32, 10));
+        assert_eq!(
+            terrain_height(Fx::from_int(-46), Fx::ZERO),
+            Fx::from_ratio(32, 10)
+        );
+        assert_eq!(
+            terrain_height(Fx::from_int(46), Fx::ZERO),
+            Fx::from_ratio(32, 10)
+        );
         // Diagonal bridge mid (18.4, 18.4) -> diag_u ~ 26.0 -> half height ~ 1.6 & unblocked
         let mid_h = terrain_height(Fx::from_ratio(184, 10), Fx::from_ratio(184, 10));
         assert!(
@@ -993,11 +1007,155 @@ mod tests {
             "Mid diagonal bridge height should be ~1.6, got {:?}",
             mid_h
         );
-        assert!(!terrain::is_cliff_blocked(Fx::from_ratio(184, 10), Fx::from_ratio(184, 10)));
+        assert!(!terrain::is_cliff_blocked(
+            Fx::from_ratio(184, 10),
+            Fx::from_ratio(184, 10)
+        ));
         // Chasm moat at (26, 0) must be blocked
         assert!(terrain::is_cliff_blocked(Fx::from_int(26), Fx::ZERO));
         // N/S crater void at (0, 26) must be blocked
         assert!(terrain::is_cliff_blocked(Fx::ZERO, Fx::from_int(26)));
+    }
+
+    #[test]
+    fn test_sector09_bases_are_tight_and_clear() {
+        let sim = Simulation::new(0, 2, 909);
+        assert_eq!(sim.resources.len(), 34, "Sector 09 keeps 34 resource nodes");
+
+        let overlaps = |ax: Fx, ay: Fx, ar: Fx, bx: Fx, by: Fx, br: Fx| {
+            Fx::within_dist(ax.sub(bx), ay.sub(by), ar.add(br))
+        };
+
+        for n in &sim.resources {
+            assert!(
+                !is_cliff_blocked(n.x, n.y),
+                "Resource {} sits in a cliff at ({}, {})",
+                n.id,
+                n.x.to_f32(),
+                n.y.to_f32()
+            );
+        }
+        for i in 0..sim.resources.len() {
+            for j in (i + 1)..sim.resources.len() {
+                let a = &sim.resources[i];
+                let b = &sim.resources[j];
+                assert!(
+                    !overlaps(a.x, a.y, a.radius, b.x, b.y, b.radius),
+                    "Resources {} and {} overlap",
+                    a.id,
+                    b.id
+                );
+            }
+        }
+
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .unwrap();
+        let main_alloy = sim
+            .resources
+            .iter()
+            .filter(|n| {
+                n.kind == types::ResourceKind::Alloy
+                    && n.x.0 < Fx::from_int(-48).0
+                    && n.y.abs() < Fx::from_int(6)
+            })
+            .count();
+        assert_eq!(main_alloy, 4, "West main keeps a 4-patch alloy crescent");
+        for n in sim
+            .resources
+            .iter()
+            .filter(|n| n.x.0 < Fx::from_int(-48).0 && n.y.abs() < Fx::from_int(6))
+        {
+            let d_sq = Fx::dist_sq_i64(n.x.sub(hq.x), n.y.sub(hq.y));
+            let limit = Fx::from_int(10);
+            let lim_sq = (limit.0 as i64) * (limit.0 as i64);
+            assert!(
+                d_sq < lim_sq,
+                "Main-base node {} drifted away from the HQ",
+                n.id
+            );
+            assert!(
+                !overlaps(n.x, n.y, n.radius, hq.x, hq.y, hq.radius),
+                "Main-base node {} clips the HQ",
+                n.id
+            );
+        }
+
+        for b in sim
+            .buildings
+            .iter()
+            .filter(|b| b.kind != BuildingKind::CommandHQ)
+        {
+            assert!(
+                !is_cliff_blocked(b.x, b.y),
+                "Production building sits in a cliff"
+            );
+            for other in sim.buildings.iter().filter(|o| o.id != b.id) {
+                assert!(
+                    !overlaps(b.x, b.y, b.radius, other.x, other.y, other.radius),
+                    "Buildings {} and {} overlap",
+                    b.id,
+                    other.id
+                );
+            }
+            for n in &sim.resources {
+                assert!(
+                    !overlaps(b.x, b.y, b.radius, n.x, n.y, n.radius),
+                    "Building {} clips resource {}",
+                    b.id,
+                    n.id
+                );
+            }
+        }
+
+        for u in sim
+            .units
+            .iter()
+            .filter(|u| u.kind.is_harvester() && u.team == 0)
+        {
+            let r = u.kind.stats().radius;
+            for b in sim.buildings.iter().filter(|b| b.team == 0) {
+                assert!(
+                    !overlaps(u.x, u.y, r, b.x, b.y, b.radius),
+                    "Harvester {} starts inside building {}",
+                    u.id,
+                    b.id
+                );
+            }
+            for n in &sim.resources {
+                assert!(
+                    !overlaps(u.x, u.y, r, n.x, n.y, n.radius),
+                    "Harvester {} starts inside resource {}",
+                    u.id,
+                    n.id
+                );
+            }
+        }
+
+        let armory = sim
+            .buildings
+            .iter()
+            .find(|b| b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .unwrap();
+        let gantry = sim
+            .buildings
+            .iter()
+            .find(|b| b.team == 0 && b.kind == BuildingKind::StriderGantry)
+            .unwrap();
+        assert_eq!(armory.radius, Fx::from_ratio(186, 100));
+        assert_eq!(gantry.radius, Fx::from_ratio(205, 100));
+        assert!(
+            armory.radius.0 * 100 < hq.radius.0 * 65,
+            "T1/T2 should be under 65% of HQ radius"
+        );
+        assert!(
+            armory.radius.0 * 100 > hq.radius.0 * 55,
+            "T1/T2 should be over 55% of HQ radius"
+        );
+        assert!(gantry.radius.0 * 100 < hq.radius.0 * 65);
+        assert!(gantry.radius.0 * 100 > hq.radius.0 * 55);
     }
 
     #[test]
@@ -1007,10 +1165,34 @@ mod tests {
         sim.obstacles.clear();
         sim.buildings.clear();
 
-        sim.units.push(Unit::new(1, 0, UnitKind::Valkyrie, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0));
-        let mut e1 = Unit::new(2, 1, UnitKind::MawLeviathan, Fx::from_int(4), Fx::ZERO, Fx::ZERO, 2048);
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Valkyrie,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        let mut e1 = Unit::new(
+            2,
+            1,
+            UnitKind::MawLeviathan,
+            Fx::from_int(4),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
         e1.order = Order::HoldPosition;
-        let mut e2 = Unit::new(3, 1, UnitKind::MawLeviathan, Fx::from_int(8), Fx::ZERO, Fx::ZERO, 2048);
+        let mut e2 = Unit::new(
+            3,
+            1,
+            UnitKind::MawLeviathan,
+            Fx::from_int(8),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
         e2.order = Order::HoldPosition;
         sim.units.push(e1);
         sim.units.push(e2);
@@ -1030,7 +1212,11 @@ mod tests {
     fn test_axiom_mesh_link_synergy() {
         let mut sim = Simulation::new(1, 0, 7);
         sim.step();
-        let linked = sim.units.iter().filter(|u| u.team == 0 && u.mesh_links > 0).count();
+        let linked = sim
+            .units
+            .iter()
+            .filter(|u| u.team == 0 && u.mesh_links > 0)
+            .count();
         assert!(linked >= 6, "Axiom starting squad should form mesh links");
         assert!(!sim.mesh_links.is_empty());
     }
@@ -1039,7 +1225,12 @@ mod tests {
     fn test_xenovir_bio_bloom_zone_and_pounce() {
         let mut sim = Simulation::new(2, 0, 11);
         // Nyx Lasher on West bastion near chasm lip at (-34, 0) pounces across chasm toward (-27, 0)
-        let nyx_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::NyxLasher).unwrap().id;
+        let nyx_id = sim
+            .units
+            .iter()
+            .find(|u| u.team == 0 && u.kind == UnitKind::NyxLasher)
+            .unwrap()
+            .id;
         sim.cmd_move(0, &[nyx_id], Fx::from_int(-34), Fx::ZERO);
         for _ in 0..40 {
             sim.step();
@@ -1047,10 +1238,18 @@ mod tests {
         sim.cmd_ability(0, &[nyx_id], Fx::from_int(-26), Fx::ZERO);
         let u = sim.units.iter().find(|u| u.id == nyx_id).unwrap();
         assert!(u.pounce_ticks > 0);
-        assert!(u.x > Fx::from_int(-32), "Shadow Pounce should leap past chasm edge");
+        assert!(
+            u.x > Fx::from_int(-32),
+            "Shadow Pounce should leap past chasm edge"
+        );
 
         // Vesper Spore Surge spawns a BioBloom zone
-        let vesper_id = sim.units.iter().find(|u| u.team == 0 && u.kind == UnitKind::VesperSlinger).unwrap().id;
+        let vesper_id = sim
+            .units
+            .iter()
+            .find(|u| u.team == 0 && u.kind == UnitKind::VesperSlinger)
+            .unwrap()
+            .id;
         sim.cmd_ability(0, &[vesper_id], Fx::from_int(-30), Fx::ZERO);
         assert!(!sim.zones.is_empty());
     }
@@ -1064,9 +1263,18 @@ mod tests {
         for _ in 0..600 {
             sim.step();
         }
-        assert!(sim.economies[0].alloy > init_alloy, "Vanguard should harvest Alloy");
-        assert!(sim.economies[0].flux > init_flux, "Vanguard should harvest Flux");
-        assert!(sim.economies[0].resonance > init_res, "Vanguard should harvest Resonance");
+        assert!(
+            sim.economies[0].alloy > init_alloy,
+            "Vanguard should harvest Alloy"
+        );
+        assert!(
+            sim.economies[0].flux > init_flux,
+            "Vanguard should harvest Flux"
+        );
+        assert!(
+            sim.economies[0].resonance > init_res,
+            "Vanguard should harvest Resonance"
+        );
     }
 
     #[test]
@@ -1080,8 +1288,14 @@ mod tests {
                 saw_mesh_link = true;
             }
         }
-        assert!(sim.economies[0].flux > init_flux, "FabricatorDrones should wirelessly stream Flux directly");
-        assert!(saw_mesh_link, "FabricatorDrones should emit MeshLink transfer beams to HQ");
+        assert!(
+            sim.economies[0].flux > init_flux,
+            "FabricatorDrones should wirelessly stream Flux directly"
+        );
+        assert!(
+            saw_mesh_link,
+            "FabricatorDrones should emit MeshLink transfer beams to HQ"
+        );
     }
 
     #[test]
@@ -1091,8 +1305,14 @@ mod tests {
         for _ in 0..480 {
             sim.step();
         }
-        assert!(sim.economies[0].resonance > init_res, "SporeForagers should directly harvest & return Resonance");
-        assert!(!sim.zones.is_empty(), "SporeForagers should seed BioBloom zones while feeding");
+        assert!(
+            sim.economies[0].resonance > init_res,
+            "SporeForagers should directly harvest & return Resonance"
+        );
+        assert!(
+            !sim.zones.is_empty(),
+            "SporeForagers should seed BioBloom zones while feeding"
+        );
     }
 
     #[test]
@@ -1100,12 +1320,18 @@ mod tests {
         let mut sim = Simulation::new(0, 2, 404);
         let before_units = sim.alive_counts().0;
         assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
-        assert!(sim.cmd_upgrade(0, 0), "Should afford Lv1 Weapons upgrade (70 Alloy, 45 Flux, 35 Res)");
+        assert!(
+            sim.cmd_upgrade(0, 0),
+            "Should afford Lv1 Weapons upgrade (70 Alloy, 45 Flux, 35 Res)"
+        );
         assert_eq!(sim.economies[0].weapon_level, 1);
         for _ in 0..240 {
             sim.step();
         }
-        assert!(sim.alive_counts().0 > before_units, "HQ should spawn newly trained unit");
+        assert!(
+            sim.alive_counts().0 > before_units,
+            "HQ should spawn newly trained unit"
+        );
     }
 
     #[test]
@@ -1126,7 +1352,10 @@ mod tests {
             .iter()
             .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::StriderGantry)
             .expect("Vanguard Strider Gantry");
-        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Vanguard).radius);
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Vanguard).radius
+        );
         assert_eq!(armory.max_hp, Fx::from_int(1100));
         assert_eq!(gantry.max_hp, Fx::from_int(1300));
         assert!(armory.y.0 > 0, "Drop Armory should sit north of HQ");
@@ -1189,7 +1418,10 @@ mod tests {
             .iter()
             .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::SingularityForge)
             .expect("Axiom Singularity Forge");
-        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Axiom).radius);
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Axiom).radius
+        );
         assert_eq!(compiler.max_hp, Fx::from_int(1100));
         assert_eq!(compiler.max_shield, Fx::from_int(280));
         assert_eq!(forge.max_hp, Fx::from_int(1300));
@@ -1273,7 +1505,10 @@ mod tests {
             .iter()
             .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::ChrysalisPit)
             .expect("Xenovir Chrysalis Pit");
-        assert_eq!(hq.radius, BuildingKind::CommandHQ.stats(Faction::Xenovir).radius);
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Xenovir).radius
+        );
         assert_eq!(polyp.max_hp, Fx::from_int(1100));
         assert_eq!(pit.max_hp, Fx::from_int(1300));
         assert!(polyp.y.0 > 0, "Gestation Polyp should sit north of HQ");
@@ -1341,7 +1576,12 @@ mod tests {
     fn test_3race_bit_exact_determinism() {
         let mut s1 = Simulation::new(0, 2, 4242);
         let mut s2 = Simulation::new(0, 2, 4242);
-        let p_ids: Vec<u32> = s1.units.iter().filter(|u| u.team == 0 && !u.kind.is_harvester()).map(|u| u.id).collect();
+        let p_ids: Vec<u32> = s1
+            .units
+            .iter()
+            .filter(|u| u.team == 0 && !u.kind.is_harvester())
+            .map(|u| u.id)
+            .collect();
         for tick in 0..600 {
             if tick == 20 {
                 s1.cmd_attack_move(0, &p_ids, Fx::ZERO, Fx::ZERO);
@@ -1353,7 +1593,12 @@ mod tests {
             }
             s1.step();
             s2.step();
-            assert_eq!(s1.state_hash(), s2.state_hash(), "Diverged at tick {}", tick);
+            assert_eq!(
+                s1.state_hash(),
+                s2.state_hash(),
+                "Diverged at tick {}",
+                tick
+            );
         }
     }
 
@@ -1365,10 +1610,34 @@ mod tests {
         sim.buildings.clear();
 
         let p_idle = Unit::new(1, 0, UnitKind::Ranger, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
-        let mut p_hold = Unit::new(2, 0, UnitKind::Ranger, Fx::ZERO, Fx::from_int(2), Fx::ZERO, 0);
+        let mut p_hold = Unit::new(
+            2,
+            0,
+            UnitKind::Ranger,
+            Fx::ZERO,
+            Fx::from_int(2),
+            Fx::ZERO,
+            0,
+        );
         p_hold.order = Order::HoldPosition;
-        let e_idle = Unit::new(3, 1, UnitKind::NyxLasher, Fx::from_int(3), Fx::ZERO, Fx::ZERO, 2048);
-        let mut e_hold = Unit::new(4, 1, UnitKind::NyxLasher, Fx::from_int(3), Fx::from_int(2), Fx::ZERO, 2048);
+        let e_idle = Unit::new(
+            3,
+            1,
+            UnitKind::NyxLasher,
+            Fx::from_int(3),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
+        let mut e_hold = Unit::new(
+            4,
+            1,
+            UnitKind::NyxLasher,
+            Fx::from_int(3),
+            Fx::from_int(2),
+            Fx::ZERO,
+            2048,
+        );
         e_hold.order = Order::HoldPosition;
 
         sim.units.push(p_idle);
@@ -1379,7 +1648,10 @@ mod tests {
         for _ in 0..60 {
             sim.step();
         }
-        assert!(sim.projectiles.is_empty(), "Idle/Hold units should not fire projectiles");
+        assert!(
+            sim.projectiles.is_empty(),
+            "Idle/Hold units should not fire projectiles"
+        );
         assert_eq!(sim.units[0].hp, UnitKind::Ranger.stats().max_hp);
         assert_eq!(sim.units[1].hp, UnitKind::Ranger.stats().max_hp);
         assert_eq!(sim.units[2].hp, UnitKind::NyxLasher.stats().max_hp);
@@ -1407,7 +1679,9 @@ mod tests {
                 assert!(
                     !matches!(
                         u.order,
-                        Order::AttackMove { .. } | Order::AttackTarget { .. } | Order::AttackBuilding { .. }
+                        Order::AttackMove { .. }
+                            | Order::AttackTarget { .. }
+                            | Order::AttackBuilding { .. }
                     ),
                     "Enemy unit {} should not have an attack order before 1 minute (tick {})",
                     u.id,
@@ -1426,7 +1700,10 @@ mod tests {
 
         sim.step(); // tick == 3600
         let any_attacking = sim.units.iter().any(|u| {
-            u.alive && u.team == 1 && !u.kind.is_harvester() && matches!(u.order, Order::AttackMove { .. })
+            u.alive
+                && u.team == 1
+                && !u.kind.is_harvester()
+                && matches!(u.order, Order::AttackMove { .. })
         });
         assert!(
             any_attacking,
@@ -1479,7 +1756,11 @@ mod tests {
             .iter()
             .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
             .count();
-        assert_eq!(rangers_mid, rangers_before + 1, "First queued Ranger should finish first");
+        assert_eq!(
+            rangers_mid,
+            rangers_before + 1,
+            "First queued Ranger should finish first"
+        );
         {
             let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
             assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Aegis));
@@ -1493,7 +1774,11 @@ mod tests {
             .iter()
             .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Aegis)
             .count();
-        assert_eq!(aegis_after, aegis_before + 1, "Aegis should complete second");
+        assert_eq!(
+            aegis_after,
+            aegis_before + 1,
+            "Aegis should complete second"
+        );
         {
             let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
             assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Ranger));
@@ -1507,7 +1792,12 @@ mod tests {
         sim.economies[0].flux = 400;
         sim.economies[0].resonance = 80;
         let first_armory = player_building_id(&sim, BuildingKind::DropArmory);
-        assert!(sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::from_int(-40), Fx::from_int(18)));
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
         let second_armory = sim
             .buildings
             .iter()
@@ -1586,15 +1876,30 @@ mod tests {
             .iter()
             .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
             .count();
-        assert!(sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::from_int(-40), Fx::from_int(18)));
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
         let after = sim
             .buildings
             .iter()
             .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
             .count();
         assert_eq!(after, before + 1);
-        assert!(!sim.cmd_build(0, BuildingKind::ChassisCompiler as u8, Fx::from_int(-40), Fx::from_int(-18)));
-        assert!(!sim.cmd_build(0, BuildingKind::CommandHQ as u8, Fx::from_int(-40), Fx::from_int(-18)));
+        assert!(!sim.cmd_build(
+            0,
+            BuildingKind::ChassisCompiler as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
+        assert!(!sim.cmd_build(
+            0,
+            BuildingKind::CommandHQ as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
         assert!(!sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::ZERO, Fx::ZERO));
 
         let extra_id = sim

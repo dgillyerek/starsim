@@ -14,7 +14,8 @@ AStarSimCameraPawn::AStarSimCameraPawn()
 	// Face North (-Y) -> South (+Y) view: Yaw = -90 puts camera on South side looking North,
 	// or Yaw = -90 with Pitch = -60 aligns Screen-Right = +X (East), Screen-Down = +Y (South).
 	SpringArm->SetRelativeRotation(FRotator(-60.f, -90.f, 0.f));
-	SpringArm->TargetArmLength = 4200.f;
+	// 28 sim units. Matches the web tactical camera so an HQ is ~20% of the view.
+	SpringArm->TargetArmLength = 2800.f;
 	SpringArm->bDoCollisionTest = false;
 	SpringArm->bEnableCameraLag = true;
 	SpringArm->CameraLagSpeed = 18.f;
@@ -34,7 +35,7 @@ void AStarSimCameraPawn::Pan(FVector2D DeltaCm)
 
 void AStarSimCameraPawn::Zoom(float DeltaCm)
 {
-	SpringArm->TargetArmLength = FMath::Clamp(SpringArm->TargetArmLength + DeltaCm, 1000.f, 6800.f);
+	SpringArm->TargetArmLength = FMath::Clamp(SpringArm->TargetArmLength + DeltaCm, 1100.f, 9500.f);
 }
 
 void AStarSimCameraPawn::CenterOnWorld(FVector WorldPos)
@@ -57,7 +58,7 @@ void AStarSimCameraPawn::ToggleShowcaseAngle(FVector FocusWorld)
 	}
 	else
 	{
-		SpringArm->TargetArmLength = 4200.f;
+		SpringArm->TargetArmLength = 2800.f;
 		SpringArm->SetRelativeRotation(FRotator(-60.f, -90.f, 0.f));
 		CenterOnWorld(FVector(0.f, 0.f, 80.f));
 	}

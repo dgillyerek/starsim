@@ -268,7 +268,7 @@ export class TacticalMinimap {
       const { px, py } = this.worldToPx(u.x, u.y);
       const isSel = selectedIds.has(u.id);
       ctx.fillStyle = u.team === 0 ? (isSel ? '#65ffaa' : '#52b8ff') : '#ff465a';
-      const sz = u.radius > 0.7 ? 3.6 : 2.5;
+      const sz = 1.4 + u.radius * 3.2;
       ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
     }
 

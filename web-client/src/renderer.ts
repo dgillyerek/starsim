@@ -156,6 +156,10 @@ interface UnitVisual {
     attack?: THREE.AnimationAction;
   };
   activeActionName?: string;
+  visualHeight: number;
+  /** Uniform scale applied to the unit mesh, and the offset that recenters it. */
+  bodyFit: number;
+  bodyOffset: THREE.Vector3;
 }
 
 interface ProjVisual {
@@ -205,6 +209,23 @@ interface HpBarDom {
   hpFill: HTMLDivElement;
 }
 
+/** Horizontal extent, in world units, so units read at SC2 scale next to a 6.4-wide HQ. */
+const UNIT_TARGET_WIDTH: Record<number, number> = {
+  [UnitKind.Ranger]: 0.7,
+  [UnitKind.Aegis]: 1.05,
+  [UnitKind.Valkyrie]: 1.55,
+  [UnitKind.VectorDrone]: 0.78,
+  [UnitKind.Tessera]: 1.02,
+  [UnitKind.NaniteWeaver]: 1.42,
+  [UnitKind.RazorMite]: 0.42,
+  [UnitKind.NyxLasher]: 0.74,
+  [UnitKind.VesperSlinger]: 1.0,
+  [UnitKind.MawLeviathan]: 1.62,
+  [UnitKind.ScavengerRig]: 0.9,
+  [UnitKind.FabricatorDrone]: 0.88,
+  [UnitKind.SporeForager]: 0.9,
+};
+
 const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/models/vanguard_ranger.glb',
   [UnitKind.Aegis]: '/assets/models/vanguard_aegis.glb',
@@ -250,21 +271,30 @@ function buildingModelKey(faction: number, kind: number): string | null {
   return null;
 }
 
-function buildingHpOffset(kind: number, faction: number): number {
-  if (kind === BuildingKind.CommandHQ) {
-    if (faction === Faction.Vanguard) return 4.8;
-    if (faction === Faction.Axiom) return 4.7;
-    return 3.5;
-  }
-  if (kind === BuildingKind.DropArmory || kind === BuildingKind.ChassisCompiler) return 2.8;
-  if (kind === BuildingKind.GestationPolyp) return 3.6;
-  if (kind === BuildingKind.StriderGantry || kind === BuildingKind.SingularityForge) return 4.5;
-  if (kind === BuildingKind.ChrysalisPit) return 2.4;
-  return 2.3;
+/** GLB height at scale 1. Multiplied by building.radius (normalized extent 2.0). */
+const BUILDING_GLB_HEIGHT: Record<string, number> = {
+  vanguard_hq: 1.42,
+  vanguard_armory: 0.927,
+  vanguard_gantry: 1.374,
+  axiom_hq: 1.461,
+  axiom_compiler: 1.402,
+  axiom_forge: 1.487,
+  xenovir_hq: 1.084,
+  xenovir_polyp: 1.493,
+  xenovir_pit: 0.732,
+};
+
+function buildingHpOffset(kind: number, faction: number, radius: number): number {
+  const key = buildingModelKey(faction, kind);
+  const glbH = key ? BUILDING_GLB_HEIGHT[key] : undefined;
+  if (glbH) return glbH * radius + 0.28;
+  if (kind === BuildingKind.SiphonPylon) return 2.15;
+  if (kind === BuildingKind.BloomTendril) return 1.85;
+  return radius * 0.9 + 0.4;
 }
 
 function buildingHpBarWidth(kind: number): number {
-  if (kind === BuildingKind.CommandHQ) return 64;
+  if (kind === BuildingKind.CommandHQ) return 62;
   if (
     kind === BuildingKind.DropArmory ||
     kind === BuildingKind.StriderGantry ||
@@ -273,9 +303,9 @@ function buildingHpBarWidth(kind: number): number {
     kind === BuildingKind.GestationPolyp ||
     kind === BuildingKind.ChrysalisPit
   ) {
-    return 52;
+    return 44;
   }
-  return 34;
+  return 28;
 }
 
 const RESOURCE_MODEL_PATHS: Record<number, string> = {
@@ -366,7 +396,7 @@ export class RtsRenderer {
   private hpBars = new Map<number, HpBarDom>();
   private alwaysShowHp = false;
 
-  camTarget = new THREE.Vector3(-42, 1.2, 0);
+  camTarget = new THREE.Vector3(-46, 2.0, 0);
   camDist = 28;
   camYaw = 0;
   camPitch = THREE.MathUtils.degToRad(56);
@@ -1479,14 +1509,14 @@ export class RtsRenderer {
     const limY = Math.max(16, this.bounds.halfH - 4);
     this.camTarget.set(
       THREE.MathUtils.clamp(x, -limX, limX),
-      0.8,
+      2.0,
       THREE.MathUtils.clamp(y, -limY, limY),
     );
     this.updateCameraTransform();
   }
 
   zoomCamera(delta: number): void {
-    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 8, 95);
+    this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 11, 95);
     this.updateCameraTransform();
   }
 
@@ -1496,7 +1526,7 @@ export class RtsRenderer {
       // Return to tactical RTS view on West Command Bastion
       this.camDist = 28;
       this.camPitch = THREE.MathUtils.degToRad(56);
-      this.camTarget.set(-42, 1.2, 0);
+      this.camTarget.set(-46, 2.0, 0);
     } else {
       // Exact sector09_keyart.jpg Hero Composition Framing (full West & East bastions + north radar mesas + ringed skybox!)
       this.camDist = 86;
@@ -1856,9 +1886,34 @@ export class RtsRenderer {
 
   private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
     const root = new THREE.Group();
-    const prefab = this.modelPrefabs.get(kind);
-    const modelRoot = prefab ? SkeletonUtils.clone(prefab) : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
+    const modelRoot = new THREE.Group();
     root.add(modelRoot);
+
+    const prefab = this.modelPrefabs.get(kind);
+    const model: THREE.Object3D = prefab
+      ? SkeletonUtils.clone(prefab)
+      : new THREE.Mesh(this.sphereGeo, this.matHitFlash);
+    modelRoot.add(model);
+
+    const targetW = UNIT_TARGET_WIDTH[kind] ?? Math.max(0.5, radius * 2);
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const horiz = Math.max(size.x, size.z);
+    let visualHeight = targetW;
+    if (horiz > 0.01 && size.y > 0.01) {
+      const fit = targetW / horiz;
+      model.scale.setScalar(fit);
+      const cx = (bounds.min.x + bounds.max.x) * 0.5;
+      const cz = (bounds.min.z + bounds.max.z) * 0.5;
+      model.position.set(-cx * fit, -bounds.min.y * fit, -cz * fit);
+      visualHeight = Math.max(0.3, size.y * fit);
+    } else {
+      model.scale.setScalar(targetW);
+      visualHeight = targetW;
+    }
+    const bodyFit = model.scale.x || 1;
+    const bodyOffset = model.position.clone();
 
     // Subtle grounding shadow disc
     const shadowDisc = new THREE.Mesh(this.shadowDiscGeo, this.matShadowDisc);
@@ -1929,7 +1984,7 @@ export class RtsRenderer {
     let activeActionName: string | undefined;
     const clips = this.modelAnimations.get(kind);
     if (clips && clips.length > 0) {
-      mixer = new THREE.AnimationMixer(modelRoot);
+      mixer = new THREE.AnimationMixer(model);
       const findClip = (needle: string) =>
         clips.find((c) => c.name.toLowerCase().includes(needle));
       const idleClip = findClip('idle') ?? clips[0];
@@ -2024,7 +2079,7 @@ export class RtsRenderer {
         ferriteCargo.add(clone);
       }
       ferriteCargo.visible = false;
-      modelRoot.add(ferriteCargo);
+      model.add(ferriteCargo);
 
       // Subtle glowing cyan emitter ring at front drill head
       const drillGlow = new THREE.Mesh(
@@ -2039,7 +2094,7 @@ export class RtsRenderer {
       );
       drillGlow.position.set(1.04, 0.24, 0);
       drillGlow.visible = false;
-      modelRoot.add(drillGlow);
+      model.add(drillGlow);
 
       // High-detail frosted-steel cryo-tank + corrugated siphon hose + bolted capture bell
       const pPrefab = this.harvestPrefabs.get('vanguard_plasma');
@@ -2053,7 +2108,7 @@ export class RtsRenderer {
       const plasmaShroud = pClone.getObjectByName('CaptureBell') ?? new THREE.Group();
       plasmaTank.visible = false;
       plasmaShroud.visible = false;
-      modelRoot.add(pClone);
+      model.add(pClone);
 
       // High-detail real copper-mesh Faraday cage + TRELLIS.2 crystal shards + wound-coil grapple
       const rPrefab = this.harvestPrefabs.get('vanguard_resonance');
@@ -2074,7 +2129,7 @@ export class RtsRenderer {
       const resonanceGrapple = rClone.getObjectByName('FaradayGrapple') ?? new THREE.Group();
       resonanceCage.visible = false;
       resonanceGrapple.visible = false;
-      modelRoot.add(rClone);
+      model.add(rClone);
 
       const resonanceBeam = mkLocalBeam(0xe04dff, 0.028, 0.9);
 
@@ -2101,7 +2156,7 @@ export class RtsRenderer {
       ferriteHalo.visible = false;
       plasmaRings.visible = false;
       resonancePrism.visible = false;
-      modelRoot.add(aClone);
+      model.add(aClone);
 
       const ferriteBeamL = mkLocalBeam(0x32e6ff, 0.024, 0.90);
       const ferriteBeamR = mkLocalBeam(0x32e6ff, 0.024, 0.90);
@@ -2135,7 +2190,7 @@ export class RtsRenderer {
       );
       plasmaVortex.position.set(0, -0.52, 0);
       plasmaVortex.visible = false;
-      modelRoot.add(plasmaVortex);
+      model.add(plasmaVortex);
 
       const plasmaCoreGlow = new THREE.Mesh(
         new THREE.SphereGeometry(0.22, 12, 10),
@@ -2149,7 +2204,7 @@ export class RtsRenderer {
       );
       plasmaCoreGlow.position.set(0, 0.82, 0);
       plasmaCoreGlow.visible = false;
-      modelRoot.add(plasmaCoreGlow);
+      model.add(plasmaCoreGlow);
 
       const resonanceWireL = mkLocalBeam(0xffd970, 0.016, 0.82);
       const resonanceWireR = mkLocalBeam(0x32e6ff, 0.016, 0.82);
@@ -2190,7 +2245,7 @@ export class RtsRenderer {
         memMesh.material = abdomenMat;
       }
       gillGlow.visible = false;
-      modelRoot.add(xClone);
+      model.add(xClone);
 
       const acidPool = new THREE.Mesh(
         new THREE.CircleGeometry(0.46, 18),
@@ -2207,7 +2262,7 @@ export class RtsRenderer {
       acidPool.rotation.x = -Math.PI / 2;
       acidPool.position.set(0.92, 0.08, 0);
       acidPool.visible = false;
-      modelRoot.add(acidPool);
+      model.add(acidPool);
 
       const acidStream = mkLocalBeam(0x28f0c8, 0.055, 0.78);
 
@@ -2225,7 +2280,7 @@ export class RtsRenderer {
       );
       plasmaColumn.position.set(0.24, -0.10, 0);
       plasmaColumn.visible = false;
-      modelRoot.add(plasmaColumn);
+      model.add(plasmaColumn);
 
       const dorsalGlow = new THREE.Mesh(
         new THREE.ConeGeometry(0.20, 0.44, 8),
@@ -2239,7 +2294,7 @@ export class RtsRenderer {
       );
       dorsalGlow.position.set(0.0, 0.90, 0);
       dorsalGlow.visible = false;
-      modelRoot.add(dorsalGlow);
+      model.add(dorsalGlow);
 
       const tendrilL = mkLocalBeam(0xe04dff, 0.028, 0.86);
       const tendrilR = mkLocalBeam(0xaa44ff, 0.024, 0.82);
@@ -2291,6 +2346,9 @@ export class RtsRenderer {
       mixer,
       actions,
       activeActionName,
+      visualHeight,
+      bodyFit,
+      bodyOffset,
     };
   }
 
@@ -2511,6 +2569,13 @@ export class RtsRenderer {
           }
         }
 
+        // Body anchors were authored on the unscaled GLB. Map them onto the fitted mesh.
+        const anchor = (x: number, y: number, z: number) =>
+          new THREE.Vector3(
+            vis.bodyOffset.x + x * vis.bodyFit,
+            vis.bodyOffset.y + y * vis.bodyFit,
+            vis.bodyOffset.z + z * vis.bodyFit,
+          );
         const placeBeam = (mesh: THREE.Mesh, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number) => {
           const from = new THREE.Vector3(fromX, fromY, fromZ);
           const to = new THREE.Vector3(toX, toY, toZ);
@@ -2580,7 +2645,8 @@ export class RtsRenderer {
           }
           if (isActive && resCode === 3) {
             harvPitchZ = 0.03 + Math.sin(elapsedSec * 4 + id) * 0.02;
-            placeBeam(v.resonanceBeam, 1.36, 0.44, 0, localTarget.x, localTarget.y + 0.35, localTarget.z);
+            const rail = anchor(1.36, 0.44, 0);
+            placeBeam(v.resonanceBeam, rail.x, rail.y, rail.z, localTarget.x, localTarget.y + 0.35, localTarget.z);
           } else {
             v.resonanceBeam.visible = false;
           }
@@ -2590,20 +2656,23 @@ export class RtsRenderer {
           if (a.ferriteHalo.visible) a.ferriteHalo.rotation.y += dt * 2.1;
 
           if (isActive && resCode === 1) {
-            harvOffsetY = 0.48;
+            harvOffsetY = 0.48 * vis.bodyFit;
             harvPitchZ = -0.18;
             harvYawExtra = Math.sin(elapsedSec * 1.6 + id) * 0.10;
             const sweep = Math.sin(elapsedSec * 3.2 + id) * 0.32;
-            placeBeam(a.ferriteBeamL, 0.68, 0.36, 0.46, localTarget.x, localTarget.y, localTarget.z + sweep);
-            placeBeam(a.ferriteBeamR, 0.68, 0.36, -0.46, localTarget.x, localTarget.y, localTarget.z - sweep);
+            const beamL = anchor(0.68, 0.36, 0.46);
+            const beamR = anchor(0.68, 0.36, -0.46);
+            const home = anchor(0.1, 0.16, 0);
+            placeBeam(a.ferriteBeamL, beamL.x, beamL.y, beamL.z, localTarget.x, localTarget.y, localTarget.z + sweep);
+            placeBeam(a.ferriteBeamR, beamR.x, beamR.y, beamR.z, localTarget.x, localTarget.y, localTarget.z - sweep);
             a.ferriteStream.visible = true;
             for (let k = 0; k < a.ferriteStream.children.length; k++) {
               const t = (elapsedSec * 1.2 + k / a.ferriteStream.children.length) % 1;
               const child = a.ferriteStream.children[k];
               child.position.set(
-                THREE.MathUtils.lerp(localTarget.x, 0.1, t),
-                THREE.MathUtils.lerp(localTarget.y - 0.1, 0.16, t) + Math.sin(t * Math.PI) * 0.25,
-                THREE.MathUtils.lerp(localTarget.z, 0, t) + Math.sin(t * 8 + k) * 0.12,
+                THREE.MathUtils.lerp(localTarget.x, home.x, t),
+                THREE.MathUtils.lerp(localTarget.y - 0.1, home.y, t) + Math.sin(t * Math.PI) * 0.25,
+                THREE.MathUtils.lerp(localTarget.z, home.z, t) + Math.sin(t * 8 + k) * 0.12,
               );
               child.rotation.y += dt * 3;
             }
@@ -2617,7 +2686,7 @@ export class RtsRenderer {
           a.plasmaVortex.visible = isActive && resCode === 2;
           a.plasmaCoreGlow.visible = isActive && resCode === 2;
           if (isActive && resCode === 2) {
-            harvOffsetY = 1.25;
+            harvOffsetY = 1.25 * vis.bodyFit;
             a.plasmaVortex.rotation.y += dt * 5.5;
             for (let k = 0; k < a.plasmaRings.children.length; k++) {
               const rp = 1.0 + Math.sin(elapsedSec * 6.5 - k * 1.4 + id) * 0.16;
@@ -2629,12 +2698,16 @@ export class RtsRenderer {
 
           a.resonancePrism.visible = isActive && resCode === 3;
           if (isActive && resCode === 3) {
-            harvOffsetY = 0.60;
+            harvOffsetY = 0.60 * vis.bodyFit;
             a.resonancePrism.rotation.y += dt * 1.8;
             a.resonancePrism.position.y = 0.46 + Math.sin(elapsedSec * 4.5 + id) * 0.05;
-            placeBeam(a.resonanceWireL, 0.68, 0.36, 0.46, 0.92, a.resonancePrism.position.y, 0);
-            placeBeam(a.resonanceWireR, 0.68, 0.36, -0.46, 0.92, a.resonancePrism.position.y, 0);
-            placeBeam(a.resonanceHarmonicBeam, 0, 0.85, 0, localTarget.x, localTarget.y + 0.65, localTarget.z);
+            const wireL = anchor(0.68, 0.36, 0.46);
+            const wireR = anchor(0.68, 0.36, -0.46);
+            const cradle = anchor(0.92, a.resonancePrism.position.y, 0);
+            const crown = anchor(0, 0.85, 0);
+            placeBeam(a.resonanceWireL, wireL.x, wireL.y, wireL.z, cradle.x, cradle.y, cradle.z);
+            placeBeam(a.resonanceWireR, wireR.x, wireR.y, wireR.z, cradle.x, cradle.y, cradle.z);
+            placeBeam(a.resonanceHarmonicBeam, crown.x, crown.y, crown.z, localTarget.x, localTarget.y + 0.65, localTarget.z);
           } else {
             a.resonanceWireL.visible = false;
             a.resonanceWireR.visible = false;
@@ -2668,7 +2741,9 @@ export class RtsRenderer {
               harvPitchZ = -0.18 - chomp * 0.14;
               harvOffsetX = Math.sin(elapsedSec * 7 + id) * 0.06;
               x.acidPool.scale.setScalar(1.0 + Math.sin(elapsedSec * 8) * 0.18);
-              placeBeam(x.acidStream, 0.78, 0.36, 0, 0.92, 0.08, 0);
+              const acidFrom = anchor(0.78, 0.36, 0);
+              const acidTo = anchor(0.92, 0.08, 0);
+              placeBeam(x.acidStream, acidFrom.x, acidFrom.y, acidFrom.z, acidTo.x, acidTo.y, acidTo.z);
             } else {
               x.acidStream.visible = false;
             }
@@ -2682,7 +2757,7 @@ export class RtsRenderer {
             x.tendrilL.visible = false;
             x.tendrilR.visible = false;
             if (isActive) {
-              harvOffsetY = 0.34;
+              harvOffsetY = 0.34 * vis.bodyFit;
               harvPitchZ = -0.26 + Math.sin(elapsedSec * 5 + id) * 0.05;
               x.plasmaColumn.rotation.y += dt * 4.2;
               const gp = 1.0 + Math.sin(elapsedSec * 8 + id) * 0.25;
@@ -2696,11 +2771,13 @@ export class RtsRenderer {
             x.plasmaColumn.visible = false;
             x.dorsalGlow.visible = isActive;
             if (isActive) {
-              harvOffsetY = 0.18;
+              harvOffsetY = 0.18 * vis.bodyFit;
               harvPitchZ = 0.34 + Math.sin(elapsedSec * 4.5 + id) * 0.06;
               const wave = Math.sin(elapsedSec * 7 + id) * 0.14;
-              placeBeam(x.tendrilL, 0.76, 0.56, 0.14, localTarget.x, localTarget.y + 0.65, localTarget.z + wave);
-              placeBeam(x.tendrilR, 0.76, 0.56, -0.14, localTarget.x, localTarget.y + 0.45, localTarget.z - wave);
+              const tendL = anchor(0.76, 0.56, 0.14);
+              const tendR = anchor(0.76, 0.56, -0.14);
+              placeBeam(x.tendrilL, tendL.x, tendL.y, tendL.z, localTarget.x, localTarget.y + 0.65, localTarget.z + wave);
+              placeBeam(x.tendrilR, tendR.x, tendR.y, tendR.z, localTarget.x, localTarget.y + 0.45, localTarget.z - wave);
               const dp = 1.0 + Math.sin(elapsedSec * 9 + id) * 0.22;
               x.dorsalGlow.scale.setScalar(dp);
             } else {
@@ -2760,9 +2837,9 @@ export class RtsRenderer {
         kind === UnitKind.NaniteWeaver ||
         kind === UnitKind.VesperSlinger ||
         kind === UnitKind.FabricatorDrone
-          ? Math.sin(elapsedSec * 4.2 + id) * 0.09
+          ? Math.sin(elapsedSec * 4.2 + id) * 0.04
           : !vis.mixer && isMoving
-            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.055
+            ? Math.abs(Math.sin(animPhase * 1.5)) * 0.028
             : 0;
       vis.modelRoot.position.set(harvOffsetX, hoverBob + harvOffsetY, 0);
       vis.modelRoot.rotation.z = harvPitchZ;
@@ -2783,16 +2860,11 @@ export class RtsRenderer {
       const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99);
       const hpDom = this.getOrCreateHpBar(id, team, hasShield);
       if (showHp) {
-        const hOffset = kind === UnitKind.Valkyrie || kind === UnitKind.MawLeviathan ? 1.6 : 1.15;
+        const hOffset = vis.visualHeight + 0.14;
         const scr = this.worldToScreen(ix, iz + hOffset, iy);
         if (scr.visible) {
           hpDom.root.style.display = 'block';
-          const barW =
-            kind === UnitKind.Valkyrie || kind === UnitKind.MawLeviathan
-              ? 44
-              : kind === UnitKind.Tessera || kind === UnitKind.NaniteWeaver || kind === UnitKind.Aegis
-                ? 34
-                : 26;
+          const barW = Math.round(THREE.MathUtils.clamp(16 + radius * 28, 16, 40));
           hpDom.root.style.width = `${barW}px`;
           hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
           hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
@@ -3538,7 +3610,7 @@ export class RtsRenderer {
         kind === BuildingKind.ChrysalisPit;
       const hpDom = this.getOrCreateHpBar(-id, team, hasShield);
       if (showHp) {
-        const hOffset = buildingHpOffset(kind, faction);
+        const hOffset = buildingHpOffset(kind, faction, radius);
         const scr = this.worldToScreen(x, z + hOffset, y);
         if (scr.visible) {
           hpDom.root.style.display = 'block';

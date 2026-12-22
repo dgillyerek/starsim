@@ -72,13 +72,7 @@ pub fn find_nearest_non_depleted_node(
     best
 }
 
-fn steer_to(
-    ux: Fx,
-    uy: Fx,
-    tx: Fx,
-    ty: Fx,
-    hovers: bool,
-) -> MoveIntent {
+fn steer_to(ux: Fx, uy: Fx, tx: Fx, ty: Fx, hovers: bool) -> MoveIntent {
     let (wx, wy) = if hovers {
         (tx, ty)
     } else {
@@ -95,10 +89,12 @@ fn steer_to(
     }
 }
 
+/// Sit an extractor on the node's outer rim, away from the HQ, so the HQ-facing
+/// lane stays open. Direct harvesters no longer call this.
 #[allow(dead_code)]
 fn pick_build_pos_near_node(node: &ResourceNode, hq_opt: Option<(Fx, Fx)>, offset: Fx) -> (Fx, Fx) {
     if let Some((hx, hy)) = hq_opt {
-        let (dx, dy) = Fx::normalize(hx.sub(node.x), hy.sub(node.y));
+        let (dx, dy) = Fx::normalize(node.x.sub(hx), node.y.sub(hy));
         if dx.0 != 0 || dy.0 != 0 {
             return (node.x.add(dx.mul(offset)), node.y.add(dy.mul(offset)));
         }
@@ -153,14 +149,29 @@ pub fn step_economy(
 
         // Ensure target node exists and is not depleted (unless carrying cargo back to HQ)
         let mut cur_node_idx = find_node_idx_by_id(resources, node_id);
-        let node_depleted = cur_node_idx.map(|ni| resources[ni].amount <= 0).unwrap_or(true);
+        let node_depleted = cur_node_idx
+            .map(|ni| resources[ni].amount <= 0)
+            .unwrap_or(true);
         if node_depleted && units[i].carry_amount == 0 {
             let old_kind = cur_node_idx.map(|ni| resources[ni].kind);
             let next_ni = old_kind
-                .and_then(|pk| find_nearest_non_depleted_node(resources, ux, uy, Some(pk), Fx::from_int(45), false))
-                .or_else(|| find_nearest_non_depleted_node(resources, ux, uy, None, Fx::from_int(45), false));
+                .and_then(|pk| {
+                    find_nearest_non_depleted_node(
+                        resources,
+                        ux,
+                        uy,
+                        Some(pk),
+                        Fx::from_int(45),
+                        false,
+                    )
+                })
+                .or_else(|| {
+                    find_nearest_non_depleted_node(resources, ux, uy, None, Fx::from_int(45), false)
+                });
             if let Some(ni) = next_ni {
-                units[i].order = Order::Gather { node_id: resources[ni].id };
+                units[i].order = Order::Gather {
+                    node_id: resources[ni].id,
+                };
                 units[i].harvest_node_id = Some(resources[ni].id);
                 units[i].harvest_ticks = 0;
                 cur_node_idx = Some(ni);
@@ -177,7 +188,7 @@ pub fn step_economy(
             if let Some((hx, hy, hr)) = hq_pos {
                 let dx = hx.sub(ux);
                 let dy = hy.sub(uy);
-                let drop_dist = hr.add(ur).add(Fx::from_ratio(12, 10));
+                let drop_dist = hr.add(ur).add(Fx::from_ratio(50, 100));
                 if Fx::within_dist(dx, dy, drop_dist) {
                     let kind = units[i].carry_kind.unwrap_or(ResourceKind::Alloy);
                     let amt = units[i].carry_amount;
@@ -220,7 +231,8 @@ pub fn step_economy(
         match uk {
             // VANGUARD: Modular Shuttle Mining Rig (Rock Drill / Geothermal Siphon / Faraday Cage)
             UnitKind::ScavengerRig => {
-                let gather_dist = nr.add(ur).add(Fx::from_ratio(85, 100));
+                // 0.42 standoff: the scaled shuttle's drill reaches a 0.78-radius patch.
+                let gather_dist = nr.add(ur).add(Fx::from_ratio(42, 100));
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
                 if Fx::within_dist(dx, dy, gather_dist) {
@@ -261,7 +273,8 @@ pub fn step_economy(
                 let gather_dist = if is_flux {
                     Fx::from_ratio(45, 100)
                 } else {
-                    nr.add(ur).add(Fx::ONE)
+                    // Scaled drone: close enough for the siphon beams to meet the patch.
+                    nr.add(ur).add(Fx::from_ratio(55, 100))
                 };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
@@ -341,7 +354,7 @@ pub fn step_economy(
                 let gather_dist = if is_flux {
                     Fx::from_ratio(55, 100)
                 } else {
-                    nr.add(ur).add(Fx::from_ratio(65, 100))
+                    nr.add(ur).add(Fx::from_ratio(50, 100))
                 };
                 let dx = nx.sub(ux);
                 let dy = ny.sub(uy);
@@ -415,7 +428,8 @@ pub fn step_economy(
             }
         }
         if buildings[bi].kind == BuildingKind::BloomTendril
-            || (buildings[bi].kind == BuildingKind::CommandHQ && buildings[bi].faction == Faction::Xenovir)
+            || (buildings[bi].kind == BuildingKind::CommandHQ
+                && buildings[bi].faction == Faction::Xenovir)
         {
             if tick % 30 == 0 && buildings[bi].hp < buildings[bi].max_hp {
                 buildings[bi].hp = buildings[bi].hp.add(Fx::ONE).min(buildings[bi].max_hp);
@@ -428,9 +442,8 @@ pub fn step_economy(
                 let bx = buildings[bi].x;
                 let by = buildings[bi].y;
                 let bz = buildings[bi].z;
-                let hq = find_nearest_hq(buildings, team, bx, by).map(|hi| {
-                    (buildings[hi].x, buildings[hi].y, buildings[hi].z)
-                });
+                let hq = find_nearest_hq(buildings, team, bx, by)
+                    .map(|hi| (buildings[hi].x, buildings[hi].y, buildings[hi].z));
 
                 // Emit live wireless beam tether toward node & HQ on Mesh-Link cadence
                 if tick % 6 == 1 {
@@ -577,10 +590,17 @@ pub fn step_economy(
                         buildings[bi].train_ticks_left = 0;
                         buildings[bi].train_total_ticks = 0;
                         let team = buildings[bi].team;
-                        let sign = if buildings[bi].x.0 < 0 { Fx::ONE } else { Fx::ONE.neg() };
-                        let sx = buildings[bi].x.add(sign.mul(Fx::from_ratio(48, 10)));
+                        let sign = if buildings[bi].x.0 < 0 {
+                            Fx::ONE
+                        } else {
+                            Fx::ONE.neg()
+                        };
+                        let pop = buildings[bi].radius.add(Fx::from_ratio(135, 100));
+                        let sx = buildings[bi].x.add(sign.mul(pop));
                         let lane = ((*next_unit_id % 5) as i32) - 2;
-                        let sy = buildings[bi].y.add(Fx::from_ratio(lane * 11, 10));
+                        let sy = buildings[bi]
+                            .y
+                            .add(Fx::from_int(lane).mul(Fx::from_ratio(9, 10)));
                         let facing = if team == 0 { 0 } else { 2048 };
                         trained_spawns.push((team, kind, sx, sy, facing));
                     } else {
@@ -598,7 +618,8 @@ pub fn step_economy(
         *next_unit_id = next_unit_id.wrapping_add(1);
         let mut u = Unit::new(id, team, kind, sx, sy, sz, facing);
         if kind.is_harvester() {
-            let prefer_unclaimed = kind == UnitKind::FabricatorDrone || kind == UnitKind::SporeForager;
+            let prefer_unclaimed =
+                kind == UnitKind::FabricatorDrone || kind == UnitKind::SporeForager;
             let node_opt = find_nearest_non_depleted_node(
                 resources,
                 sx,
@@ -609,7 +630,9 @@ pub fn step_economy(
             )
             .or_else(|| find_nearest_non_depleted_node(resources, sx, sy, None, Fx::ZERO, false));
             if let Some(ni) = node_opt {
-                u.order = Order::Gather { node_id: resources[ni].id };
+                u.order = Order::Gather {
+                    node_id: resources[ni].id,
+                };
                 u.harvest_node_id = Some(resources[ni].id);
             }
         }

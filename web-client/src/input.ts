@@ -468,7 +468,7 @@ export class RtsInput {
     for (const u of this.renderer.lastRenderedUnits.values()) {
       if (teamFilter !== undefined && u.team !== teamFilter) continue;
       const d = Math.hypot(u.x - world.x, u.y - world.y);
-      const hitRadius = Math.max(0.8, u.radius + 0.4);
+      const hitRadius = Math.max(u.radius + 0.22, u.radius * 1.25);
       if (d <= hitRadius && d < bestDist) {
         bestDist = d;
         bestId = u.id;
@@ -485,7 +485,7 @@ export class RtsInput {
     for (const r of this.renderer.lastResources.values()) {
       if (r.amountRatio <= 0.001) continue;
       const d = Math.hypot(r.x - world.x, r.y - world.y);
-      const hitRadius = r.radius + 1.1;
+      const hitRadius = r.radius + 0.35;
       if (d <= hitRadius && d < bestDist) {
         bestDist = d;
         best = { id: r.id, kind: r.kind, x: r.x, y: r.y, z: r.z };
@@ -502,7 +502,7 @@ export class RtsInput {
     for (const b of this.renderer.lastBuildings.values()) {
       if (teamFilter !== undefined && b.team !== teamFilter) continue;
       const d = Math.hypot(b.x - world.x, b.y - world.y);
-      const hitRadius = b.radius + 0.8;
+      const hitRadius = b.radius + 0.35;
       if (d <= hitRadius && d < bestDist) {
         bestDist = d;
         best = { id: b.id, x: b.x, y: b.y, z: b.z };
@@ -538,8 +538,8 @@ export class RtsInput {
       this.placingBuildingKind === BuildingKind.StriderGantry ||
       this.placingBuildingKind === BuildingKind.SingularityForge ||
       this.placingBuildingKind === BuildingKind.ChrysalisPit
-        ? 3.0
-        : 2.4;
+        ? 2.05
+        : 1.86;
     this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
   }
 
