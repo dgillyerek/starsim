@@ -73,13 +73,13 @@
 ## 4. Harvester Resource-Gathering Concepts
 
 - **Specification & Embedded Plates:** [harvesting/HARVESTING.md](harvesting/HARVESTING.md)
-- **Lineup Sheet:** [harvesting_lineup.jpg](harvesting_lineup.jpg) (`2700×2700`, 3×3 grid: Vanguard / Axiom / Xenovir rows × Ferrite Alloy / Plasma Flux / Resonance Crystal columns; bottom-right cell pending quota reset)
+- **Lineup Sheet:** [harvesting_lineup.jpg](harvesting_lineup.jpg) (`2700×2700`, 3×3 grid: Vanguard / Axiom / Xenovir rows × Ferrite Alloy / Plasma Flux / Resonance Crystal columns)
 
 | Faction / Harvester | Ferrite Alloy (Base Metal) | Plasma Flux (Energy Vent) | Resonance Crystal (Exotic Tier) |
 |---|---|---|---|
 | **Vanguard Scavenger** | **Mechanical excavation** — front hydraulic rock-drill shearing ore with sparks into open dump hopper ([plate](harvesting/vanguard_harvest_ferrite.jpg)) | **Geothermal siphon** — bolted bell-shaped capture shroud + corrugated hoses feeding frosted cryo-tank with sight-glass & analog gauge ([plate](harvesting/vanguard_harvest_plasma.jpg)) | **Air-gapped Faraday containment** — copper-coil grappling pincer & cyan cutter feeding bolted copper-mesh Faraday cage in dump bed ([plate](harvesting/vanguard_harvest_resonance.jpg)) |
 | **Axiom Fabricator** | **Molecular deconstruction** — twin cyan laser planes slicing facets while golden micro-cubes stream into ventral intake & dorsal halo ([plate](harvesting/axiom_harvest_ferrite.jpg)) | **Electromagnetic induction funnel** — concentric cyan containment rings pulling a helical plasma vortex upward into the ventral pod ([plate](harvesting/axiom_harvest_plasma.jpg)) | **Phase-locked harmonic extraction** — wireframe containment cradle holding floating splinters + harmonic beam linking spire to dorsal octahedron ([plate](harvesting/axiom_harvest_resonance.jpg)) |
-| **Xenovir Forager** | **Corrosive bio-acid digestion** — serrated mandibles & teal enzymes melting bronze ore into molten slurry; abdomen sacs shift amber-gold ([plate](harvesting/xenovir_harvest_ferrite.jpg)) | **Living gill-vent siphon** — straddling crater rim, flared neck gill-vents inhaling swirling cyan plasma; pressurized cyan abdomen sacs ([plate](harvesting/xenovir_harvest_plasma.jpg)) | **Bio-harmonic mycelial latching** — tendril-filaments wrapping spire & dorsal spines resonating violet *(pending generation — image quota hit)* |
+| **Xenovir Forager** | **Corrosive bio-acid digestion** — serrated mandibles & teal enzymes melting bronze ore into molten slurry; abdomen sacs shift amber-gold ([plate](harvesting/xenovir_harvest_ferrite.jpg)) | **Living gill-vent siphon** — straddling crater rim, flared neck gill-vents inhaling swirling cyan plasma; pressurized cyan abdomen sacs ([plate](harvesting/xenovir_harvest_plasma.jpg)) | **Bio-harmonic mycelial latching** — tendril-filaments wrapping spire & dorsal spines resonating violet ([plate](harvesting/xenovir_harvest_resonance.jpg)) |
 
 ---
 
@@ -88,7 +88,7 @@
 - **Key Art & Arena:** [sector09_keyart.jpg](sector09_keyart.jpg)
 - **Faction Structures / Organisms:** [buildings/BUILDINGS.md](buildings/BUILDINGS.md) (`buildings/` + `*_buildings_lineup.jpg`)
 - **Faction Units (`12` plates):** `units/` + `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg`
-- **Harvester Gathering (`8/9` plates):** `harvesting/` + [harvesting_lineup.jpg](harvesting_lineup.jpg)
+- **Harvester Gathering (`9/9` plates):** `harvesting/` + [harvesting_lineup.jpg](harvesting_lineup.jpg)
 - **Character Portraits (`9` plates):** `portraits/` (referenced in [STORY.md](../../STORY.md))
 - **Environment Props (`5` plates):** `env/` (`env_relay_core.jpg`, `env_cliff_wall_a.jpg`, `env_cliff_wall_b.jpg`, `env_hangar_bunker.jpg`, `env_radar_dish.jpg`)
 - **Resource Nodes (`3` plates):** `resources/` + [resources_lineup.jpg](resources_lineup.jpg)
