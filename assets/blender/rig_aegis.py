@@ -3,13 +3,140 @@ import os
 import shutil
 import tempfile
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC_GLB = os.path.join(REPO_ROOT, "assets", "models", "highpoly", "vanguard_aegis.glb")
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "models", "vanguard_aegis.glb")
-SCRATCH = r"C:\Users\derek\.gemini\antigravity\brain\111407cb-c6c9-4edd-b05c-463e50703127\scratch"
+SCRATCH = os.path.join(tempfile.gettempdir(), "starsim_rig_aegis")
 os.makedirs(SCRATCH, exist_ok=True)
+
+
+def _rasterize_triangle_mask(mask, uv_a, uv_b, uv_c, w, h):
+    x0, y0 = uv_a[0] * (w - 1), uv_a[1] * (h - 1)
+    x1, y1 = uv_b[0] * (w - 1), uv_b[1] * (h - 1)
+    x2, y2 = uv_c[0] * (w - 1), uv_c[1] * (h - 1)
+    min_x = max(0, int(math.floor(min(x0, x1, x2))))
+    max_x = min(w - 1, int(math.ceil(max(x0, x1, x2))))
+    min_y = max(0, int(math.floor(min(y0, y1, y2))))
+    max_y = min(h - 1, int(math.ceil(max(y0, y1, y2))))
+    if max_x < min_x or max_y < min_y:
+        return
+    denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    if abs(denom) < 1e-8:
+        mask[min_y : max_y + 1, min_x : max_x + 1] = True
+        return
+    xs = np.arange(min_x, max_x + 1, dtype=np.float32) + 0.5
+    ys = np.arange(min_y, max_y + 1, dtype=np.float32) + 0.5
+    gx, gy = np.meshgrid(xs, ys)
+    a = ((y1 - y2) * (gx - x2) + (x2 - x1) * (gy - y2)) / denom
+    b = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / denom
+    c = 1.0 - a - b
+    inside = (a >= -0.05) & (b >= -0.05) & (c >= -0.05)
+    mask[min_y : max_y + 1, min_x : max_x + 1] |= inside
+
+
+def enhance_shield_cyan_glow(mesh_obj, tmpdir):
+    """Boost cyan energy-glass panels on the right-arm shield (cy < -0.27) and add an emissive map."""
+    if not mesh_obj.data.materials:
+        print("[GLOW] No material on mesh_obj; skipping.")
+        return
+    mat = mesh_obj.data.materials[0]
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    base_node = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.outputs["Color"].is_linked and n.image), None)
+    if bsdf is None or base_node is None:
+        print("[GLOW] Missing BSDF or Base Color image node; skipping.")
+        return
+
+    base_img = base_node.image
+    w, h = int(base_img.size[0]), int(base_img.size[1])
+    if w <= 0 or h <= 0:
+        print("[GLOW] Invalid base texture size; skipping.")
+        return
+
+    uv_layer = mesh_obj.data.uv_layers.active
+    if uv_layer is None:
+        print("[GLOW] Missing active UV layer; skipping.")
+        return
+    uv_data = uv_layer.data
+
+    shield_mask = np.zeros((h, w), dtype=bool)
+    shield_polys = 0
+    for poly in mesh_obj.data.polygons:
+        c = poly.center
+        if c.y < -0.27 and 0.22 <= c.z <= 1.04:
+            lids = poly.loop_indices
+            if len(lids) >= 3:
+                uv0 = uv_data[lids[0]].uv
+                for k in range(1, len(lids) - 1):
+                    _rasterize_triangle_mask(shield_mask, uv0, uv_data[lids[k]].uv, uv_data[lids[k + 1]].uv, w, h)
+                shield_polys += 1
+
+    # Read linear RGBA pixels from Base Color image
+    px = np.empty(w * h * 4, dtype=np.float32)
+    base_img.pixels.foreach_get(px)
+    px = px.reshape((h, w, 4))
+    r = px[:, :, 0]
+    g = px[:, :, 1]
+    b = px[:, :, 2]
+
+    # Select cyan/blue glass panel pixels inside the shield UV mask (avoid dark gunmetal frame & grey center boss)
+    cyan_mask = shield_mask & (b > r + 0.03) & (b > 0.25)
+    matched = int(cyan_mask.sum())
+    if matched < 2000:
+        cyan_mask = shield_mask & (b > r + 0.015) & (b > 0.20)
+        matched = int(cyan_mask.sum())
+    print(f"[GLOW] shield_polys={shield_polys} shield_uv_px={int(shield_mask.sum())} cyan_matched_px={matched}")
+    if matched == 0:
+        return
+
+    # Slight luminance preservation so cracks/scratches inside the cyan glass remain visible
+    lum = np.clip(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.15, 1.0)
+    detail = np.clip(lum / np.maximum(0.01, float(np.median(lum[cyan_mask]))), 0.75, 1.35)
+
+    # Boost Base Color toward vibrant luminous cyan (linear RGB corresponding roughly to sRGB (45, 210, 255))
+    target_r = 0.025 * detail
+    target_g = 0.640 * detail
+    target_b = 1.000 * detail
+    blend = 0.82
+    px[cyan_mask, 0] = np.clip((1.0 - blend) * r[cyan_mask] + blend * target_r[cyan_mask], 0.0, 1.0)
+    px[cyan_mask, 1] = np.clip((1.0 - blend) * g[cyan_mask] + blend * target_g[cyan_mask], 0.0, 1.0)
+    px[cyan_mask, 2] = np.clip((1.0 - blend) * b[cyan_mask] + blend * target_b[cyan_mask], 0.0, 1.0)
+
+    updated_base_path = os.path.join(tmpdir, "aegis_base_cyan.png")
+    base_img.pixels.foreach_set(px.ravel())
+    base_img.filepath_raw = updated_base_path
+    base_img.file_format = "PNG"
+    base_img.save()
+    base_img.filepath = updated_base_path
+    base_img.reload()
+    base_img.pack()
+
+    # Build matching RGB emissive texture (black everywhere except cyan shield glass)
+    em_px = np.zeros((h, w, 4), dtype=np.float32)
+    em_px[:, :, 3] = 1.0
+    em_px[cyan_mask, 0] = np.clip(0.010 * detail[cyan_mask], 0.0, 1.0)
+    em_px[cyan_mask, 1] = np.clip(0.550 * detail[cyan_mask], 0.0, 1.0)
+    em_px[cyan_mask, 2] = np.clip(0.920 * detail[cyan_mask], 0.0, 1.0)
+
+    em_img = bpy.data.images.new("aegis_shield_emissive", width=w, height=h, alpha=False)
+    em_img.pixels.foreach_set(em_px.ravel())
+    em_path = os.path.join(tmpdir, "tex_emissive.png")
+    em_img.filepath_raw = em_path
+    em_img.file_format = "PNG"
+    em_img.save()
+    em_img.filepath = em_path
+    em_img.reload()
+    em_img.pack()
+
+    em_node = nt.nodes.new(type="ShaderNodeTexImage")
+    em_node.name = "ShieldEmissive"
+    em_node.image = em_img
+    nt.links.new(em_node.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = 1.6
+    print(f"[GLOW] Applied cyan Base Color + Emission Strength=1.6 ({matched} pixels).")
 
 
 def clear_scene():
@@ -347,6 +474,7 @@ def main():
 
     # Keep TemporaryDirectory open across export_scene.gltf so packed PNGs export cleanly
     with tempfile.TemporaryDirectory() as tmpdir:
+        enhance_shield_cyan_glow(mesh_obj, tmpdir)
         for idx, img in enumerate(bpy.data.images):
             if img.type == "IMAGE" and img.size[0] > 0 and img.file_format not in ("PNG", "JPEG"):
                 tmp_png = os.path.join(tmpdir, f"tex_{idx}.png")
