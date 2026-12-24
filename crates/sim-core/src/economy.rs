@@ -454,7 +454,7 @@ pub fn step_economy(
     buildings: &mut Vec<Building>,
     zones: &mut Vec<GroundZone>,
     mesh_links: &mut Vec<MeshLink>,
-    economies: &mut [TeamEconomy; 2],
+    economies: &mut [TeamEconomy],
     next_unit_id: &mut u32,
     _next_building_id: &mut u32,
     intents: &mut Vec<MoveIntent>,

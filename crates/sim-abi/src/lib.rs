@@ -18,6 +18,8 @@ pub const BUILDING_STRIDE: usize = 26;
 pub const TRAIN_QUEUE_CAP: usize = 6;
 pub const ORDER_QUEUE_STRIDE: usize = 6;
 pub const INPUT_SCRATCH_CAP: usize = 1024;
+pub const TEXT_BUF_CAP: usize = 262_144; // 256 KB UTF-8 scratch for JSON/script payloads
+pub const MAP_CELL_STRIDE: usize = 5; // [height, cliff_level, walkable, buildable, terrain_type]
 pub const ECONOMY_LEN: usize = 20;
 
 struct AbiState {
@@ -30,11 +32,19 @@ struct AbiState {
     link_buf: Vec<f32>,
     resource_buf: Vec<f32>,
     building_buf: Vec<f32>,
+    map_cell_buf: Vec<f32>,
+    map_meta_buf: [f32; 5],
     order_queue_buf: Vec<f32>,
     arena_buf: [f32; 6],
     economy_buf: [i32; 20],
     stats_buf: [u32; 8],
     input_scratch: [u32; INPUT_SCRATCH_CAP],
+    text_in_buf: Vec<u8>,
+    catalog_json_buf: Vec<u8>,
+    map_json_buf: Vec<u8>,
+    replay_json_buf: Vec<u8>,
+    banner_buf: Vec<u8>,
+    fog_buf: Vec<u8>,
 }
 
 impl AbiState {
@@ -49,6 +59,8 @@ impl AbiState {
             link_buf: Vec::with_capacity(128 * LINK_STRIDE),
             resource_buf: Vec::with_capacity(40 * RESOURCE_STRIDE),
             building_buf: Vec::with_capacity(32 * BUILDING_STRIDE),
+            map_cell_buf: Vec::with_capacity(60 * 42 * MAP_CELL_STRIDE),
+            map_meta_buf: [0.0; 5],
             order_queue_buf: Vec::with_capacity(256 * ORDER_QUEUE_STRIDE),
             arena_buf: [
                 ARENA_HALF_W.to_f32(),
@@ -61,10 +73,37 @@ impl AbiState {
             economy_buf: [0; 20],
             stats_buf: [0; 8],
             input_scratch: [0; INPUT_SCRATCH_CAP],
+            text_in_buf: vec![0u8; TEXT_BUF_CAP],
+            catalog_json_buf: Vec::new(),
+            map_json_buf: Vec::new(),
+            replay_json_buf: Vec::new(),
+            banner_buf: Vec::new(),
+            fog_buf: Vec::new(),
         };
         s.sync_static_buffers();
+        s.sync_map_buffers();
         s.sync_dynamic_buffers();
         s
+    }
+
+    fn sync_map_buffers(&mut self) {
+        let m = &self.sim.map;
+        self.map_meta_buf = [
+            m.width as f32,
+            m.height as f32,
+            m.cell_size.to_f32(),
+            m.origin_x.to_f32(),
+            m.origin_y.to_f32(),
+        ];
+        self.map_cell_buf.clear();
+        self.map_cell_buf.reserve(m.cells.len() * MAP_CELL_STRIDE);
+        for c in &m.cells {
+            self.map_cell_buf.push(c.height.to_f32());
+            self.map_cell_buf.push(c.cliff_level as f32);
+            self.map_cell_buf.push(if c.walkable { 1.0 } else { 0.0 });
+            self.map_cell_buf.push(if c.buildable { 1.0 } else { 0.0 });
+            self.map_cell_buf.push(c.terrain_type as f32);
+        }
     }
 
     fn sync_static_buffers(&mut self) {
@@ -79,8 +118,17 @@ impl AbiState {
 
     fn sync_dynamic_buffers(&mut self) {
         self.unit_buf.clear();
+        let fog_on = self.sim.fog_enabled;
+        let viewer = self.sim.viewer_team;
         for u in &self.sim.units {
             if !u.alive {
+                continue;
+            }
+            if fog_on
+                && u.team != viewer
+                && self.sim.is_enemy(viewer, u.team)
+                && !self.sim.fog.is_visible_to(viewer, &self.sim.map, u.x, u.y)
+            {
                 continue;
             }
             let stats = u.kind.stats();
@@ -171,6 +219,13 @@ impl AbiState {
         self.proj_buf.clear();
         for p in &self.sim.projectiles {
             if !p.alive {
+                continue;
+            }
+            if fog_on
+                && p.team != viewer
+                && self.sim.is_enemy(viewer, p.team)
+                && !self.sim.fog.is_visible_to(viewer, &self.sim.map, p.x, p.y)
+            {
                 continue;
             }
             self.proj_buf.push(p.id as f32);
@@ -837,4 +892,237 @@ pub extern "C" fn sim_get_links_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn sim_get_stats_ptr() -> *const u32 {
     STATE.with(|cell| cell.borrow().stats_buf.as_ptr())
+}
+
+// ============================================================================
+// Modernization C-ABI Exports (Catalog, Map, Fog, Triggers, Script, Replays)
+// ============================================================================
+
+#[no_mangle]
+pub extern "C" fn sim_get_text_buf_ptr() -> *mut u8 {
+    STATE.with(|cell| cell.borrow_mut().text_in_buf.as_mut_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_text_buf_cap() -> u32 {
+    TEXT_BUF_CAP as u32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_catalog_json_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.catalog_json_buf = st.sim.catalog.to_json().into_bytes();
+        st.catalog_json_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_catalog_json_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().catalog_json_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_apply_catalog_override(len: u32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let n = (len as usize).min(TEXT_BUF_CAP);
+        let Ok(json) = std::str::from_utf8(&st.text_in_buf[..n]) else {
+            return -1;
+        };
+        let owned = json.to_string();
+        match st.sim.catalog.apply_overlay_json(&owned) {
+            Ok(()) => 1,
+            Err(_) => -2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_map_meta_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().map_meta_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_map_cells_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().map_cell_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_map_cells_len() -> u32 {
+    STATE.with(|cell| cell.borrow().map_cell_buf.len() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_map_cell(
+    gx: i32,
+    gy: i32,
+    height: f32,
+    cliff_level: u32,
+    walkable: u32,
+    buildable: u32,
+    terrain_type: u32,
+) {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if gx < 0 || gy < 0 {
+            return;
+        }
+        let cell_data = sim_core::map::MapCell {
+            height: Fx::from_f32(height),
+            cliff_level: cliff_level.min(255) as u8,
+            walkable: walkable != 0,
+            buildable: buildable != 0,
+            terrain_type: terrain_type.min(255) as u8,
+        };
+        st.sim.map.set_cell(gx as usize, gy as usize, cell_data);
+        st.sync_map_buffers();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_load_map_json(len: u32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let n = (len as usize).min(TEXT_BUF_CAP);
+        let Ok(json) = std::str::from_utf8(&st.text_in_buf[..n]) else {
+            return -1;
+        };
+        let owned = json.to_string();
+        match sim_core::map::MapData::from_json(&owned) {
+            Ok(m) => {
+                st.sim.load_map(m);
+                st.sync_map_buffers();
+                1
+            }
+            Err(_) => -2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_export_map_json_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.map_json_buf = st.sim.map.to_json().into_bytes();
+        st.map_json_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_export_map_json_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().map_json_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_load_triggers_json(len: u32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let n = (len as usize).min(TEXT_BUF_CAP);
+        let Ok(json) = std::str::from_utf8(&st.text_in_buf[..n]) else {
+            return -1;
+        };
+        let owned = json.to_string();
+        match sim_core::scripting::TriggerEngine::from_json(&owned) {
+            Ok(eng) => {
+                st.sim.triggers = eng;
+                1
+            }
+            Err(_) => -2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_load_script(len: u32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let n = (len as usize).min(TEXT_BUF_CAP);
+        let Ok(src) = std::str::from_utf8(&st.text_in_buf[..n]) else {
+            return -1;
+        };
+        let owned = src.to_string();
+        match st.sim.script_vm.load_source(&owned) {
+            Ok(()) => 1,
+            Err(_) => -2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_banner_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.banner_buf = st.sim.banner_text.clone().into_bytes();
+        st.banner_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_banner_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().banner_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_fog_enabled(enabled: u32) {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.sim.fog_enabled = enabled != 0;
+        if st.sim.fog_enabled {
+            let map = st.sim.map.clone();
+            let alliances = st.sim.alliances;
+            let units = st.sim.units.clone();
+            let buildings = st.sim.buildings.clone();
+            st.sim.fog.update(&map, &units, &buildings, &alliances);
+        }
+        st.sync_dynamic_buffers();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_viewer_team(team: u32) {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.sim.viewer_team = (team.min(7)) as u8;
+        st.sync_dynamic_buffers();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_fog_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let viewer = st.sim.viewer_team;
+        let data = st.sim.fog.team_grid(viewer).to_vec();
+        st.fog_buf = data;
+        st.fog_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_fog_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().fog_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_replay_json_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.replay_json_buf = st.sim.command_log.to_json().into_bytes();
+        st.replay_json_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_replay_json_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().replay_json_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_set_alliance(a: u32, b: u32, allied: u32) {
+    STATE.with(|cell| {
+        cell.borrow_mut()
+            .sim
+            .set_alliance(a as u8, b as u8, allied != 0);
+    });
 }

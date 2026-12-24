@@ -1,19 +1,34 @@
+pub mod catalog;
 pub mod combat;
+pub mod commands;
 pub mod economy;
+pub mod effects;
 pub mod fixed;
+pub mod fog;
+pub mod json;
+pub mod map;
+pub mod pathfinding;
 pub mod scenarios;
+pub mod scripting;
 pub mod spatial;
 pub mod steering;
 pub mod terrain;
 pub mod types;
 
-use combat::{apply_damage, empty_intent, find_unit_idx_by_id, step_combat_and_orders};
+use catalog::DataCatalog;
+use combat::{empty_intent, find_unit_idx_by_id, step_combat_and_orders};
+use commands::{CommandLog, SimCommand, TickCommand};
 use economy::{
     assign_harvester_node, find_building_idx_by_id, find_node_idx_by_id, release_harvester_claim,
     step_economy,
 };
+use effects::{execute_effect, EffectContext};
 use fixed::Fx;
+use fog::{FogOfWar, MAX_TEAMS};
+use map::MapData;
+use pathfinding::FlowFieldCache;
 use scenarios::{setup_matchup, step_ai_director};
+use scripting::{ScriptVm, TriggerEngine};
 use spatial::SpatialGrid;
 use steering::{step_movement, MoveIntent};
 use terrain::{is_cliff_blocked, terrain_height};
@@ -34,13 +49,26 @@ pub struct Simulation {
     pub obstacles: Vec<Obstacle>,
     pub resources: Vec<ResourceNode>,
     pub buildings: Vec<Building>,
-    pub economies: [TeamEconomy; 2],
+    pub economies: [TeamEconomy; MAX_TEAMS],
+    pub alliances: [u8; MAX_TEAMS],
     pub zones: Vec<GroundZone>,
     pub mesh_links: Vec<MeshLink>,
     pub events: Vec<SimEvent>,
     pub tuning: TuningParams,
-    pub kill_counts: [u32; 2],
+    pub kill_counts: [u32; MAX_TEAMS],
     pub scenario_state: ScenarioState,
+    pub catalog: DataCatalog,
+    pub map: MapData,
+    pub pathfinder: FlowFieldCache,
+    pub command_log: CommandLog,
+    pub fog: FogOfWar,
+    pub fog_enabled: bool,
+    pub viewer_team: u8,
+    pub triggers: TriggerEngine,
+    pub script_vm: ScriptVm,
+    pub banner_text: String,
+    recording_commands: bool,
+    pending_commands: Vec<TickCommand>,
     next_unit_id: u32,
     next_proj_id: u32,
     next_building_id: u32,
@@ -52,6 +80,8 @@ pub struct Simulation {
 
 impl Simulation {
     pub fn new(player_faction: u32, enemy_faction: u32, seed: u32) -> Self {
+        let map = MapData::sector_09();
+        let fog = FogOfWar::new(map.width, map.height);
         let mut sim = Self {
             tick: 0,
             player_faction: Faction::from_u32(player_faction),
@@ -62,13 +92,26 @@ impl Simulation {
             obstacles: Vec::with_capacity(12),
             resources: Vec::with_capacity(40),
             buildings: Vec::with_capacity(32),
-            economies: [TeamEconomy::default(), TeamEconomy::default()],
+            economies: [TeamEconomy::default(); MAX_TEAMS],
+            alliances: [0; MAX_TEAMS],
             zones: Vec::with_capacity(64),
             mesh_links: Vec::with_capacity(128),
             events: Vec::with_capacity(256),
             tuning: TuningParams::default(),
-            kill_counts: [0, 0],
+            kill_counts: [0; MAX_TEAMS],
             scenario_state: ScenarioState::Playing,
+            catalog: DataCatalog::default_catalog(),
+            map,
+            pathfinder: FlowFieldCache::new(),
+            command_log: CommandLog::new(player_faction as u8, enemy_faction as u8, seed),
+            fog,
+            fog_enabled: false,
+            viewer_team: 0,
+            triggers: TriggerEngine::new(),
+            script_vm: ScriptVm::new(),
+            banner_text: String::new(),
+            recording_commands: true,
+            pending_commands: Vec::new(),
             next_unit_id: 1,
             next_proj_id: 1,
             next_building_id: 1,
@@ -90,9 +133,20 @@ impl Simulation {
         self.zones.clear();
         self.mesh_links.clear();
         self.events.clear();
-        self.kill_counts = [0, 0];
+        self.kill_counts = [0; MAX_TEAMS];
+        self.alliances = [0; MAX_TEAMS];
+        for t in 0..MAX_TEAMS {
+            self.alliances[t] = 1u8 << t;
+        }
         self.scenario_state = ScenarioState::Playing;
         self.next_proj_id = 1;
+        self.banner_text.clear();
+        self.pending_commands.clear();
+        self.command_log.clear(player_faction as u8, enemy_faction as u8, seed);
+        self.pathfinder.clear();
+        self.map.clear_dynamic_blocks();
+        self.fog.reset();
+        let eco2: &mut [TeamEconomy; 2] = (&mut self.economies[..2]).try_into().unwrap();
         setup_matchup(
             self.player_faction,
             self.enemy_faction,
@@ -101,32 +155,197 @@ impl Simulation {
             &mut self.obstacles,
             &mut self.resources,
             &mut self.buildings,
-            &mut self.economies,
+            eco2,
             &mut self.next_unit_id,
             &mut self.next_building_id,
             &mut self.next_node_id,
         );
+        for t in 2..MAX_TEAMS {
+            self.economies[t] = TeamEconomy::default();
+        }
+        for b in &self.buildings {
+            if b.alive {
+                self.map.stamp_building(b.x, b.y, b.radius, true);
+            }
+        }
         self.intents.resize(self.units.len(), empty_intent());
+    }
+
+    pub fn is_allied(&self, a: u8, b: u8) -> bool {
+        let ta = (a as usize).min(MAX_TEAMS - 1);
+        let tb = (b as usize).min(MAX_TEAMS - 1);
+        (self.alliances[ta] & (1u8 << tb)) != 0
+    }
+
+    pub fn is_enemy(&self, a: u8, b: u8) -> bool {
+        !self.is_allied(a, b)
+    }
+
+    pub fn set_alliance(&mut self, a: u8, b: u8, allied: bool) {
+        let ta = (a as usize).min(MAX_TEAMS - 1);
+        let tb = (b as usize).min(MAX_TEAMS - 1);
+        if allied {
+            self.alliances[ta] |= 1u8 << tb;
+            self.alliances[tb] |= 1u8 << ta;
+        } else if ta != tb {
+            self.alliances[ta] &= !(1u8 << tb);
+            self.alliances[tb] &= !(1u8 << ta);
+        }
+        if self.recording_commands {
+            self.command_log.record(
+                self.tick,
+                a,
+                SimCommand::SetAlliance {
+                    other_team: b,
+                    allied,
+                },
+            );
+        }
+    }
+
+    pub fn queue_command(&mut self, tick: u32, team: u8, cmd: SimCommand) {
+        self.pending_commands.push(TickCommand { tick, team, cmd });
+    }
+
+    pub fn execute_command(&mut self, team: u8, cmd: &SimCommand) {
+        let prev_rec = self.recording_commands;
+        self.recording_commands = false;
+        match cmd {
+            SimCommand::Move {
+                unit_ids,
+                x,
+                y,
+                queued,
+            } => self.cmd_move_queued(team, unit_ids, *x, *y, *queued),
+            SimCommand::AttackMove { unit_ids, x, y } => {
+                self.cmd_attack_move(team, unit_ids, *x, *y)
+            }
+            SimCommand::AttackTarget {
+                unit_ids,
+                target_id,
+            } => self.cmd_attack_target(team, unit_ids, *target_id),
+            SimCommand::Stop { unit_ids } => self.cmd_stop(team, unit_ids),
+            SimCommand::Hold { unit_ids } => self.cmd_hold(team, unit_ids),
+            SimCommand::Patrol { unit_ids, x, y } => self.cmd_patrol(team, unit_ids, *x, *y),
+            SimCommand::Gather { unit_ids, node_id } => self.cmd_gather(team, unit_ids, *node_id),
+            SimCommand::AttackBuilding {
+                unit_ids,
+                building_id,
+            } => self.cmd_attack_building(team, unit_ids, *building_id),
+            SimCommand::Train { kind } => {
+                let _ = self.cmd_train(team, *kind);
+            }
+            SimCommand::TrainAt { kind, building_id } => {
+                let _ = self.cmd_train_at(team, *kind, *building_id);
+            }
+            SimCommand::CancelTrain { building_id, slot } => {
+                let _ = self.cmd_cancel_train(team, *building_id, *slot);
+            }
+            SimCommand::Build { kind, x, y } => {
+                let _ = self.cmd_build(team, *kind, *x, *y);
+            }
+            SimCommand::Upgrade { upgrade_id } => {
+                let _ = self.cmd_upgrade(team, *upgrade_id);
+            }
+            SimCommand::Ability { unit_ids, x, y } => self.cmd_ability(team, unit_ids, *x, *y),
+            SimCommand::SetAlliance { other_team, allied } => {
+                self.set_alliance(team, *other_team, *allied)
+            }
+        }
+        self.recording_commands = prev_rec;
+    }
+
+    pub fn load_map(&mut self, map: MapData) {
+        let min_x = map.origin_x.to_int_trunc() - 8;
+        let min_y = map.origin_y.to_int_trunc() - 8;
+        let max_x = map
+            .origin_x
+            .add(Fx::from_int(map.width as i32).mul(map.cell_size))
+            .to_int_trunc()
+            + 20;
+        let max_y = map
+            .origin_y
+            .add(Fx::from_int(map.height as i32).mul(map.cell_size))
+            .to_int_trunc()
+            + 20;
+        self.grid.resize_for_bounds(min_x, min_y, max_x, max_y);
+        self.fog.resize(map.width, map.height);
+        self.pathfinder.clear();
+        self.map = map;
+        for b in &self.buildings {
+            if b.alive {
+                self.map.stamp_building(b.x, b.y, b.radius, true);
+            }
+        }
+    }
+
+    pub fn execute_effect_def(
+        &mut self,
+        effect: &effects::EffectDef,
+        caster_idx: usize,
+        target_x: Fx,
+        target_y: Fx,
+    ) {
+        let mut ctx = EffectContext {
+            caster_idx,
+            target_idx: None,
+            target_x,
+            target_y,
+            cancel_backswing: self.tuning.allow_backswing_cancel,
+            units: &mut self.units,
+            zones: &mut self.zones,
+            economies: &self.economies,
+            kill_counts: &mut self.kill_counts,
+            events: &mut self.events,
+            grid: &self.grid,
+            next_unit_id: &mut self.next_unit_id,
+            scratch_neighbors: &mut self.scratch_neighbors,
+        };
+        execute_effect(effect, &mut ctx, 0);
     }
 
     pub fn step(&mut self) {
         self.events.clear();
         self.tick = self.tick.wrapping_add(1);
 
+        // Execute any queued lockstep/replay commands scheduled for this tick.
+        if !self.pending_commands.is_empty() {
+            let mut due: Vec<TickCommand> = Vec::new();
+            let cur_tick = self.tick;
+            self.pending_commands.retain(|tc| {
+                if tc.tick <= cur_tick {
+                    due.push(tc.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            for tc in &due {
+                self.execute_command(tc.team, &tc.cmd);
+            }
+        }
+
         if self.intents.len() != self.units.len() {
             self.intents.resize(self.units.len(), empty_intent());
         }
 
-        if let Some((ai_ability_ids, tx, ty)) = step_ai_director(
-            self.tick,
-            self.enemy_faction,
-            &mut self.units,
-            &mut self.resources,
-            &mut self.buildings,
-            &mut self.economies,
-            &self.tuning,
-        ) {
+        let ai_res = {
+            let eco2: &mut [TeamEconomy; 2] = (&mut self.economies[..2]).try_into().unwrap();
+            step_ai_director(
+                self.tick,
+                self.enemy_faction,
+                &mut self.units,
+                &mut self.resources,
+                &mut self.buildings,
+                eco2,
+                &self.tuning,
+            )
+        };
+        if let Some((ai_ability_ids, tx, ty)) = ai_res {
+            let prev = self.recording_commands;
+            self.recording_commands = false;
             self.cmd_ability(1, &ai_ability_ids, tx, ty);
+            self.recording_commands = prev;
         }
 
         self.grid.rebuild(&self.units);
@@ -177,6 +396,35 @@ impl Simulation {
         self.step_construction();
         self.advance_idle_queues();
 
+        if self.fog_enabled {
+            self.fog
+                .update(&self.map, &self.units, &self.buildings, &self.alliances);
+        }
+
+        let had_unit_death = self.events.iter().any(|e| e.kind == SimEventKind::UnitDied);
+        let trig_out = self.triggers.evaluate_tick(
+            self.tick,
+            &self.map,
+            &mut self.units,
+            &mut self.economies,
+            &mut self.next_unit_id,
+            had_unit_death,
+            false,
+        );
+        if let Some(b) = trig_out.banner {
+            self.banner_text = b;
+        }
+        let vm_out = self.script_vm.run_tick(
+            self.tick,
+            &self.map,
+            &mut self.units,
+            &mut self.economies,
+            &mut self.next_unit_id,
+        );
+        if let Some(b) = vm_out.banner {
+            self.banner_text = b;
+        }
+
         let (p0, p1) = self.alive_counts();
         let hq0 = self
             .buildings
@@ -186,7 +434,13 @@ impl Simulation {
             .buildings
             .iter()
             .any(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ);
-        if p0 == 0 && !hq0 && (p1 > 0 || hq1) {
+        if let Some(winner) = trig_out.end_game_winner.or(vm_out.end_game_winner) {
+            self.scenario_state = if winner == 0 {
+                ScenarioState::Victory
+            } else {
+                ScenarioState::Defeat
+            };
+        } else if p0 == 0 && !hq0 && (p1 > 0 || hq1) {
             self.scenario_state = ScenarioState::Defeat;
         } else if p1 == 0 && !hq1 && (p0 > 0 || hq0) {
             self.scenario_state = ScenarioState::Victory;
@@ -464,6 +718,18 @@ impl Simulation {
     }
 
     pub fn cmd_move_queued(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx, queued: bool) {
+        if self.recording_commands {
+            self.command_log.record(
+                self.tick + 1,
+                team,
+                SimCommand::Move {
+                    unit_ids: unit_ids.to_vec(),
+                    x,
+                    y,
+                    queued,
+                },
+            );
+        }
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
         let cancel_bs = self.tuning.allow_backswing_cancel;
@@ -954,6 +1220,7 @@ impl Simulation {
             rally_y: cy,
             rally_node_id: None,
         });
+        self.map.stamp_building(cx, cy, stats.radius, true);
         self.assign_build_order(worker_idx, bid, false);
         self.events.push(SimEvent {
             kind: SimEventKind::BuildingPlaced,
@@ -981,9 +1248,13 @@ impl Simulation {
         }
         let kind = self.buildings[bi].kind;
         let builder = self.buildings[bi].builder_id;
+        let bx = self.buildings[bi].x;
+        let by = self.buildings[bi].y;
+        let br = self.buildings[bi].radius;
         self.buildings[bi].alive = false;
         self.buildings[bi].builder_id = None;
         self.buildings[bi].train_queue.clear();
+        self.map.stamp_building(bx, by, br, false);
         if let Some(uid) = builder {
             if let Some(ui) = find_unit_idx_by_id(&self.units, uid) {
                 if matches!(self.units[ui].order, Order::Build { building_id: bid } if bid == building_id)
@@ -1455,7 +1726,7 @@ impl Simulation {
                 }
             }
             for ei in hit_indices {
-                apply_damage(
+                combat::apply_damage(
                     ei,
                     Fx::from_int(36),
                     &mut self.units,
@@ -2866,6 +3137,152 @@ mod tests {
             assert_eq!(a.state_hash(), b.state_hash(), "diverged at tick {tick}");
             assert_one_harvester_per_node(&a);
         }
+    }
+
+    #[test]
+    fn test_catalog_export_and_overlay_mod() {
+        let mut cat = DataCatalog::default_catalog();
+        assert_eq!(cat.units.len(), 13);
+        assert_eq!(cat.buildings.len(), 9);
+        assert_eq!(cat.abilities.len(), 9);
+        let exported = cat.to_json();
+        assert!(exported.contains("\"vanguard_ranger\""));
+        assert!(exported.contains("\"Thruster Dash\""));
+
+        let overlay = r#"{
+            "units": [
+                {"id": 0, "max_hp": 120, "damage": 14},
+                {"id": 13, "name": "Orbital Sniper", "faction": 0, "max_hp": 65, "damage": 40, "range": 12.5}
+            ]
+        }"#;
+        cat.apply_overlay_json(overlay).expect("overlay should parse");
+        assert_eq!(cat.unit(0).unwrap().stats.max_hp, Fx::from_int(120));
+        assert_eq!(cat.unit(0).unwrap().stats.damage, Fx::from_int(14));
+        assert_eq!(cat.unit(13).unwrap().name, "Orbital Sniper");
+        assert_eq!(cat.unit(13).unwrap().stats.range, Fx::from_ratio(125, 10));
+    }
+
+    #[test]
+    fn test_composable_effect_execution() {
+        let mut sim = Simulation::new(0, 2, 77);
+        let eff_json = r#"{
+            "type": "Composite",
+            "effects": [
+                {"type": "CreateZone", "kind": "BioBloom", "radius": 3.5, "duration_ticks": 120, "clamp_range": 0},
+                {"type": "SpawnUnit", "unit_def_id": 6, "count": 2, "cap_per_team": 10}
+            ]
+        }"#;
+        let parsed = json::parse_json(eff_json).unwrap();
+        let eff = effects::EffectDef::from_json(&parsed).unwrap();
+        let before_units = sim.units.len();
+        let before_zones = sim.zones.len();
+        sim.execute_effect_def(&eff, 0, Fx::ZERO, Fx::ZERO);
+        assert_eq!(sim.zones.len(), before_zones + 1);
+        assert_eq!(sim.units.len(), before_units + 2);
+    }
+
+    #[test]
+    fn test_map_json_roundtrip_and_flow_field_routing() {
+        let map = MapData::sector_09();
+        let serialized = map.to_json();
+        let loaded = MapData::from_json(&serialized).expect("map json roundtrip");
+        assert_eq!(loaded.width, map.width);
+        assert_eq!(loaded.height, map.height);
+        assert_eq!(loaded.regions.len(), map.regions.len());
+
+        // Dynamic building wall test: pathfinder routes around stamped obstacle.
+        let mut m = MapData::sector_09();
+        m.stamp_building(Fx::from_int(0), Fx::from_int(0), Fx::from_int(4), true);
+        let mut pf = FlowFieldCache::new();
+        let (dx, dy) = pf.flow_direction(
+            &m,
+            Fx::from_int(-8),
+            Fx::from_int(0),
+            Fx::from_int(8),
+            Fx::from_int(0),
+        );
+        assert!(dx.0 != 0 || dy.0 != 0, "flow field should return a valid detour direction");
+        assert_eq!(pf.cached_count(), 1);
+    }
+
+    #[test]
+    fn test_fog_of_war_and_cliff_los() {
+        let mut sim = Simulation::new(0, 2, 19);
+        sim.fog_enabled = true;
+        sim.viewer_team = 0;
+        sim.step();
+        // Team 0 sees its own West HQ plateau.
+        assert!(sim.fog.is_visible_to(0, &sim.map, Fx::from_int(-46), Fx::ZERO));
+        // Team 0 cannot see across the whole map to East HQ at (+46, 0).
+        assert!(!sim.fog.is_visible_to(0, &sim.map, Fx::from_int(46), Fx::ZERO));
+    }
+
+    #[test]
+    fn test_trigger_engine_and_script_vm_fuel_limit() {
+        let mut sim = Simulation::new(0, 2, 42);
+        let trig_json = r#"{
+            "triggers": [{
+                "id": 1,
+                "name": "Wave 1",
+                "repeat": false,
+                "event": {"type": "OnTickInterval", "ticks": 5},
+                "conditions": [{"type": "TickAtLeast", "tick": 5}],
+                "actions": [
+                    {"type": "ModifyResource", "team": 0, "kind": 0, "delta": 250},
+                    {"type": "DisplayBanner", "text": "Reinforcements Arrived"},
+                    {"type": "SpawnUnit", "team": 0, "unit_def_id": 0, "x": -30, "y": 0, "count": 2}
+                ]
+            }]
+        }"#;
+        sim.triggers = TriggerEngine::from_json(trig_json).unwrap();
+        let start_alloy = sim.economies[0].alloy;
+        let start_units = sim.units.len();
+        for _ in 0..6 {
+            sim.step();
+        }
+        assert!(sim.economies[0].alloy >= start_alloy + 250);
+        assert_eq!(sim.units.len(), start_units + 2);
+        assert_eq!(sim.banner_text, "Reinforcements Arrived");
+
+        // Script VM infinite loop MUST halt safely on fuel budget.
+        let mut vm = ScriptVm::new();
+        vm.max_fuel = 100;
+        vm.load_source("while 1 == 1 { set_var(0, get_var(0) + 1); }").unwrap();
+        let _ = vm.run_tick(1, &sim.map, &mut sim.units, &mut sim.economies, &mut sim.next_unit_id);
+        assert!(vm.halted_by_fuel);
+        assert_eq!(vm.last_fuel_used, 100);
+    }
+
+    #[test]
+    fn test_command_log_replay_and_n_team_diplomacy() {
+        let mut a = Simulation::new(0, 2, 99);
+        let unit_id = a.units.iter().find(|u| u.team == 0).unwrap().id;
+        a.cmd_move(0, &[unit_id], Fx::from_int(-36), Fx::from_int(6));
+        for _ in 0..30 {
+            a.step();
+        }
+        let replay_json = a.command_log.to_json();
+        let log = CommandLog::from_json(&replay_json).expect("replay should parse");
+        let mut b = Simulation::new(
+            log.player_faction as u32,
+            log.enemy_faction as u32,
+            log.seed,
+        );
+        for tc in log.commands {
+            b.queue_command(tc.tick, tc.team, tc.cmd);
+        }
+        for _ in 0..30 {
+            b.step();
+        }
+        assert_eq!(a.state_hash(), b.state_hash(), "replay must match state hash");
+
+        // N-team diplomacy (teams 0, 1, 2)
+        assert!(a.is_enemy(0, 1));
+        assert!(a.is_enemy(0, 2));
+        a.set_alliance(0, 2, true);
+        assert!(a.is_allied(0, 2));
+        assert!(!a.is_enemy(0, 2));
+        assert!(a.is_enemy(1, 2));
     }
 
     #[test]

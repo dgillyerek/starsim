@@ -23,7 +23,7 @@ pub fn step_movement(
     grid: &SpatialGrid,
     obstacles: &[Obstacle],
     buildings: &[Building],
-    economies: &[TeamEconomy; 2],
+    economies: &[TeamEconomy],
     tuning: &TuningParams,
     scratch_neighbors: &mut Vec<usize>,
 ) {
