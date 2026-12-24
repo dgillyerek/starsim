@@ -1509,13 +1509,28 @@ export class RtsRenderer {
     const url = BUILDING_MODEL_PATHS[key];
     if (!url) throw new Error(`Missing building model path for ${key}`);
     const gltf = await this.loadGltf(url);
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
         m.castShadow = true;
         m.receiveShadow = true;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
-        for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.38);
+        for (const mat of mats) {
+          this.calibrateLoadedPbrMaterial(mat, 1.38);
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap]) {
+              if (tex) {
+                tex.anisotropy = maxAniso;
+                tex.minFilter = THREE.LinearMipmapLinearFilter;
+                tex.needsUpdate = true;
+              }
+            }
+            if (mat.normalMap) {
+              mat.normalScale.set(1.25, 1.25);
+            }
+          }
+        }
       }
     });
     this.buildingPrefabs.set(key, gltf.scene);
