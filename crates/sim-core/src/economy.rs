@@ -245,8 +245,8 @@ fn steer_to(ux: Fx, uy: Fx, tx: Fx, ty: Fx, hovers: bool) -> MoveIntent {
         active: true,
         dir_x: nx,
         dir_y: ny,
-        target_x: wx,
-        target_y: wy,
+        target_x: tx,
+        target_y: ty,
         is_attacking_move: false,
     }
 }

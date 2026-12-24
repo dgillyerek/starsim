@@ -121,7 +121,10 @@ pub fn resolve_cliff_collision(x: Fx, y: Fx, radius: Fx) -> (Fx, Fx) {
             return (cx, cy);
         }
         // Keep unit smoothly inside bridge guardrails if near edge while crossing
-        if v < Fx::from_ratio(66, 10) && u >= BASIN_EDGE_X.sub(Fx::from_ratio(5, 10)) && u <= PLATEAU_EDGE_X.add(Fx::from_ratio(5, 10)) {
+        if v < Fx::from_ratio(66, 10)
+            && u >= BASIN_EDGE_X.sub(Fx::from_ratio(5, 10))
+            && u <= PLATEAU_EDGE_X.add(Fx::from_ratio(5, 10))
+        {
             let sx = if cx.0 >= 0 { Fx::ONE } else { Fx::ONE.neg() };
             let sy = if cy.0 >= 0 { Fx::ONE } else { Fx::ONE.neg() };
             let (target_ax, target_ay) = if cx.abs() >= cy.abs() {
@@ -182,6 +185,38 @@ pub fn resolve_cliff_collision(x: Fx, y: Fx, radius: Fx) -> (Fx, Fx) {
     (cx, cy)
 }
 
+/// After a positional wall resolve, restore tangential progress so units slide
+/// along cliff lips and ramp rails instead of dead-stopping.
+pub fn slide_tangential(
+    prev_x: Fx,
+    prev_y: Fx,
+    intended_x: Fx,
+    intended_y: Fx,
+    resolved_x: Fx,
+    resolved_y: Fx,
+) -> (Fx, Fx) {
+    let corr_x = resolved_x.sub(intended_x);
+    let corr_y = resolved_y.sub(intended_y);
+    if corr_x.0 == 0 && corr_y.0 == 0 {
+        return (resolved_x, resolved_y);
+    }
+    let (nx, ny) = Fx::normalize(corr_x, corr_y);
+    if nx.0 == 0 && ny.0 == 0 {
+        return (resolved_x, resolved_y);
+    }
+    let step_x = intended_x.sub(prev_x);
+    let step_y = intended_y.sub(prev_y);
+    let into = step_x.mul(nx).add(step_y.mul(ny));
+    // `n` points from the blocked intended point back toward free space.
+    // Incoming motion into the wall is opposite that normal.
+    if into.0 >= 0 {
+        return (resolved_x, resolved_y);
+    }
+    let tan_x = step_x.sub(nx.mul(into));
+    let tan_y = step_y.sub(ny.mul(into));
+    (resolved_x.add(tan_x), resolved_y.add(tan_y))
+}
+
 /// If unit `(ux, uy)` and destination `(tx, ty)` are separated by the chasm,
 /// steer smoothly through the nearer 45° diagonal bridge (inner mouth <-> bridge center <-> outer mouth).
 pub fn steer_waypoint_for_cliffs(ux: Fx, uy: Fx, tx: Fx, ty: Fx) -> (Fx, Fx) {
@@ -204,9 +239,18 @@ pub fn steer_waypoint_for_cliffs(ux: Fx, uy: Fx, tx: Fx, ty: Fx) -> (Fx, Fx) {
         Fx::ONE
     };
 
-    let inner_m = (sx.mul(Fx::from_ratio(130, 10)), sy.mul(Fx::from_ratio(130, 10)));
-    let bridge_c = (sx.mul(Fx::from_ratio(184, 10)), sy.mul(Fx::from_ratio(184, 10)));
-    let outer_m = (sx.mul(Fx::from_ratio(245, 10)), sy.mul(Fx::from_ratio(245, 10)));
+    let inner_m = (
+        sx.mul(Fx::from_ratio(130, 10)),
+        sy.mul(Fx::from_ratio(130, 10)),
+    );
+    let bridge_c = (
+        sx.mul(Fx::from_ratio(184, 10)),
+        sy.mul(Fx::from_ratio(184, 10)),
+    );
+    let outer_m = (
+        sx.mul(Fx::from_ratio(245, 10)),
+        sy.mul(Fx::from_ratio(245, 10)),
+    );
 
     let u_diag = diag_u(ux, uy);
     let v_diag = diag_v(ux, uy);

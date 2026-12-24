@@ -996,6 +996,10 @@ pub struct Unit {
     pub harvest_node_id: Option<u32>,
     /// Locked wait-ring angle while queued outside an occupied node. `-1` when unset.
     pub harvest_wait_angle: i32,
+    /// Ticks without meaningful progress toward the current move goal.
+    pub stuck_ticks: u16,
+    /// Best remaining distance to the active move goal (for stuck detection).
+    pub progress_dist: Fx,
     /// Data-driven active behaviors (buffs/debuffs/auras applied by EffectDef).
     pub active_behaviors: Vec<ActiveBehavior>,
 }
@@ -1049,6 +1053,8 @@ impl Unit {
             harvest_ticks: 0,
             harvest_node_id: None,
             harvest_wait_angle: -1,
+            stuck_ticks: 0,
+            progress_dist: Fx::from_int(9999),
             active_behaviors: Vec::new(),
         }
     }

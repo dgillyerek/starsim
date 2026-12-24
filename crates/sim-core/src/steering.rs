@@ -1,9 +1,11 @@
 use crate::fixed::Fx;
+use crate::map::MapData;
+use crate::pathfinding::FlowFieldCache;
 use crate::spatial::SpatialGrid;
-use crate::terrain::{resolve_cliff_collision, terrain_height};
+use crate::terrain::{resolve_cliff_collision, slide_tangential, terrain_height};
 use crate::types::{
-    ARENA_HALF_H, ARENA_HALF_W, AttackPhase, Building, DT, Obstacle, Order, TeamEconomy,
-    TuningParams, Unit,
+    AttackPhase, Building, Obstacle, Order, TeamEconomy, TuningParams, Unit, ARENA_HALF_H,
+    ARENA_HALF_W, DT,
 };
 
 #[derive(Copy, Clone)]
@@ -16,86 +18,111 @@ pub struct MoveIntent {
     pub is_attacking_move: bool,
 }
 
-/// Update unit velocity, facing, soft boid separation, obstacle & cliff collision, and 2.5D terrain elevation `z`.
+const PBD_ITERS: usize = 3;
+
+fn inv_mass(unit: &Unit, intent: &MoveIntent) -> Fx {
+    if matches!(unit.order, Order::HoldPosition) {
+        Fx::from_ratio(1, 10)
+    } else if intent.active {
+        // Moving / ramp-climbing units keep their lane; idle allies yield.
+        Fx::from_ratio(28, 100)
+    } else {
+        Fx::ONE
+    }
+}
+
+fn resolve_static_contacts(
+    x: Fx,
+    y: Fx,
+    prev_x: Fx,
+    prev_y: Fx,
+    radius: Fx,
+    hovers: bool,
+    pouncing: bool,
+    map: &MapData,
+    pathfinder: &mut FlowFieldCache,
+    obstacles: &[Obstacle],
+    buildings: &[Building],
+) -> (Fx, Fx) {
+    let mut nx = x;
+    let mut ny = y;
+
+    for obs in obstacles {
+        let dx = nx.sub(obs.x);
+        let dy = ny.sub(obs.y);
+        let min_r = obs.radius.add(radius);
+        if Fx::within_dist(dx, dy, min_r) {
+            let d = Fx::len(dx, dy);
+            let (rx, ry) = if d.0 <= 2 {
+                (obs.x.add(min_r), obs.y)
+            } else {
+                let push = min_r.sub(d);
+                (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
+            };
+            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
+            nx = sx;
+            ny = sy;
+        }
+    }
+    for b in buildings {
+        if !b.alive {
+            continue;
+        }
+        let dx = nx.sub(b.x);
+        let dy = ny.sub(b.y);
+        let min_r = b.radius.add(radius);
+        if Fx::within_dist(dx, dy, min_r) {
+            let d = Fx::len(dx, dy);
+            let (rx, ry) = if d.0 <= 2 {
+                (b.x.add(min_r), b.y)
+            } else {
+                let push = min_r.sub(d);
+                (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
+            };
+            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
+            nx = sx;
+            ny = sy;
+        }
+    }
+
+    if !hovers && !pouncing {
+        if map.custom_terrain {
+            let (rx, ry) = pathfinder.resolve_world_collision(map, nx, ny, radius);
+            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
+            let (rx2, ry2) = pathfinder.resolve_world_collision(map, sx, sy, radius);
+            nx = rx2;
+            ny = ry2;
+        } else {
+            let (rx, ry) = resolve_cliff_collision(nx, ny, radius);
+            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
+            let (rx2, ry2) = resolve_cliff_collision(sx, sy, radius);
+            nx = rx2;
+            ny = ry2;
+        }
+    }
+
+    let lim_x = ARENA_HALF_W.sub(radius);
+    let lim_y = ARENA_HALF_H.sub(radius);
+    nx = nx.clamp(lim_x.neg(), lim_x);
+    ny = ny.clamp(lim_y.neg(), lim_y);
+    (nx, ny)
+}
+
+/// Integrate desired velocity, then run a deterministic PBD crowd solve with
+/// priority pushing, tangent sliding, and stuck recovery.
 pub fn step_movement(
     units: &mut [Unit],
     intents: &[MoveIntent],
-    grid: &SpatialGrid,
+    grid: &mut SpatialGrid,
     obstacles: &[Obstacle],
     buildings: &[Building],
     economies: &[TeamEconomy],
     tuning: &TuningParams,
     scratch_neighbors: &mut Vec<usize>,
+    map: &MapData,
+    pathfinder: &mut FlowFieldCache,
 ) {
     let n = units.len();
-    let mut sep_x = vec![Fx::ZERO; n];
-    let mut sep_y = vec![Fx::ZERO; n];
-
-    let sep_query_radius = Fx::from_ratio(24, 10);
-
-    for i in 0..n {
-        if !units[i].alive {
-            continue;
-        }
-        let ux = units[i].x;
-        let uy = units[i].y;
-        let ur = units[i].kind.stats().radius;
-        let u_moving = intents[i].active;
-        let u_hold = matches!(units[i].order, Order::HoldPosition);
-
-        grid.query_radius(ux, uy, sep_query_radius, scratch_neighbors);
-
-        let mut acc_sx = Fx::ZERO;
-        let mut acc_sy = Fx::ZERO;
-
-        for &j in scratch_neighbors.iter() {
-            if i == j || !units[j].alive {
-                continue;
-            }
-            let dx = ux.sub(units[j].x);
-            let dy = uy.sub(units[j].y);
-            let min_dist = ur.add(units[j].kind.stats().radius);
-            let soft_dist = min_dist.add(Fx::from_ratio(10, 100));
-
-            if !Fx::within_dist(dx, dy, soft_dist) {
-                continue;
-            }
-
-            let dist = Fx::len(dx, dy);
-            let (nx, ny) = if dist.0 <= 4 {
-                if i < j {
-                    (Fx::ONE, Fx::ZERO)
-                } else {
-                    (Fx::ONE.neg(), Fx::ZERO)
-                }
-            } else {
-                (dx.div(dist), dy.div(dist))
-            };
-
-            let overlap = soft_dist.sub(dist);
-            let other_moving = intents[j].active;
-            let other_hold = matches!(units[j].order, Order::HoldPosition);
-
-            let weight = if u_hold && !other_hold {
-                Fx::from_ratio(3, 10)
-            } else if !u_moving && other_moving && units[i].team == units[j].team {
-                Fx::from_ratio(16, 10)
-            } else if u_moving && !other_moving && units[i].team == units[j].team {
-                Fx::from_ratio(7, 10)
-            } else if u_moving && other_moving && units[i].team == units[j].team {
-                Fx::from_ratio(55, 100)
-            } else {
-                Fx::ONE
-            };
-
-            let push = overlap.mul(weight).mul(Fx::from_int(7));
-            acc_sx = acc_sx.add(nx.mul(push));
-            acc_sy = acc_sy.add(ny.mul(push));
-        }
-
-        sep_x[i] = acc_sx.mul(tuning.separation_strength);
-        sep_y[i] = acc_sy.mul(tuning.separation_strength);
-    }
 
     for i in 0..n {
         let u = &mut units[i];
@@ -115,7 +142,10 @@ pub fn step_movement(
             .mul(tuning.move_speed_scale);
 
         let (desired_vx, desired_vy) = if intents[i].active && !locked_in_attack {
-            (intents[i].dir_x.mul(scaled_speed), intents[i].dir_y.mul(scaled_speed))
+            (
+                intents[i].dir_x.mul(scaled_speed),
+                intents[i].dir_y.mul(scaled_speed),
+            )
         } else {
             (Fx::ZERO, Fx::ZERO)
         };
@@ -144,17 +174,10 @@ pub fn step_movement(
             u.facing = (u.facing + step) & Fx::ANGLE_MASK;
         }
 
-        let mut total_vx = u.vx.add(sep_x[i]);
-        let mut total_vy = u.vy.add(sep_y[i]);
+        let mut total_vx = u.vx;
+        let mut total_vy = u.vy;
 
-        let max_total_spd = scaled_speed.mul(Fx::from_ratio(16, 10));
-        let cur_spd = Fx::len(total_vx, total_vy);
-        if cur_spd > max_total_spd && cur_spd.0 > 0 {
-            total_vx = total_vx.mul(max_total_spd).div(cur_spd);
-            total_vy = total_vy.mul(max_total_spd).div(cur_spd);
-        }
-
-        // Obstacle avoidance tangential steering nudge
+        // Mild obstacle look-ahead so the PBD solve starts from a sliding trajectory.
         if intents[i].active && !locked_in_attack {
             for obs in obstacles {
                 let dx = u.x.sub(obs.x);
@@ -172,69 +195,111 @@ pub fn step_movement(
                     } else {
                         (ny, nx.neg())
                     };
-                    let slide = scaled_speed.mul(Fx::from_ratio(65, 100));
+                    let slide = scaled_speed.mul(Fx::from_ratio(45, 100));
                     total_vx = total_vx.add(tx.mul(slide));
                     total_vy = total_vy.add(ty.mul(slide));
                 }
             }
         }
 
-        let mut nx = u.x.add(total_vx.mul(DT));
-        let mut ny = u.y.add(total_vy.mul(DT));
-
-        // Obstacle & building collision
-        for obs in obstacles {
-            let dx = nx.sub(obs.x);
-            let dy = ny.sub(obs.y);
-            let min_r = obs.radius.add(stats.radius);
-            if Fx::within_dist(dx, dy, min_r) {
-                let d = Fx::len(dx, dy);
-                if d.0 <= 2 {
-                    nx = obs.x.add(min_r);
-                } else {
-                    let push = min_r.sub(d);
-                    nx = nx.add(dx.mul(push).div(d));
-                    ny = ny.add(dy.mul(push).div(d));
-                }
-            }
+        let max_total_spd = scaled_speed.mul(Fx::from_ratio(16, 10));
+        let cur_spd = Fx::len(total_vx, total_vy);
+        if cur_spd > max_total_spd && cur_spd.0 > 0 {
+            total_vx = total_vx.mul(max_total_spd).div(cur_spd);
+            total_vy = total_vy.mul(max_total_spd).div(cur_spd);
         }
-        for b in buildings {
-            if !b.alive {
+
+        u.x = u.x.add(total_vx.mul(DT));
+        u.y = u.y.add(total_vy.mul(DT));
+        u.vx = total_vx;
+        u.vy = total_vy;
+    }
+
+    grid.rebuild(units);
+
+    // Position-based crowd solve. Pair order is canonical (i < j) so the
+    // result stays bit-identical across native and WASM.
+    for _ in 0..PBD_ITERS {
+        for i in 0..n {
+            if !units[i].alive {
                 continue;
             }
-            let dx = nx.sub(b.x);
-            let dy = ny.sub(b.y);
-            let min_r = b.radius.add(stats.radius);
-            if Fx::within_dist(dx, dy, min_r) {
-                let d = Fx::len(dx, dy);
-                if d.0 <= 2 {
-                    nx = b.x.add(min_r);
-                } else {
-                    let push = min_r.sub(d);
-                    nx = nx.add(dx.mul(push).div(d));
-                    ny = ny.add(dy.mul(push).div(d));
+            let ux = units[i].x;
+            let uy = units[i].y;
+            let ur = units[i].kind.stats().radius;
+            grid.query_radius(ux, uy, Fx::from_ratio(28, 10), scratch_neighbors);
+            let wi = inv_mass(&units[i], &intents[i]);
+
+            for &j in scratch_neighbors.iter() {
+                if j <= i || !units[j].alive {
+                    continue;
                 }
+                let dx = units[i].x.sub(units[j].x);
+                let dy = units[i].y.sub(units[j].y);
+                let min_dist = ur.add(units[j].kind.stats().radius);
+                if !Fx::within_dist(dx, dy, min_dist) {
+                    continue;
+                }
+                let dist = Fx::len(dx, dy);
+                let (nx, ny) = if dist.0 <= 4 {
+                    (Fx::ONE, Fx::ZERO)
+                } else {
+                    (dx.div(dist), dy.div(dist))
+                };
+                let overlap = min_dist.sub(dist).max(Fx::ZERO);
+                let wj = inv_mass(&units[j], &intents[j]);
+                let wsum = wi.add(wj);
+                if wsum.0 <= 0 {
+                    continue;
+                }
+                let ci = overlap.mul(wi).div(wsum);
+                let cj = overlap.mul(wj).div(wsum);
+                units[i].x = units[i].x.add(nx.mul(ci));
+                units[i].y = units[i].y.add(ny.mul(ci));
+                units[j].x = units[j].x.sub(nx.mul(cj));
+                units[j].y = units[j].y.sub(ny.mul(cj));
             }
         }
 
-        // Cliff wall collision for ground-bound units (hover units & pouncing Nyx fly cleanly over cliffs)
-        if !u.kind.hovers() && u.pounce_ticks == 0 {
-            let (cx, cy) = resolve_cliff_collision(nx, ny, stats.radius);
-            nx = cx;
-            ny = cy;
+        for i in 0..n {
+            if !units[i].alive {
+                continue;
+            }
+            let radius = units[i].kind.stats().radius;
+            let hovers = units[i].kind.hovers();
+            let pouncing = units[i].pounce_ticks > 0;
+            let (nx, ny) = resolve_static_contacts(
+                units[i].x,
+                units[i].y,
+                units[i].prev_x,
+                units[i].prev_y,
+                radius,
+                hovers,
+                pouncing,
+                map,
+                pathfinder,
+                obstacles,
+                buildings,
+            );
+            units[i].x = nx;
+            units[i].y = ny;
         }
+    }
 
-        let lim_x = ARENA_HALF_W.sub(stats.radius);
-        let lim_y = ARENA_HALF_H.sub(stats.radius);
-        u.x = nx.clamp(lim_x.neg(), lim_x);
-        u.y = ny.clamp(lim_y.neg(), lim_y);
-
-        // Compute deterministic 2.5D terrain elevation + hover / pounce height
-        let ground_z = terrain_height(u.x, u.y);
+    for i in 0..n {
+        let u = &mut units[i];
+        if !u.alive {
+            continue;
+        }
+        let stats = u.kind.stats();
+        let ground_z = if map.custom_terrain {
+            map.terrain_height_at(u.x, u.y)
+        } else {
+            terrain_height(u.x, u.y)
+        };
         u.z = if u.pounce_ticks > 0 {
-            // Smooth parabolic leap arc up to +2.4 above terrain
-            let p = u.pounce_ticks as i32; // 1..=14
-            let arc_norm = Fx::from_ratio(p * (15 - p), 56); // peaks ~1.0 at mid-air
+            let p = u.pounce_ticks as i32;
+            let arc_norm = Fx::from_ratio(p * (15 - p), 56);
             ground_z.add(arc_norm.mul(Fx::from_ratio(22, 10)))
         } else if u.kind.hovers() {
             ground_z.add(Fx::from_ratio(45, 100))
@@ -242,50 +307,59 @@ pub fn step_movement(
             ground_z
         };
 
-        if total_vx.abs().0 > 200 || total_vy.abs().0 > 200 {
+        if u.vx.abs().0 > 200 || u.vy.abs().0 > 200 {
             u.anim_phase = u.anim_phase.wrapping_add(1);
         }
-    }
 
-    // Gentle inter-unit core separation pass
-    for i in 0..n {
-        if !units[i].alive {
-            continue;
-        }
-        let ux = units[i].x;
-        let uy = units[i].y;
-        let ur = units[i].kind.stats().radius;
-        grid.query_radius(ux, uy, Fx::from_int(2), scratch_neighbors);
-        let mut corr_x = Fx::ZERO;
-        let mut corr_y = Fx::ZERO;
-        for &j in scratch_neighbors.iter() {
-            if i == j || !units[j].alive {
-                continue;
+        if intents[i].active {
+            let dist = Fx::len(intents[i].target_x.sub(u.x), intents[i].target_y.sub(u.y));
+            if dist.add(Fx::from_ratio(12, 100)) < u.progress_dist {
+                u.progress_dist = dist;
+                u.stuck_ticks = 0;
+            } else {
+                u.stuck_ticks = u.stuck_ticks.saturating_add(1);
             }
-            let dx = ux.sub(units[j].x);
-            let dy = uy.sub(units[j].y);
-            let min_r = ur.add(units[j].kind.stats().radius).mul(Fx::from_ratio(82, 100));
-            if Fx::within_dist(dx, dy, min_r) {
-                let d = Fx::len(dx, dy);
-                let overlap = min_r.sub(d);
-                if d.0 <= 2 {
-                    let sign = if i < j { Fx::ONE } else { Fx::ONE.neg() };
-                    corr_x = corr_x.add(sign.mul(Fx::from_ratio(5, 100)));
+            if u.stuck_ticks > 48 {
+                // Deterministic unstick: keep the commanded heading and add a
+                // small clearance / side step so packed ramp mouths drain.
+                let (cx, cy) = pathfinder.clearance_dir(map, u.x, u.y);
+                let side = if (u.id & 1) == 0 {
+                    Fx::ONE
                 } else {
-                    let half_overlap = overlap.mul(Fx::from_ratio(35, 100));
-                    corr_x = corr_x.add(dx.mul(half_overlap).div(d));
-                    corr_y = corr_y.add(dy.mul(half_overlap).div(d));
-                }
+                    Fx::ONE.neg()
+                };
+                let nudge = Fx::from_ratio(22, 100);
+                u.x = u.x.add(intents[i].dir_x.mul(nudge)).add(cx.mul(nudge)).add(
+                    intents[i]
+                        .dir_y
+                        .neg()
+                        .mul(side)
+                        .mul(Fx::from_ratio(12, 100)),
+                );
+                u.y =
+                    u.y.add(intents[i].dir_y.mul(nudge))
+                        .add(cy.mul(nudge))
+                        .add(intents[i].dir_x.mul(side).mul(Fx::from_ratio(12, 100)));
+                let (rx, ry) = resolve_static_contacts(
+                    u.x,
+                    u.y,
+                    u.prev_x,
+                    u.prev_y,
+                    stats.radius,
+                    u.kind.hovers(),
+                    u.pounce_ticks > 0,
+                    map,
+                    pathfinder,
+                    obstacles,
+                    buildings,
+                );
+                u.x = rx;
+                u.y = ry;
+                u.stuck_ticks = 12;
             }
+        } else {
+            u.stuck_ticks = 0;
+            u.progress_dist = Fx::from_int(9999);
         }
-        let lim_x = ARENA_HALF_W.sub(ur);
-        let lim_y = ARENA_HALF_H.sub(ur);
-        let mut nx = units[i].x.add(corr_x).clamp(lim_x.neg(), lim_x);
-        let mut ny = units[i].y.add(corr_y).clamp(lim_y.neg(), lim_y);
-        if !units[i].kind.hovers() && units[i].pounce_ticks == 0 {
-            (nx, ny) = resolve_cliff_collision(nx, ny, ur);
-        }
-        units[i].x = nx;
-        units[i].y = ny;
     }
 }

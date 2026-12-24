@@ -80,9 +80,13 @@ impl MapData {
 
         let mut cells = Vec::with_capacity(width * height);
         for gy in 0..height {
-            let y = origin_y.add(Fx::from_int(gy as i32).mul(cell_size)).add(Fx::ONE);
+            let y = origin_y
+                .add(Fx::from_int(gy as i32).mul(cell_size))
+                .add(Fx::ONE);
             for gx in 0..width {
-                let x = origin_x.add(Fx::from_int(gx as i32).mul(cell_size)).add(Fx::ONE);
+                let x = origin_x
+                    .add(Fx::from_int(gx as i32).mul(cell_size))
+                    .add(Fx::ONE);
                 let h = terrain_height(x, y);
                 let blocked = is_cliff_blocked(x, y);
                 let od = oct_dist(x, y);
@@ -203,8 +207,12 @@ impl MapData {
     pub fn cell_center(&self, gx: usize, gy: usize) -> (Fx, Fx) {
         let half = self.cell_size.mul(Fx::HALF);
         (
-            self.origin_x.add(Fx::from_int(gx as i32).mul(self.cell_size)).add(half),
-            self.origin_y.add(Fx::from_int(gy as i32).mul(self.cell_size)).add(half),
+            self.origin_x
+                .add(Fx::from_int(gx as i32).mul(self.cell_size))
+                .add(half),
+            self.origin_y
+                .add(Fx::from_int(gy as i32).mul(self.cell_size))
+                .add(half),
         )
     }
 
@@ -279,7 +287,101 @@ impl MapData {
     }
 
     pub fn find_region(&self, name: &str) -> Option<(usize, &NamedRegion)> {
-        self.regions.iter().enumerate().find(|(_, r)| r.name == name)
+        self.regions
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.name == name)
+    }
+
+    /// Fine navigation uses 2× subsampled cells (1.0 world units on Sector 09)
+    /// while `MapData` JSON / editor cells stay at `cell_size` (typically 2.0).
+    #[inline]
+    pub fn nav_subsample() -> usize {
+        2
+    }
+
+    #[inline]
+    pub fn nav_width(&self) -> usize {
+        self.width * Self::nav_subsample()
+    }
+
+    #[inline]
+    pub fn nav_height(&self) -> usize {
+        self.height * Self::nav_subsample()
+    }
+
+    #[inline]
+    pub fn nav_cell_size(&self) -> Fx {
+        self.cell_size
+            .div(Fx::from_int(Self::nav_subsample() as i32))
+    }
+
+    #[inline]
+    pub fn nav_idx(&self, nx: usize, ny: usize) -> usize {
+        ny * self.nav_width() + nx
+    }
+
+    #[inline]
+    pub fn nav_in_bounds(&self, nx: i32, ny: i32) -> bool {
+        nx >= 0 && ny >= 0 && (nx as usize) < self.nav_width() && (ny as usize) < self.nav_height()
+    }
+
+    #[inline]
+    pub fn world_to_nav(&self, x: Fx, y: Fx) -> (i32, i32) {
+        let cs = self.nav_cell_size();
+        let nx = x.sub(self.origin_x).div(cs).to_int_trunc();
+        let ny = y.sub(self.origin_y).div(cs).to_int_trunc();
+        (
+            nx.clamp(0, (self.nav_width() as i32) - 1),
+            ny.clamp(0, (self.nav_height() as i32) - 1),
+        )
+    }
+
+    #[inline]
+    pub fn nav_cell_center(&self, nx: usize, ny: usize) -> (Fx, Fx) {
+        let cs = self.nav_cell_size();
+        let half = cs.mul(Fx::HALF);
+        (
+            self.origin_x.add(Fx::from_int(nx as i32).mul(cs)).add(half),
+            self.origin_y.add(Fx::from_int(ny as i32).mul(cs)).add(half),
+        )
+    }
+
+    /// Static terrain walkability at a world point, ignoring live building stamps.
+    pub fn is_terrain_walkable_at(&self, x: Fx, y: Fx) -> bool {
+        if self.custom_terrain {
+            self.is_terrain_walkable(x, y)
+        } else {
+            !crate::terrain::is_cliff_blocked(x, y)
+        }
+    }
+
+    /// Fine-grid walkability: analytic cliffs on the default Sector 09 map,
+    /// painted cells on custom maps, plus dynamic building stamps.
+    pub fn is_nav_walkable_world(&self, x: Fx, y: Fx) -> bool {
+        if !self.is_terrain_walkable_at(x, y) {
+            return false;
+        }
+        let (gx, gy) = self.world_to_cell(x, y);
+        self.dynamic_blocked[self.idx(gx as usize, gy as usize)] == 0
+    }
+
+    /// True when a straight segment stays on walkable terrain. Building stamps
+    /// are ignored so workers can still close the last meters onto a node or HQ.
+    pub fn terrain_segment_clear(&self, x0: Fx, y0: Fx, x1: Fx, y1: Fx) -> bool {
+        let dx = x1.sub(x0);
+        let dy = y1.sub(y0);
+        let dist = Fx::len(dx, dy);
+        let steps = dist.to_int_trunc().max(1) * 2;
+        for i in 0..=steps {
+            let t = Fx::from_ratio(i, steps);
+            let x = x0.add(dx.mul(t));
+            let y = y0.add(dy.mul(t));
+            if !self.is_terrain_walkable_at(x, y) {
+                return false;
+            }
+        }
+        true
     }
 
     pub fn to_json(&self) -> String {
@@ -364,19 +466,29 @@ impl MapData {
             return Err("invalid map dimensions".to_string());
         }
         let cell_size = root.get_fx("cell_size").unwrap_or(Fx::from_int(2));
-        let origin_x = root
-            .get_fx("origin_x")
-            .unwrap_or_else(|| cell_size.mul(Fx::from_int(width as i32)).mul(Fx::HALF).neg());
-        let origin_y = root
-            .get_fx("origin_y")
-            .unwrap_or_else(|| cell_size.mul(Fx::from_int(height as i32)).mul(Fx::HALF).neg());
+        let origin_x = root.get_fx("origin_x").unwrap_or_else(|| {
+            cell_size
+                .mul(Fx::from_int(width as i32))
+                .mul(Fx::HALF)
+                .neg()
+        });
+        let origin_y = root.get_fx("origin_y").unwrap_or_else(|| {
+            cell_size
+                .mul(Fx::from_int(height as i32))
+                .mul(Fx::HALF)
+                .neg()
+        });
         let flat = root
             .get("cells")
             .and_then(|v| v.as_arr())
             .ok_or_else(|| "map missing 'cells' array".to_string())?;
         let total = width * height;
         if flat.len() != total * 5 {
-            return Err(format!("expected {} cell entries, got {}", total * 5, flat.len()));
+            return Err(format!(
+                "expected {} cell entries, got {}",
+                total * 5,
+                flat.len()
+            ));
         }
         let mut cells = Vec::with_capacity(total);
         for i in 0..total {
