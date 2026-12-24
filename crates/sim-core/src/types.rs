@@ -1004,6 +1004,17 @@ pub struct Unit {
     pub active_behaviors: Vec<ActiveBehavior>,
     /// Last enemy unit that damaged this unit (`0` if none). Used for idle retaliation.
     pub last_attacker_id: u32,
+    /// Parent production building while the unit is walking/driving out of the bay.
+    pub exiting_building_id: Option<u32>,
+    /// World point just outside the parent building along the chosen exit axis.
+    pub exit_target_x: Fx,
+    pub exit_target_y: Fx,
+    /// Remaining ticks before a stuck exit is force-cleared.
+    pub exit_ticks_left: u16,
+    /// Rally / gather / idle order applied once the unit clears the bay.
+    pub pending_exit_order: Order,
+    /// After emerging, auto-assign the nearest resource node (harvesters with no rally).
+    pub pending_auto_gather: bool,
 }
 
 impl Unit {
@@ -1059,7 +1070,25 @@ impl Unit {
             progress_dist: Fx::from_int(9999),
             active_behaviors: Vec::new(),
             last_attacker_id: 0,
+            exiting_building_id: None,
+            exit_target_x: x,
+            exit_target_y: y,
+            exit_ticks_left: 0,
+            pending_exit_order: Order::Idle,
+            pending_auto_gather: false,
         }
+    }
+
+    #[inline]
+    pub fn is_exiting_building(&self) -> bool {
+        self.exiting_building_id.is_some()
+    }
+
+    pub fn clear_building_exit(&mut self) {
+        self.exiting_building_id = None;
+        self.exit_ticks_left = 0;
+        self.pending_exit_order = Order::Idle;
+        self.pending_auto_gather = false;
     }
 
     pub fn effective_speed_with_overdrive(&self, overdrive_level: u8) -> Fx {
