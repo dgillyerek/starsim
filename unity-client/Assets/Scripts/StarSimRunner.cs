@@ -29,7 +29,7 @@ namespace StarSim
         private static readonly float[] UnitVisualScale =
         {
             1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.464f,
-            0.546f, 1.359f, 0.653f, 0.446f, 0.635f, 0.560f,
+            0.546f, 1.359f, 0.653f, 0.580f, 0.823f, 0.728f,
         };
 
         private const float TickSec = 1f / 60f;

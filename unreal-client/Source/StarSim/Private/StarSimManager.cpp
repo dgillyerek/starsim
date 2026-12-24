@@ -384,9 +384,9 @@ static const float GUnitVisualScale[13] = {
 	0.546f, // NyxLasher     0.74 / 1.355
 	1.359f, // VesperSlinger 1.00 / 0.736
 	0.653f, // MawLeviathan  1.62 / 2.481
-	0.446f, // ScavengerRig  0.90 / 2.018
-	0.635f, // Fabricator    0.88 / 1.386
-	0.560f, // SporeForager  0.90 / 1.607
+	0.580f, // ScavengerRig  1.17 / 2.018
+	0.823f, // Fabricator    1.14 / 1.386
+	0.728f, // SporeForager  1.17 / 1.607
 };
 
 void AStarSimManager::SyncUnits(float Alpha)

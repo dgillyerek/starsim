@@ -538,8 +538,8 @@ export class RtsInput {
       this.placingBuildingKind === BuildingKind.StriderGantry ||
       this.placingBuildingKind === BuildingKind.SingularityForge ||
       this.placingBuildingKind === BuildingKind.ChrysalisPit
-        ? 2.05
-        : 1.86;
+        ? 1.68
+        : 1.52;
     this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
   }
 

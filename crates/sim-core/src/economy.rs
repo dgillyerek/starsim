@@ -105,19 +105,19 @@ pub fn attach_radius(kind: UnitKind, node: &ResourceNode) -> Fx {
     let nr = node.radius;
     match kind {
         UnitKind::ScavengerRig => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(50, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(28, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(42, 100)),
+            ResourceKind::Flux => Fx::from_ratio(65, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(36, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(55, 100)),
         },
         UnitKind::FabricatorDrone => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(25, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(72, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(82, 100)),
+            ResourceKind::Flux => Fx::from_ratio(33, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(94, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(107, 100)),
         },
         UnitKind::SporeForager => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(20, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(24, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(30, 100)),
+            ResourceKind::Flux => Fx::from_ratio(26, 100),
+            ResourceKind::Alloy => nr.add(Fx::from_ratio(31, 100)),
+            ResourceKind::Resonance => nr.add(Fx::from_ratio(39, 100)),
         },
         _ => nr.add(kind.stats().radius),
     }
