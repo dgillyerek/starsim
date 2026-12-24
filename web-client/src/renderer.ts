@@ -170,6 +170,15 @@ interface UnitVisual {
   /** Uniform scale applied to the unit mesh, and the offset that recenters it. */
   bodyFit: number;
   bodyOffset: THREE.Vector3;
+  visualFacing: number;
+  facingReady: boolean;
+  prevAnimState: number;
+  brace: number;
+  shotAge: number;
+  attackHold: number;
+  aimYaw: number;
+  hasAim: boolean;
+  muzzleFlash?: THREE.Mesh;
 }
 
 interface ProjVisual {
@@ -235,6 +244,108 @@ const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.FabricatorDrone]: 1.14,
   [UnitKind.SporeForager]: 1.17,
 };
+
+type AttackStyle = 'ranged' | 'heavy' | 'melee' | 'hover';
+
+interface AttackPose {
+  x: number;
+  y: number;
+  pitch: number;
+  roll: number;
+}
+
+function attackStyleForKind(kind: number): AttackStyle {
+  if (kind === UnitKind.Valkyrie || kind === UnitKind.Aegis) return 'heavy';
+  if (kind === UnitKind.NyxLasher || kind === UnitKind.RazorMite || kind === UnitKind.MawLeviathan) {
+    return 'melee';
+  }
+  if (
+    kind === UnitKind.VectorDrone ||
+    kind === UnitKind.Tessera ||
+    kind === UnitKind.NaniteWeaver ||
+    kind === UnitKind.VesperSlinger
+  ) {
+    return 'hover';
+  }
+  return 'ranged';
+}
+
+function attackHoldDuration(kind: number): number {
+  const style = attackStyleForKind(kind);
+  if (style === 'heavy') return 0.58;
+  if (style === 'melee') return 0.34;
+  if (style === 'hover') return 0.44;
+  return 0.38;
+}
+
+function lerpAngle(from: number, to: number, t: number): number {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return from + delta * t;
+}
+
+function sampleAttackPose(kind: number, brace: number, shotAge: number): AttackPose {
+  const style = attackStyleForKind(kind);
+  const pose: AttackPose = { x: 0, y: 0, pitch: 0, roll: 0 };
+  const bracing = THREE.MathUtils.clamp(brace, 0, 1);
+
+  if (style === 'ranged') {
+    pose.x -= bracing * 0.04;
+    pose.y -= bracing * 0.03;
+    pose.pitch += bracing * 0.07;
+  } else if (style === 'heavy') {
+    pose.x -= bracing * 0.05;
+    pose.y -= bracing * 0.025;
+    pose.pitch += bracing * 0.05;
+  } else if (style === 'melee') {
+    pose.x -= bracing * 0.06;
+    pose.y -= bracing * 0.035;
+    pose.pitch -= bracing * 0.1;
+  } else {
+    pose.y += bracing * 0.08;
+    pose.x += bracing * 0.025;
+  }
+
+  if (shotAge < 0) return pose;
+
+  const snap = shotAge < 0.045 ? shotAge / 0.045 : 1;
+  if (style === 'ranged') {
+    const rec = snap * Math.exp(-shotAge * 11.5);
+    pose.x -= rec * 0.17;
+    pose.pitch += rec * 0.24;
+    pose.y += rec * 0.04;
+    pose.roll += rec * 0.045;
+  } else if (style === 'heavy') {
+    const rec = snap * Math.exp(-shotAge * 6.0);
+    const settle = Math.sin(Math.min(shotAge, 0.45) * 13.0) * rec;
+    pose.x -= rec * 0.24;
+    pose.pitch += rec * 0.16;
+    pose.y += settle * 0.035;
+    pose.roll += rec * 0.03;
+  } else if (style === 'melee') {
+    const lunge = snap * Math.exp(-shotAge * 8.5);
+    const pull = shotAge > 0.09 ? Math.exp(-(shotAge - 0.09) * 11) : 0;
+    const heavy = kind === UnitKind.MawLeviathan ? 1.25 : 1;
+    pose.x += (lunge * 0.26 - pull * 0.07) * heavy;
+    pose.pitch -= lunge * 0.18 * heavy;
+    pose.roll += lunge * 0.14;
+    pose.y += lunge * 0.025;
+  } else {
+    const surge = shotAge < 0.055 ? snap : Math.exp(-(shotAge - 0.055) * 8.5);
+    const rec = shotAge > 0.055 ? Math.exp(-(shotAge - 0.055) * 9.2) : 0;
+    pose.y += surge * 0.1;
+    pose.x += surge * 0.09 - rec * 0.13;
+    pose.pitch += rec * 0.13;
+  }
+  return pose;
+}
+
+function muzzleColorForKind(kind: number): number {
+  if (kind <= UnitKind.Valkyrie || kind === UnitKind.ScavengerRig) return 0xb8f4ff;
+  if (kind <= UnitKind.RazorMite || kind === UnitKind.FabricatorDrone) return 0x7dffe8;
+  return 0xf0a0ff;
+}
 
 const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/models/vanguard_ranger.glb',
@@ -1967,10 +2078,12 @@ export class RtsRenderer {
           this.spawnTracer(x, z0 + 0.65, y, tx, z1 + 0.55, ty, col, 0.09);
           this.triggerLight(x, z0 + 0.8, y, col, 1.5, 0.08);
         }
+        this.triggerAttackFromEvent(team, x, y, uk, tx, ty);
       } else if (kind === SimEventKind.RailBeam) {
         this.spawnRailBeam(x, rad, y, tx, z1 + 0.6, ty, team === 0 ? 0x4de2ff : 0xff6e7a);
         this.triggerLight(x, rad + 0.6, y, 0x4de2ff, 4.2, 0.22);
         this.screenShake = Math.min(0.24, this.screenShake + 0.08);
+        this.triggerAttackFromEvent(team, x, y, UnitKind.Valkyrie, tx, ty);
       } else if (kind === SimEventKind.HitImpact) {
         this.spawnSparkBurst(x, z0 + 0.5, y, team === 0 ? 0x72ebff : 0xff7755, 4, 3.2, 14);
       } else if (kind === SimEventKind.SplashExplosion) {
@@ -2295,12 +2408,31 @@ export class RtsRenderer {
         walk: walkClip ? mixer.clipAction(walkClip) : undefined,
         attack: attackClip ? mixer.clipAction(attackClip) : undefined,
       };
+      if (actions.attack) {
+        actions.attack.setLoop(THREE.LoopOnce, 1);
+        actions.attack.clampWhenFinished = true;
+      }
       if (actions.idle) {
         actions.idle.play();
         actions.idle.time = Math.random() * idleClip.duration;
         activeActionName = 'idle';
       }
     }
+
+    const muzzleFlash = new THREE.Mesh(
+      this.sphereGeo,
+      new THREE.MeshBasicMaterial({
+        color: muzzleColorForKind(kind),
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    muzzleFlash.scale.setScalar(0.08);
+    muzzleFlash.position.set(0.46, Math.max(0.28, visualHeight * 0.52), 0);
+    muzzleFlash.visible = false;
+    modelRoot.add(muzzleFlash);
 
     let cargoMesh: THREE.Mesh | undefined;
     let harvesterRig: UnitVisual['harvesterRig'];
@@ -2726,7 +2858,63 @@ export class RtsRenderer {
       visualHeight,
       bodyFit,
       bodyOffset,
+      visualFacing: 0,
+      facingReady: false,
+      prevAnimState: 0,
+      brace: 0,
+      shotAge: -1,
+      attackHold: 0,
+      aimYaw: 0,
+      hasAim: false,
+      muzzleFlash,
     };
+  }
+
+  private triggerAttackFromEvent(
+    team: number,
+    x: number,
+    y: number,
+    kind: number,
+    tx: number,
+    ty: number,
+  ): void {
+    let best: UnitVisual | undefined;
+    let bestDist = 1.75;
+    for (const vis of this.unitVisuals.values()) {
+      if (vis.team !== team || vis.kind !== kind) continue;
+      const dist = Math.hypot(vis.root.position.x - x, vis.root.position.z - y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = vis;
+      }
+    }
+    if (best) this.beginUnitShot(best, tx, ty);
+  }
+
+  private beginUnitShot(vis: UnitVisual, tx: number, ty: number): void {
+    vis.shotAge = 0;
+    vis.attackHold = attackHoldDuration(vis.kind);
+    vis.brace = 1;
+    const dx = tx - vis.root.position.x;
+    const dy = ty - vis.root.position.z;
+    if (dx * dx + dy * dy > 0.0004) {
+      vis.aimYaw = Math.atan2(dy, dx);
+      vis.hasAim = true;
+    }
+    if (vis.actions?.attack) {
+      vis.actions.attack.reset().setLoop(THREE.LoopOnce, 1).play();
+      if (vis.activeActionName && vis.activeActionName !== 'attack') {
+        const prev = vis.actions[vis.activeActionName as 'idle' | 'walk' | 'attack'];
+        if (prev && prev !== vis.actions.attack) {
+          prev.crossFadeTo(vis.actions.attack, 0.08, false);
+        }
+      }
+      vis.activeActionName = 'attack';
+    }
+    if (vis.muzzleFlash) {
+      vis.muzzleFlash.visible = true;
+      (vis.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    }
   }
 
   private getOrCreateHpBar(id: number, team: number, hasShield: boolean): HpBarDom {
@@ -2842,6 +3030,10 @@ export class RtsRenderer {
 
       let vis = this.unitVisuals.get(id);
       if (vis && (vis.kind !== kind || vis.team !== team)) {
+        vis.mixer?.stopAllAction();
+        if (vis.muzzleFlash) {
+          (vis.muzzleFlash.material as THREE.Material).dispose();
+        }
         this.scene.remove(vis.root);
         this.unitVisuals.delete(id);
         const oldHp = this.hpBars.get(id);
@@ -2875,11 +3067,47 @@ export class RtsRenderer {
       }
 
       vis.root.position.set(ix, iz, iy);
-      vis.modelRoot.rotation.y = -facing;
 
       const isMoving = animState === 1;
-      const isFiring = animState === 2;
+      const isWindup = animState === 2;
+      const isBackswing = animState === 3;
       const isPouncing = animState === 4;
+
+      if (isWindup) {
+        vis.brace = Math.min(1, vis.brace + dt * 12);
+      } else {
+        vis.brace = Math.max(0, vis.brace - dt * 7);
+      }
+
+      const shotFromPhase =
+        vis.shotAge < 0 &&
+        (isBackswing || (vis.prevAnimState === 2 && !isWindup));
+      if (shotFromPhase) {
+        this.beginUnitShot(vis, ix + Math.cos(facing), iy + Math.sin(facing));
+      }
+      vis.prevAnimState = animState;
+
+      if (vis.shotAge >= 0) vis.shotAge += dt;
+      if (vis.attackHold > 0) vis.attackHold = Math.max(0, vis.attackHold - dt);
+      if (isMoving && !isWindup && !isBackswing) {
+        vis.attackHold = 0;
+        vis.shotAge = -1;
+        vis.brace = 0;
+        vis.hasAim = false;
+      }
+      if (vis.shotAge > 0.85) vis.shotAge = -1;
+      if (vis.attackHold <= 0 && !isWindup && !isBackswing) vis.hasAim = false;
+
+      const isFiring = isWindup || isBackswing || vis.attackHold > 0;
+      const aimFacing = vis.hasAim && isFiring ? vis.aimYaw : facing;
+      if (!vis.facingReady) {
+        vis.visualFacing = aimFacing;
+        vis.facingReady = true;
+      } else if (dt > 0) {
+        const turnRate = isFiring ? 14 : 26;
+        vis.visualFacing = lerpAngle(vis.visualFacing, aimFacing, 1 - Math.exp(-turnRate * dt));
+      }
+      vis.modelRoot.rotation.y = -vis.visualFacing;
 
       if (vis.legL && vis.legR) {
         const swing = isMoving ? Math.sin(animPhase * 2.1) * 0.42 : 0;
@@ -3384,6 +3612,10 @@ export class RtsRenderer {
           const nextAction = vis.actions[nextName];
           if (nextAction) {
             nextAction.reset().play();
+            if (nextName === 'attack') {
+              nextAction.setLoop(THREE.LoopOnce, 1);
+              nextAction.clampWhenFinished = true;
+            }
             if (prevAction && prevAction !== nextAction) {
               prevAction.crossFadeTo(nextAction, 0.12, false);
             }
@@ -3400,9 +3632,26 @@ export class RtsRenderer {
         vis.mixer.update(dt);
       }
 
-      vis.modelRoot.position.set(harvOffsetX, hoverBob + harvOffsetY, 0);
-      vis.modelRoot.rotation.z = harvPitchZ;
-      vis.modelRoot.rotation.y = -facing + harvYawExtra;
+      const attackPose = isHarvesterKind(kind)
+        ? { x: 0, y: 0, pitch: 0, roll: 0 }
+        : sampleAttackPose(kind, vis.brace, vis.shotAge);
+      vis.modelRoot.position.set(harvOffsetX + attackPose.x, hoverBob + harvOffsetY + attackPose.y, 0);
+      vis.modelRoot.rotation.x = attackPose.roll;
+      vis.modelRoot.rotation.z = harvPitchZ + attackPose.pitch;
+      vis.modelRoot.rotation.y = -vis.visualFacing + harvYawExtra;
+
+      if (vis.muzzleFlash) {
+        const flashLife = attackStyleForKind(kind) === 'melee' ? 0.05 : 0.075;
+        if (vis.shotAge >= 0 && vis.shotAge < flashLife) {
+          const fade = 1 - vis.shotAge / flashLife;
+          vis.muzzleFlash.visible = true;
+          vis.muzzleFlash.scale.setScalar(0.05 + fade * 0.12);
+          (vis.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.2 + fade * 0.8;
+        } else {
+          vis.muzzleFlash.visible = false;
+          (vis.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
+        }
+      }
 
       (vis.buffHalo.material as THREE.MeshBasicMaterial).opacity =
         buffActive || (!isHarvesterKind(kind) && formMode === 1) ? 0.55 + Math.sin(elapsedSec * 12) * 0.2 : 0;
@@ -3440,6 +3689,10 @@ export class RtsRenderer {
 
     for (const [id, vis] of this.unitVisuals.entries()) {
       if (!aliveIds.has(id)) {
+        vis.mixer?.stopAllAction();
+        if (vis.muzzleFlash) {
+          (vis.muzzleFlash.material as THREE.Material).dispose();
+        }
         this.scene.remove(vis.root);
         this.unitVisuals.delete(id);
       }
@@ -4485,6 +4738,10 @@ export class RtsRenderer {
 
   clearTransientState(): void {
     for (const vis of this.unitVisuals.values()) {
+      vis.mixer?.stopAllAction();
+      if (vis.muzzleFlash) {
+        (vis.muzzleFlash.material as THREE.Material).dispose();
+      }
       this.scene.remove(vis.root);
     }
     this.unitVisuals.clear();
