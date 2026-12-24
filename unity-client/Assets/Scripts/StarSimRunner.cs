@@ -33,6 +33,7 @@ namespace StarSim
         };
 
         private const float TickSec = 1f / 60f;
+        private const float ResourceNodeBrightness = 1.15f;
         private float _accum;
         private float[] _unitBuf = new float[256 * StarSimNative.UnitStride];
         private float[] _buildingBuf = new float[32 * StarSimNative.BuildingStride];
@@ -243,6 +244,7 @@ namespace StarSim
                     }
                     go = prefab != null ? Instantiate(prefab) : GameObject.CreatePrimitive(PrimitiveType.Sphere);
                     go.name = $"Resource_{id}_Kind{kind}";
+                    BrightenResourceNode(go);
                     _resourceViews[id] = go;
                 }
 
@@ -266,6 +268,38 @@ namespace StarSim
             foreach (int id in toRemove)
             {
                 _resourceViews.Remove(id);
+            }
+        }
+
+        private static void BrightenResourceNode(GameObject go)
+        {
+            foreach (var renderer in go.GetComponentsInChildren<Renderer>())
+            {
+                var mats = renderer.materials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var mat = mats[i];
+                    if (mat == null) continue;
+                    if (mat.HasProperty("_BaseColor"))
+                    {
+                        var c = mat.GetColor("_BaseColor");
+                        mat.SetColor("_BaseColor", c * ResourceNodeBrightness);
+                    }
+                    else if (mat.HasProperty("_Color"))
+                    {
+                        var c = mat.GetColor("_Color");
+                        mat.SetColor("_Color", c * ResourceNodeBrightness);
+                    }
+                    if (mat.HasProperty("_EmissionColor"))
+                    {
+                        var e = mat.GetColor("_EmissionColor");
+                        if (e.maxColorComponent > 0.001f)
+                        {
+                            mat.SetColor("_EmissionColor", e * ResourceNodeBrightness);
+                        }
+                    }
+                }
+                renderer.materials = mats;
             }
         }
     }
