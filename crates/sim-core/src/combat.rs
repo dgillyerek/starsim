@@ -294,6 +294,37 @@ pub fn step_combat_and_orders(
             }
             Order::Idle => {
                 intents[i].active = false;
+                // Combat units that are idle (not HoldPosition) auto-acquire enemies
+                // in acquisition range and retaliate against whoever last hit them.
+                if !units[i].kind.is_harvester() {
+                    let target_idx = idle_combat_target(
+                        i,
+                        ux,
+                        uy,
+                        uteam,
+                        stats.aggro_range,
+                        stats.min_range,
+                        units,
+                        grid,
+                        scratch_neighbors,
+                    );
+                    if let Some(ti) = target_idx {
+                        chase_or_hold_vs_unit(
+                            i,
+                            ti,
+                            units,
+                            intents,
+                            &mut chosen_targets,
+                            ux,
+                            uy,
+                            uz,
+                            base_range,
+                            stats.radius,
+                            stats.min_range,
+                            can_fly_cliffs,
+                        );
+                    }
+                }
             }
             Order::HoldPosition => {
                 intents[i].active = false;
@@ -519,7 +550,7 @@ pub fn step_combat_and_orders(
     }
 
     // 2. Step Attack State Machine (Windup -> Damage Point -> Backswing)
-    let mut pending_hits: Vec<(usize, Fx)> = Vec::new();
+    let mut pending_hits: Vec<(usize, Fx, u32)> = Vec::new();
     let mut pending_building_hits: Vec<(usize, Fx)> = Vec::new();
 
     for i in 0..n {
@@ -745,7 +776,7 @@ pub fn step_combat_and_orders(
                     let udy = units[ti].y.sub(p.y);
                     let eff_sr = p.splash_radius.add(units[ti].kind.stats().radius);
                     if Fx::within_dist(udx, udy, eff_sr) {
-                        pending_hits.push((ti, p.damage));
+                        pending_hits.push((ti, p.damage, p.attacker_id));
                     }
                 }
                 if p.spawn_bloom && zones.len() < 48 {
@@ -762,7 +793,7 @@ pub fn step_combat_and_orders(
             } else {
                 if let Some(ti) = find_unit_idx_by_id(units, p.target_id) {
                     if units[ti].alive {
-                        pending_hits.push((ti, p.damage));
+                        pending_hits.push((ti, p.damage, p.attacker_id));
                     }
                 }
                 events.push(SimEvent {
@@ -786,8 +817,8 @@ pub fn step_combat_and_orders(
     projectiles.retain(|p| p.alive);
 
     // 4. Apply Damage (including Armor upgrades & Building damage)
-    for (ti, dmg) in pending_hits {
-        apply_damage(ti, dmg, units, economies, events, kill_counts);
+    for (ti, dmg, attacker_id) in pending_hits {
+        apply_damage(ti, dmg, units, economies, events, kill_counts, attacker_id);
     }
     for (bi, dmg) in pending_building_hits {
         if !buildings[bi].alive {
@@ -886,7 +917,7 @@ fn fire_weapon(
     projectiles: &mut Vec<Projectile>,
     next_proj_id: &mut u32,
     events: &mut Vec<SimEvent>,
-    pending_hits: &mut Vec<(usize, Fx)>,
+    pending_hits: &mut Vec<(usize, Fx, u32)>,
 ) {
     let att = &units[attacker_idx];
     let tgt = &units[target_idx];
@@ -925,7 +956,7 @@ fn fire_weapon(
                 end_y,
                 half_width.add(e.kind.stats().radius),
             ) {
-                pending_hits.push((ei, dmg));
+                pending_hits.push((ei, dmg, att.id));
                 events.push(SimEvent {
                     kind: SimEventKind::HitImpact,
                     team: att.team,
@@ -953,7 +984,7 @@ fn fire_weapon(
     });
 
     if stats.projectile_speed.0 == 0 {
-        pending_hits.push((target_idx, dmg));
+        pending_hits.push((target_idx, dmg, att.id));
         events.push(SimEvent {
             kind: SimEventKind::HitImpact,
             team: att.team,
@@ -992,6 +1023,7 @@ fn fire_weapon(
             spawn_bloom: is_vesper,
             bloom_radius: Fx::from_ratio(24, 10),
             alive: true,
+            attacker_id: att.id,
         });
     }
 }
@@ -1003,10 +1035,14 @@ pub fn apply_damage(
     economies: &[TeamEconomy],
     events: &mut Vec<SimEvent>,
     kill_counts: &mut [u32],
+    attacker_id: u32,
 ) {
     let u = &mut units[unit_idx];
     if !u.alive {
         return;
+    }
+    if attacker_id != 0 && attacker_id != u.id {
+        u.last_attacker_id = attacker_id;
     }
 
     // Phalanx damage reduction (Aegis active or nearby Aegis Phalanx aura)
@@ -1114,6 +1150,62 @@ fn find_best_enemy_building(
         }
     }
     best_idx
+}
+
+fn idle_combat_target(
+    unit_idx: usize,
+    ux: Fx,
+    uy: Fx,
+    uteam: u8,
+    aggro_range: Fx,
+    min_range: Fx,
+    units: &mut [Unit],
+    grid: &SpatialGrid,
+    scratch: &mut Vec<usize>,
+) -> Option<usize> {
+    let attacker_id = units[unit_idx].last_attacker_id;
+    if attacker_id != 0 {
+        if let Some(ti) = find_unit_idx_by_id(units, attacker_id) {
+            if units[ti].alive && units[ti].team != uteam {
+                return Some(ti);
+            }
+        }
+        units[unit_idx].last_attacker_id = 0;
+    }
+    find_best_enemy(ux, uy, uteam, aggro_range, min_range, units, grid, scratch)
+}
+
+fn chase_or_hold_vs_unit(
+    i: usize,
+    ti: usize,
+    units: &[Unit],
+    intents: &mut [MoveIntent],
+    chosen_targets: &mut [Option<usize>],
+    ux: Fx,
+    uy: Fx,
+    uz: Fx,
+    base_range: Fx,
+    self_radius: Fx,
+    min_range: Fx,
+    can_fly_cliffs: bool,
+) {
+    chosen_targets[i] = Some(ti);
+    let tx = units[ti].x;
+    let ty = units[ti].y;
+    let eff_range = compute_eff_range(
+        base_range,
+        self_radius,
+        units[ti].kind.stats().radius,
+        uz,
+        units[ti].z,
+    );
+    let dx = tx.sub(ux);
+    let dy = ty.sub(uy);
+    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, min_range) {
+        intents[i].active = false;
+    } else {
+        intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
+    }
 }
 
 fn find_best_enemy(
