@@ -785,6 +785,16 @@ pub extern "C" fn sim_cmd_upgrade(team: u32, upgrade_id: u32) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sim_cmd_launch_enemy_attack() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ordered = st.sim.cmd_launch_enemy_attack();
+        st.sync_dynamic_buffers();
+        ordered
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn sim_get_arena_bounds_ptr() -> *const f32 {
     STATE.with(|cell| cell.borrow().arena_buf.as_ptr())
 }

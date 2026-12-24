@@ -27,7 +27,7 @@ use fixed::Fx;
 use fog::{FogOfWar, MAX_TEAMS};
 use map::MapData;
 use pathfinding::FlowFieldCache;
-use scenarios::{setup_matchup, step_ai_director};
+use scenarios::{launch_ai_attack_wave, setup_matchup, step_ai_director};
 use scripting::{ScriptVm, TriggerEngine};
 use spatial::SpatialGrid;
 use steering::{step_movement, MoveIntent};
@@ -69,6 +69,7 @@ pub struct Simulation {
     pub banner_text: String,
     recording_commands: bool,
     pending_commands: Vec<TickCommand>,
+    ai_attacks_unlocked: bool,
     next_unit_id: u32,
     next_proj_id: u32,
     next_building_id: u32,
@@ -112,6 +113,7 @@ impl Simulation {
             banner_text: String::new(),
             recording_commands: true,
             pending_commands: Vec::new(),
+            ai_attacks_unlocked: false,
             next_unit_id: 1,
             next_proj_id: 1,
             next_building_id: 1,
@@ -142,6 +144,7 @@ impl Simulation {
         self.next_proj_id = 1;
         self.banner_text.clear();
         self.pending_commands.clear();
+        self.ai_attacks_unlocked = false;
         self.command_log.clear(player_faction as u8, enemy_faction as u8, seed);
         self.pathfinder.clear();
         self.map.clear_dynamic_blocks();
@@ -251,6 +254,9 @@ impl Simulation {
             SimCommand::SetAlliance { other_team, allied } => {
                 self.set_alliance(team, *other_team, *allied)
             }
+            SimCommand::LaunchEnemyAttack => {
+                let _ = self.cmd_launch_enemy_attack();
+            }
         }
         self.recording_commands = prev_rec;
     }
@@ -339,6 +345,7 @@ impl Simulation {
                 &mut self.buildings,
                 eco2,
                 &self.tuning,
+                self.ai_attacks_unlocked,
             )
         };
         if let Some((ai_ability_ids, tx, ty)) = ai_res {
@@ -495,6 +502,7 @@ impl Simulation {
         };
 
         mix(self.tick as u64);
+        mix(self.ai_attacks_unlocked as u64);
         mix(self.units.len() as u64);
         for u in &self.units {
             mix(u.id as u64);
@@ -734,6 +742,27 @@ impl Simulation {
                 self.apply_order(i, next);
             }
         }
+    }
+
+    /// Immediately rally living enemy combat units into an attack wave toward the player.
+    ///
+    /// Bypasses the 1-minute automatic attack delay and can be issued again later to
+    /// send another wave while enemy combat units remain. Recorded in the command log
+    /// so lockstep/replay stays deterministic. Returns the number of units ordered.
+    pub fn cmd_launch_enemy_attack(&mut self) -> u32 {
+        if self.recording_commands {
+            self.command_log
+                .record(self.tick + 1, 1, SimCommand::LaunchEnemyAttack);
+        }
+        self.ai_attacks_unlocked = true;
+        let launched = launch_ai_attack_wave(self.tick, &mut self.units, &self.tuning, true);
+        if !launched.ability_ids.is_empty() {
+            let prev = self.recording_commands;
+            self.recording_commands = false;
+            self.cmd_ability(1, &launched.ability_ids, launched.com_x, launched.com_y);
+            self.recording_commands = prev;
+        }
+        launched.units_ordered
     }
 
     pub fn cmd_move(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
@@ -2523,6 +2552,110 @@ mod tests {
             any_attacking,
             "Enemy combat units should receive AttackMove orders at 1 minute (tick 3600)"
         );
+    }
+
+    #[test]
+    fn test_launch_enemy_attack_sends_combat_units_at_tick_zero() {
+        let mut sim = Simulation::new(0, 2, 1337);
+        assert_eq!(sim.tick, 0);
+
+        for u in &sim.units {
+            if u.team == 1 && !u.kind.is_harvester() {
+                assert!(
+                    !matches!(
+                        u.order,
+                        Order::AttackMove { .. }
+                            | Order::AttackTarget { .. }
+                            | Order::AttackBuilding { .. }
+                    ),
+                    "Enemy unit {} should be idle before a forced launch",
+                    u.id
+                );
+            }
+        }
+
+        let ordered = sim.cmd_launch_enemy_attack();
+        assert!(
+            ordered > 0,
+            "Forced launch should order living enemy combat units"
+        );
+
+        let mut player_sum_x = Fx::ZERO;
+        let mut player_count = 0i32;
+        for u in &sim.units {
+            if u.alive && u.team == 0 {
+                player_sum_x = player_sum_x.add(u.x);
+                player_count += 1;
+            }
+        }
+        assert!(player_count > 0);
+        let player_com_x = player_sum_x.div(Fx::from_int(player_count));
+
+        let mut combat_checked = 0u32;
+        for u in &sim.units {
+            if !(u.alive && u.team == 1 && !u.kind.is_harvester()) {
+                continue;
+            }
+            combat_checked += 1;
+            match u.order {
+                Order::AttackMove { x, .. } => {
+                    assert!(
+                        x < u.x,
+                        "Enemy unit {} AttackMove target x={} should be toward the player (unit x={}, player COM x={})",
+                        u.id,
+                        x.to_f32(),
+                        u.x.to_f32(),
+                        player_com_x.to_f32()
+                    );
+                    assert!(
+                        x <= Fx::from_int(18),
+                        "Forced launch should push past the eastern staging line, got target x={}",
+                        x.to_f32()
+                    );
+                }
+                other => panic!(
+                    "Enemy combat unit {} should receive AttackMove at tick 0, got {:?}",
+                    u.id, other
+                ),
+            }
+        }
+        assert_eq!(combat_checked, ordered);
+
+        let start_x: Vec<(u32, Fx)> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 1 && !u.kind.is_harvester())
+            .map(|u| (u.id, u.x))
+            .collect();
+        for _ in 0..45 {
+            sim.step();
+        }
+        let mut moved_toward_player = false;
+        for (id, x0) in start_x {
+            if let Some(u) = sim.units.iter().find(|u| u.id == id && u.alive) {
+                if u.x < x0 {
+                    moved_toward_player = true;
+                    break;
+                }
+            }
+        }
+        assert!(
+            moved_toward_player,
+            "Enemy combat units should march toward the player base after a forced launch"
+        );
+
+        // A later click should be able to send another wave with remaining combat units.
+        let relaunched = sim.cmd_launch_enemy_attack();
+        assert!(
+            relaunched > 0,
+            "Launch Attack should remain usable after the first wave"
+        );
+        assert!(sim.units.iter().any(|u| {
+            u.alive
+                && u.team == 1
+                && !u.kind.is_harvester()
+                && matches!(u.order, Order::AttackMove { .. })
+        }));
     }
 
     fn finish_latest_construction(sim: &mut Simulation, kind: BuildingKind) {

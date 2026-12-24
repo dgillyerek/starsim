@@ -28,6 +28,7 @@ pub enum SimCommand {
     Upgrade { upgrade_id: u8 },
     Ability { unit_ids: Vec<u32>, x: Fx, y: Fx },
     SetAlliance { other_team: u8, allied: bool },
+    LaunchEnemyAttack,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +171,9 @@ impl CommandLog {
                     out.push_str(",\"val\":");
                     out.push_str(if *allied { "true" } else { "false" });
                 }
+                SimCommand::LaunchEnemyAttack => {
+                    out.push_str("\"launch_enemy_attack\"");
+                }
             }
             out.push('}');
         }
@@ -239,6 +243,7 @@ impl CommandLog {
                         other_team: item.get_u8("other").unwrap_or(0),
                         allied: item.get_bool("val").unwrap_or(false),
                     },
+                    "launch_enemy_attack" => SimCommand::LaunchEnemyAttack,
                     _ => continue,
                 };
                 log.commands.push(TickCommand { tick, team, cmd });

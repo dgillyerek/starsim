@@ -498,6 +498,7 @@ pub fn step_ai_director(
     buildings: &mut [Building],
     economies: &mut [TeamEconomy; 2],
     tuning: &TuningParams,
+    attacks_unlocked: bool,
 ) -> Option<(Vec<u32>, Fx, Fx)> {
     // AI Macro economy management every 60 ticks (even if aggressiveness is moderate)
     if tick % 60 == 15 {
@@ -579,10 +580,44 @@ pub fn step_ai_director(
         return None;
     }
     // Wait 1 minute (60s * 60 ticks/s = 3600 ticks) before launching enemy attacks in the test scene
-    const AI_ATTACK_DELAY_TICKS: u32 = 3600;
-    if tick < AI_ATTACK_DELAY_TICKS || (tick % 24 != 0) {
+    if (!attacks_unlocked && tick < AI_ATTACK_DELAY_TICKS) || (tick % 24 != 0) {
         return None;
     }
+
+    let launched = launch_ai_attack_wave(tick, units, tuning, false);
+    if launched.ability_ids.is_empty() {
+        None
+    } else {
+        Some((launched.ability_ids, launched.com_x, launched.com_y))
+    }
+}
+
+/// 1 minute at 60 Hz. Automatic AI waves wait until this tick unless a launch is forced.
+pub const AI_ATTACK_DELAY_TICKS: u32 = 3600;
+
+pub struct AiAttackLaunch {
+    pub units_ordered: u32,
+    pub ability_ids: Vec<u32>,
+    pub com_x: Fx,
+    pub com_y: Fx,
+}
+
+/// Rally living Team 1 combat units toward the player force.
+///
+/// `force` skips the early "contest the basin" staging so a manual launch always
+/// sends the wave at the player, even at tick 0.
+pub fn launch_ai_attack_wave(
+    tick: u32,
+    units: &mut [Unit],
+    tuning: &TuningParams,
+    force: bool,
+) -> AiAttackLaunch {
+    let mut empty = AiAttackLaunch {
+        units_ordered: 0,
+        ability_ids: Vec::new(),
+        com_x: Fx::ZERO,
+        com_y: Fx::ZERO,
+    };
 
     let mut sum_x = Fx::ZERO;
     let mut sum_y = Fx::ZERO;
@@ -595,12 +630,15 @@ pub fn step_ai_director(
         }
     }
     if count == 0 {
-        return None;
+        return empty;
     }
     let com_x = sum_x.div(Fx::from_int(count));
     let com_y = sum_y.div(Fx::from_int(count));
+    empty.com_x = com_x;
+    empty.com_y = com_y;
 
     let mut ability_ids = Vec::new();
+    let mut units_ordered = 0u32;
     let ai_combat_alive = units
         .iter()
         .filter(|u| u.alive && u.team == 1 && !u.kind.is_harvester())
@@ -612,7 +650,7 @@ pub fn step_ai_director(
         }
 
         // Wait until first wave has >= 6 combat units or 12 seconds elapsed before pushing across the center
-        let aggro_push = tick >= 720 || ai_combat_alive >= 6;
+        let aggro_push = force || tick >= 720 || ai_combat_alive >= 6;
         let (target_x, target_y) = if !aggro_push {
             // Contest central Resonance basin first
             (Fx::from_int(10), Fx::ZERO)
@@ -633,6 +671,7 @@ pub fn step_ai_director(
             x: target_x,
             y: target_y,
         };
+        units_ordered += 1;
 
         // Trigger AI abilities once close to enemy force
         if u.ability_cooldown == 0
@@ -643,9 +682,10 @@ pub fn step_ai_director(
         }
     }
 
-    if ability_ids.is_empty() {
-        None
-    } else {
-        Some((ability_ids, com_x, com_y))
+    AiAttackLaunch {
+        units_ordered,
+        ability_ids,
+        com_x,
+        com_y,
     }
 }

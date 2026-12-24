@@ -189,6 +189,11 @@ body,
   border-color: rgba(84, 222, 245, 0.45);
 }
 
+.hud-btn.warn {
+  background: rgba(138, 42, 52, 0.78);
+  border-color: rgba(255, 110, 120, 0.5);
+}
+
 .hud-btn.active {
   background: rgba(59, 158, 255, 0.9);
   color: #fff;
