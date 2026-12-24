@@ -32,6 +32,7 @@ export class RtsInput {
 
   private commandTimestamps: number[] = [];
   edgePanEnabled = false;
+  editorCaptureLeftClick = false;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -211,6 +212,9 @@ export class RtsInput {
       }
 
       if (e.button === 0) {
+        if (this.editorCaptureLeftClick) {
+          return;
+        }
         if (this.placingBuildingKind !== null) {
           this.finishPlacement(e.clientX, e.clientY);
           return;

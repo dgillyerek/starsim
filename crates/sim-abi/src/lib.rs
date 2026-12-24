@@ -131,7 +131,7 @@ impl AbiState {
             {
                 continue;
             }
-            let stats = u.kind.stats();
+            let stats = self.sim.catalog.unit_stats(u.kind);
             let hp_ratio = (u.hp.to_f32() / stats.max_hp.to_f32()).clamp(0.0, 1.0);
             let shield_ratio = if stats.max_shield.0 > 0 {
                 (u.shield.to_f32() / stats.max_shield.to_f32()).clamp(0.0, 1.0)
@@ -932,7 +932,21 @@ pub extern "C" fn sim_apply_catalog_override(len: u32) -> i32 {
         };
         let owned = json.to_string();
         match st.sim.catalog.apply_overlay_json(&owned) {
-            Ok(()) => 1,
+            Ok(()) => {
+                // Propagate updated max_hp / max_shield to live units immediately.
+                let sim = &mut st.sim;
+                let catalog = &sim.catalog;
+                for u in sim.units.iter_mut() {
+                    if !u.alive {
+                        continue;
+                    }
+                    let stats = catalog.unit_stats(u.kind);
+                    u.hp = stats.max_hp;
+                    u.shield = stats.max_shield;
+                }
+                st.sync_dynamic_buffers();
+                1
+            }
             Err(_) => -2,
         }
     })

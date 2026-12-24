@@ -393,6 +393,29 @@ impl Simulation {
             &mut self.scratch_neighbors,
         );
 
+        // When terrain has been painted or a custom map loaded, enforce static grid walkability and height.
+        if self.map.custom_terrain {
+            for u in self.units.iter_mut() {
+                if !u.alive {
+                    continue;
+                }
+                if !u.kind.hovers() && u.pounce_ticks == 0 && !self.map.is_terrain_walkable(u.x, u.y) {
+                    u.x = u.prev_x;
+                    u.y = u.prev_y;
+                }
+                let ground_z = self.map.terrain_height_at(u.x, u.y);
+                u.z = if u.pounce_ticks > 0 {
+                    let p = u.pounce_ticks as i32;
+                    let arc_norm = Fx::from_ratio(p * (15 - p), 56);
+                    ground_z.add(arc_norm.mul(Fx::from_ratio(22, 10)))
+                } else if u.kind.hovers() {
+                    ground_z.add(Fx::from_ratio(45, 100))
+                } else {
+                    ground_z
+                };
+            }
+        }
+
         self.step_construction();
         self.advance_idle_queues();
 

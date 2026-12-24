@@ -999,6 +999,14 @@ export class RtsRenderer {
     const plateauSet = this.loadPbrSet(texLoader, 'plateau_plate', maxAniso);
     const rampSet = this.loadPbrSet(texLoader, 'ramp_grate', maxAniso);
     const cliffSet = this.loadPbrSet(texLoader, 'basalt_cliff', maxAniso);
+    this.terrainPbr = {
+      basin: basinSet.map,
+      plateau: plateauSet.map,
+      ramp: rampSet.map,
+      cliff: cliffSet.map,
+      plateauNormal: plateauSet.normal,
+      plateauRough: plateauSet.rough,
+    };
     const dirtSet = this.loadPbrSet(texLoader, 'volcanic_dirt', maxAniso);
     const concreteSet = this.loadPbrSet(texLoader, 'struct_concrete', maxAniso);
     const steelSet = this.loadPbrSet(texLoader, 'struct_steel', maxAniso);
@@ -1847,7 +1855,12 @@ export class RtsRenderer {
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
 
-    if (this.terrainRaycastMeshes.length > 0) {
+    if (this.gridTerrainMesh && this.gridTerrainMesh.visible) {
+      const hits = raycaster.intersectObject(this.gridTerrainMesh, false);
+      if (hits.length > 0) {
+        return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
+      }
+    } else if (this.terrainRaycastMeshes.length > 0) {
       const hits = raycaster.intersectObjects(this.terrainRaycastMeshes, false);
       if (hits.length > 0) {
         return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
@@ -4504,6 +4517,18 @@ export class RtsRenderer {
   }
 
   private gridTerrainMesh: THREE.Mesh | null = null;
+  private gridWireframe: THREE.LineSegments | null = null;
+  private gridSplatData: Uint8Array | null = null;
+  private gridSplatTex: THREE.DataTexture | null = null;
+  private terrainPbr: {
+    basin: THREE.Texture;
+    plateau: THREE.Texture;
+    ramp: THREE.Texture;
+    cliff: THREE.Texture;
+    plateauNormal: THREE.Texture;
+    plateauRough: THREE.Texture;
+  } | null = null;
+  private brushCursorMesh: THREE.Mesh | null = null;
   private fogOverlayMesh: THREE.Mesh | null = null;
   private fogTexture: THREE.DataTexture | null = null;
   private fogTexData: Uint8Array | null = null;
@@ -4517,19 +4542,74 @@ export class RtsRenderer {
     const totalH = meta.height * meta.cellSize;
     const segW = Math.max(1, meta.width - 1);
     const segH = Math.max(1, meta.height - 1);
+    const count = meta.width * meta.height;
+
+    if (!this.gridSplatData || !this.gridSplatTex || this.gridSplatData.length !== count * 4) {
+      this.gridSplatData = new Uint8Array(count * 4);
+      this.gridSplatTex = new THREE.DataTexture(
+        this.gridSplatData,
+        meta.width,
+        meta.height,
+        THREE.RGBAFormat,
+      );
+      this.gridSplatTex.magFilter = THREE.LinearFilter;
+      this.gridSplatTex.minFilter = THREE.LinearFilter;
+      this.gridSplatTex.wrapS = THREE.ClampToEdgeWrapping;
+      this.gridSplatTex.wrapT = THREE.ClampToEdgeWrapping;
+      this.gridSplatTex.flipY = true;
+    }
 
     if (!this.gridTerrainMesh) {
       const geo = new THREE.PlaneGeometry(totalW, totalH, segW, segH);
       geo.rotateX(-Math.PI / 2);
-      const colors = new Float32Array((segW + 1) * (segH + 1) * 3);
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
       const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.78,
-        metalness: 0.12,
-        transparent: true,
-        opacity: 0.92,
+        color: 0xffffff,
+        roughness: 0.88,
+        metalness: 0.14,
       });
+      if (this.terrainPbr) {
+        const pbr = this.terrainPbr;
+        mat.map = pbr.plateau;
+        mat.normalMap = pbr.plateauNormal;
+        mat.normalScale.set(0.85, 0.85);
+        mat.roughnessMap = pbr.plateauRough;
+        const splatTex = this.gridSplatTex;
+        mat.customProgramCacheKey = () => 'starsim-editable-grid-pbr-v1';
+        mat.onBeforeCompile = (shader) => {
+          shader.uniforms.uGridSplat = { value: splatTex };
+          shader.uniforms.uPlateauTex = { value: pbr.plateau };
+          shader.uniforms.uBasinTex = { value: pbr.basin };
+          shader.uniforms.uRampTex = { value: pbr.ramp };
+          shader.uniforms.uCliffTex = { value: pbr.cliff };
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+              uniform sampler2D uGridSplat;
+              uniform sampler2D uPlateauTex;
+              uniform sampler2D uBasinTex;
+              uniform sampler2D uRampTex;
+              uniform sampler2D uCliffTex;`,
+            )
+            .replace(
+              '#include <map_fragment>',
+              `#include <map_fragment>
+              #if defined(USE_MAP)
+                vec4 gs = texture2D( uGridSplat, vMapUv );
+                vec2 tuv = vMapUv * vec2(12.0, 8.4);
+                vec3 cPlat  = texture2D( uPlateauTex, tuv ).rgb;
+                vec3 cBasin = texture2D( uBasinTex, tuv * 1.05 ).rgb;
+                vec3 cRamp  = texture2D( uRampTex, tuv * 1.6 ).rgb;
+                vec3 cCliff = texture2D( uCliffTex, tuv * 0.9 ).rgb * 0.65;
+                float sumW = max(0.001, gs.r + gs.g + gs.b + gs.a);
+                vec3 gridCol = (cPlat * gs.r + cBasin * gs.g + cRamp * gs.b + cCliff * gs.a) / sumW;
+                diffuseColor.rgb = gridCol;
+              #endif`,
+            );
+        };
+      }
+
       this.gridTerrainMesh = new THREE.Mesh(geo, mat);
       this.gridTerrainMesh.position.set(
         meta.originX + totalW * 0.5,
@@ -4538,34 +4618,84 @@ export class RtsRenderer {
       );
       this.gridTerrainMesh.receiveShadow = true;
       this.gridTerrainMesh.visible = false;
+
+      const wireGeo = new THREE.WireframeGeometry(geo);
+      const wireMat = new THREE.LineBasicMaterial({
+        color: 0x5ab4ff,
+        transparent: true,
+        opacity: 0.24,
+      });
+      this.gridWireframe = new THREE.LineSegments(wireGeo, wireMat);
+      this.gridWireframe.position.y = 0.04;
+      this.gridWireframe.visible = false;
+      this.gridTerrainMesh.add(this.gridWireframe);
+
       this.scene.add(this.gridTerrainMesh);
     }
 
     const pos = this.gridTerrainMesh.geometry.attributes.position as THREE.BufferAttribute;
-    const col = this.gridTerrainMesh.geometry.attributes.color as THREE.BufferAttribute;
+    const sd = this.gridSplatData;
     for (let gy = 0; gy < meta.height; gy++) {
       for (let gx = 0; gx < meta.width; gx++) {
-        const ci = (gy * meta.width + gx) * stride;
+        const idx = gy * meta.width + gx;
+        const ci = idx * stride;
         const h = cells[ci] ?? 0;
         const tt = Math.round(cells[ci + 4] ?? 0);
-        const vi = gy * meta.width + gx;
-        if (vi >= pos.count) continue;
-        pos.setY(vi, h);
-        if (tt === 1) col.setXYZ(vi, 0.08, 0.07, 0.12); // Chasm
-        else if (tt === 2) col.setXYZ(vi, 0.58, 0.48, 0.24); // Ramp
-        else if (tt === 3) col.setXYZ(vi, 0.36, 0.42, 0.48); // Plateau
-        else col.setXYZ(vi, 0.18, 0.28, 0.38); // Basin
+        if (idx < pos.count) {
+          pos.setY(idx, h);
+        }
+        const so = idx * 4;
+        // R = Plateau (3), G = Basin (0), B = Ramp (2), A = Chasm/Cliff (1)
+        sd[so] = tt === 3 ? 255 : 0;
+        sd[so + 1] = tt === 0 ? 255 : 0;
+        sd[so + 2] = tt === 2 ? 255 : 0;
+        sd[so + 3] = tt === 1 ? 255 : 0;
       }
     }
     pos.needsUpdate = true;
-    col.needsUpdate = true;
+    this.gridSplatTex.needsUpdate = true;
     this.gridTerrainMesh.geometry.computeVertexNormals();
+    if (this.gridWireframe) {
+      this.gridWireframe.geometry.dispose();
+      this.gridWireframe.geometry = new THREE.WireframeGeometry(this.gridTerrainMesh.geometry);
+    }
+  }
+
+  setGridWireframeVisible(visible: boolean): void {
+    if (this.gridWireframe) {
+      this.gridWireframe.visible = visible;
+    }
   }
 
   setProceduralGridVisible(visible: boolean): void {
     if (this.gridTerrainMesh) {
       this.gridTerrainMesh.visible = visible;
     }
+    this.levelGroup.visible = !visible;
+  }
+
+  setBrushCursor(visible: boolean, wx: number, wy: number, radius: number, height: number): void {
+    if (!visible) {
+      if (this.brushCursorMesh) this.brushCursorMesh.visible = false;
+      return;
+    }
+    if (!this.brushCursorMesh) {
+      const geo = new THREE.RingGeometry(0.82, 1.0, 40);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x4ae8ff,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.brushCursorMesh = new THREE.Mesh(geo, mat);
+      this.brushCursorMesh.renderOrder = 25;
+      this.scene.add(this.brushCursorMesh);
+    }
+    this.brushCursorMesh.visible = true;
+    this.brushCursorMesh.position.set(wx, height + 0.18, wy);
+    this.brushCursorMesh.scale.set(radius, 1, radius);
   }
 
   updateFogOverlay(

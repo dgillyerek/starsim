@@ -63,6 +63,8 @@ pub struct MapData {
     pub dynamic_blocked: Vec<u16>,
     /// Bumped whenever static or dynamic walkability changes (invalidates FlowFieldCache).
     pub version: u32,
+    /// True once static terrain cells were edited or loaded from a custom map JSON.
+    pub custom_terrain: bool,
     pub regions: Vec<NamedRegion>,
     pub spawns: Vec<PlacedEntity>,
 }
@@ -171,6 +173,7 @@ impl MapData {
             cells,
             dynamic_blocked: vec![0; width * height],
             version: 1,
+            custom_terrain: false,
             regions,
             spawns: Vec::new(),
         }
@@ -231,12 +234,19 @@ impl MapData {
         self.cells[i].buildable && self.dynamic_blocked[i] == 0
     }
 
+    pub fn is_terrain_walkable(&self, x: Fx, y: Fx) -> bool {
+        let (gx, gy) = self.world_to_cell(x, y);
+        let i = self.idx(gx as usize, gy as usize);
+        self.cells[i].walkable
+    }
+
     pub fn set_cell(&mut self, gx: usize, gy: usize, cell: MapCell) {
         if gx >= self.width || gy >= self.height {
             return;
         }
         let i = self.idx(gx, gy);
         self.cells[i] = cell;
+        self.custom_terrain = true;
         self.version = self.version.wrapping_add(1);
     }
 
@@ -420,6 +430,7 @@ impl MapData {
             cells,
             dynamic_blocked: vec![0; total],
             version: 1,
+            custom_terrain: true,
             regions,
             spawns,
         })

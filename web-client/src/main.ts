@@ -265,6 +265,12 @@ async function bootstrap(): Promise<void> {
   const editor = new MapModEditor(hudRoot, sim, {
     onMapEdited: () => renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView()),
     onToggleProceduralGrid: (show) => renderer.setProceduralGridVisible(show),
+    onPaintModeChange: (active) => {
+      input.editorCaptureLeftClick = active;
+      renderer.setGridWireframeVisible(active);
+      canvas.style.cursor = active ? 'crosshair' : 'default';
+      if (!active) renderer.setBrushCursor(false, 0, 0, 1, 0);
+    },
     onTestPlay: () => {
       paused = false;
       hud.setPaused(false);
@@ -299,20 +305,30 @@ async function bootstrap(): Promise<void> {
 
   let paintingTerrain = false;
   const tryPaintAtEvent = (e: PointerEvent) => {
-    if (!editor.isOpen() || !e.shiftKey) return;
+    if (!editor.isPainting()) return;
     const hit = renderer.screenToGround(e.clientX, e.clientY);
     if (hit) editor.paintWorld(hit.x, hit.y);
   };
   canvas.addEventListener('pointerdown', (e) => {
-    if (editor.isOpen() && e.shiftKey && e.button === 0) {
+    if (editor.isPainting() && e.button === 0) {
       paintingTerrain = true;
       tryPaintAtEvent(e);
       e.stopPropagation();
     }
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (paintingTerrain) {
-      tryPaintAtEvent(e);
+    if (!editor.isPainting()) {
+      renderer.setBrushCursor(false, 0, 0, 1, 0);
+      return;
+    }
+    const hit = renderer.screenToGround(e.clientX, e.clientY);
+    if (hit) {
+      const h = sim.getTerrainHeight(hit.x, hit.y);
+      const radiusWorld = Math.max(1.2, (editor.brushRadius - 0.5) * sim.getMapMeta().cellSize);
+      renderer.setBrushCursor(true, hit.x, hit.y, radiusWorld, h);
+      if (paintingTerrain) {
+        editor.paintWorld(hit.x, hit.y);
+      }
     }
   });
   window.addEventListener('pointerup', () => {

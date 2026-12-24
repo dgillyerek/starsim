@@ -6,6 +6,7 @@ export type TerrainBrush = 'plateau' | 'basin' | 'chasm' | 'ramp';
 export interface EditorCallbacks {
   onMapEdited: () => void;
   onToggleProceduralGrid: (show: boolean) => void;
+  onPaintModeChange: (active: boolean) => void;
   onTestPlay: () => void;
   onToast: (msg: string) => void;
 }
@@ -42,6 +43,8 @@ if tick() % 600 == 0 {
 export class MapModEditor {
   private root: HTMLElement;
   private open = false;
+  private paintMode = false;
+  private gridVisible = false;
   private activeTab: 'terrain' | 'data' | 'triggers' | 'bundle' = 'terrain';
   public brush: TerrainBrush = 'plateau';
   public brushRadius = 2;
@@ -63,13 +66,33 @@ export class MapModEditor {
     return this.open;
   }
 
+  isPainting(): boolean {
+    return this.open && this.activeTab === 'terrain' && this.paintMode;
+  }
+
   toggle(force?: boolean): void {
     this.open = force ?? !this.open;
     this.root.classList.toggle('open', this.open);
     if (this.open) {
       this.refreshCatalog();
+      if (this.activeTab === 'terrain') {
+        this.setGridVisible(true);
+        this.setPaintMode(true);
+      }
       this.render();
+    } else {
+      this.setPaintMode(false);
     }
+  }
+
+  private setPaintMode(active: boolean): void {
+    this.paintMode = active;
+    this.cb.onPaintModeChange(this.isPainting());
+  }
+
+  private setGridVisible(visible: boolean): void {
+    this.gridVisible = visible;
+    this.cb.onToggleProceduralGrid(visible);
   }
 
   private refreshCatalog(): void {
@@ -132,7 +155,10 @@ export class MapModEditor {
     this.root.innerHTML = `
       <div class="drawer-header">
         <span>Map &amp; Mod Editor</span>
-        <button class="hud-btn" id="ed-close">Close</button>
+        <div style="display:flex;gap:6px">
+          <button class="hud-btn primary" id="ed-hdr-play">Test Play</button>
+          <button class="hud-btn" id="ed-close">Close</button>
+        </div>
       </div>
       <div class="ed-tabs">
         <button class="hud-btn ${this.activeTab === 'terrain' ? 'active' : ''}" data-tab="terrain">Terrain</button>
@@ -146,10 +172,20 @@ export class MapModEditor {
 
     this.statusEl = this.root.querySelector('#ed-status')!;
     this.root.querySelector('#ed-close')!.addEventListener('click', () => this.toggle(false));
+    this.root.querySelector('#ed-hdr-play')!.addEventListener('click', () => {
+      this.toggle(false);
+      this.cb.onTestPlay();
+    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.activeTab = btn.dataset.tab as typeof this.activeTab;
         if (this.activeTab === 'data') this.refreshCatalog();
+        if (this.activeTab === 'terrain') {
+          this.setGridVisible(true);
+          this.setPaintMode(true);
+        } else {
+          this.setPaintMode(false);
+        }
         this.render();
       });
     });
@@ -163,7 +199,12 @@ export class MapModEditor {
 
   private renderTerrainTab(body: HTMLDivElement): void {
     body.innerHTML = `
-      <p class="ed-hint">Hold <b>Shift + Drag</b> on the battlefield to paint terrain tiles live into <code>MapData</code>.</p>
+      <div class="ed-row">
+        <button class="hud-btn ${this.paintMode ? 'primary' : ''}" id="ed-paint-toggle">
+          ${this.paintMode ? 'Paint Mode: ON (Left-Drag)' : 'Paint Mode: OFF'}
+        </button>
+      </div>
+      <p class="ed-hint">Just <b>Left-Click &amp; Drag</b> on the map to sculpt tiles live. Switch off Paint Mode (or close Editor) to select units again.</p>
       <div class="ed-row">
         ${(['plateau', 'basin', 'chasm', 'ramp'] as TerrainBrush[])
           .map(
@@ -176,13 +217,22 @@ export class MapModEditor {
         <input type="range" id="ed-rad" min="1" max="4" step="1" value="${this.brushRadius}" />
       </label>
       <div class="ed-row">
-        <button class="hud-btn accent" id="ed-grid-on">Show Grid Mesh</button>
-        <button class="hud-btn" id="ed-grid-off">Hide Grid Mesh</button>
+        <button class="hud-btn ${this.gridVisible ? 'accent' : ''}" id="ed-grid-on">Editable Grid View</button>
+        <button class="hud-btn ${!this.gridVisible ? 'accent' : ''}" id="ed-grid-off">Baked Sector 09 View</button>
       </div>
     `;
+    body.querySelector('#ed-paint-toggle')!.addEventListener('click', () => {
+      const next = !this.paintMode;
+      this.setPaintMode(next);
+      if (next && !this.gridVisible) this.setGridVisible(true);
+      this.render();
+      this.setStatus(next ? 'Paint Mode ON — left-drag to sculpt terrain' : 'Paint Mode OFF — unit selection restored');
+    });
     body.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.brush = btn.dataset.brush as TerrainBrush;
+        if (!this.paintMode) this.setPaintMode(true);
+        if (!this.gridVisible) this.setGridVisible(true);
         this.render();
       });
     });
@@ -192,12 +242,15 @@ export class MapModEditor {
       body.querySelector('#ed-rad-val')!.textContent = String(this.brushRadius);
     });
     body.querySelector('#ed-grid-on')!.addEventListener('click', () => {
-      this.cb.onToggleProceduralGrid(true);
-      this.setStatus('Procedural terrain grid mesh enabled');
+      this.setGridVisible(true);
+      this.render();
+      this.setStatus('Switched to editable grid terrain view');
     });
     body.querySelector('#ed-grid-off')!.addEventListener('click', () => {
-      this.cb.onToggleProceduralGrid(false);
-      this.setStatus('Procedural terrain grid mesh hidden');
+      this.setGridVisible(false);
+      this.setPaintMode(false);
+      this.render();
+      this.setStatus('Switched back to baked Sector 09 mesh');
     });
   }
 
@@ -319,7 +372,7 @@ export class MapModEditor {
       let loaded = 0;
       if (entries.has('map.json') && this.sim.loadMapJson(entries.get('map.json')!)) {
         this.cb.onMapEdited();
-        this.cb.onToggleProceduralGrid(true);
+        this.setGridVisible(true);
         loaded++;
       }
       if (entries.has('catalog.override.json') && this.sim.applyCatalogOverride(entries.get('catalog.override.json')!)) {
