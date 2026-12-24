@@ -1,5 +1,6 @@
 import './style.css';
 import { SoundEngine } from './audio';
+import { MapModEditor } from './editor';
 import { HudController } from './hud';
 import { RtsInput } from './input';
 import { TacticalMinimap } from './minimap';
@@ -32,6 +33,78 @@ async function bootstrap(): Promise<void> {
 
   const bounds = sim.getArenaBounds();
   renderer.setArenaBounds(bounds);
+  renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView());
+
+  let fogEnabled = false;
+  let lastBanner = '';
+
+  const toastEl = document.createElement('div');
+  toastEl.className = 'sim-toast';
+  hudRoot.appendChild(toastEl);
+  let toastTimer: number | undefined;
+  const showToast = (msg: string) => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer !== undefined) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
+  };
+
+  const editor = new MapModEditor(hudRoot, sim, {
+    onMapEdited: () => renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView()),
+    onToggleProceduralGrid: (show) => renderer.setProceduralGridVisible(show),
+    onTestPlay: () => {
+      paused = false;
+      hud.setPaused(false);
+    },
+    onToast: showToast,
+  });
+
+  const quickbar = document.createElement('div');
+  quickbar.className = 'mod-quickbar';
+  quickbar.innerHTML = `
+    <button id="qb-editor" class="hud-btn accent">Editor [M]</button>
+    <button id="qb-fog" class="hud-btn">Fog: Off</button>
+  `;
+  hudRoot.appendChild(quickbar);
+  const fogBtn = quickbar.querySelector('#qb-fog') as HTMLButtonElement;
+  quickbar.querySelector('#qb-editor')!.addEventListener('click', () => editor.toggle());
+  fogBtn.addEventListener('click', () => {
+    fogEnabled = !fogEnabled;
+    sim.setFogEnabled(fogEnabled);
+    fogBtn.textContent = fogEnabled ? 'Fog: On' : 'Fog: Off';
+    fogBtn.classList.toggle('active', fogEnabled);
+    showToast(fogEnabled ? 'Fog of War enabled' : 'Fog of War disabled');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'm' || e.key === 'M') {
+      editor.toggle();
+    }
+  });
+
+  let paintingTerrain = false;
+  const tryPaintAtEvent = (e: PointerEvent) => {
+    if (!editor.isOpen() || !e.shiftKey) return;
+    const hit = renderer.screenToGround(e.clientX, e.clientY);
+    if (hit) editor.paintWorld(hit.x, hit.y);
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (editor.isOpen() && e.shiftKey && e.button === 0) {
+      paintingTerrain = true;
+      tryPaintAtEvent(e);
+      e.stopPropagation();
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (paintingTerrain) {
+      tryPaintAtEvent(e);
+    }
+  });
+  window.addEventListener('pointerup', () => {
+    paintingTerrain = false;
+  });
 
   const loadMatchup = (pf: number, ef: number) => {
     playerFaction = pf;
@@ -52,6 +125,13 @@ async function bootstrap(): Promise<void> {
     const links = sim.getLinksView();
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
+
+    renderer.updateFogOverlay(fogEnabled, sim.getMapMeta(), sim.getFogView());
+    const banner = sim.getBannerText();
+    if (banner && banner !== lastBanner) {
+      lastBanner = banner;
+      showToast(banner);
+    }
     renderer.renderFrame(
       units.data,
       units.count,
@@ -200,6 +280,13 @@ async function bootstrap(): Promise<void> {
     const links = sim.getLinksView();
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
+
+    renderer.updateFogOverlay(fogEnabled, sim.getMapMeta(), sim.getFogView());
+    const banner = sim.getBannerText();
+    if (banner && banner !== lastBanner) {
+      lastBanner = banner;
+      showToast(banner);
+    }
 
     renderer.renderFrame(
       units.data,

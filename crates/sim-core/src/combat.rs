@@ -15,7 +15,7 @@ pub fn step_combat_and_orders(
     projectiles: &mut Vec<Projectile>,
     zones: &mut Vec<GroundZone>,
     mesh_links: &mut Vec<MeshLink>,
-    economies: &[TeamEconomy; 2],
+    economies: &[TeamEconomy],
     next_unit_id: &mut u32,
     next_proj_id: &mut u32,
     grid: &SpatialGrid,
@@ -23,7 +23,7 @@ pub fn step_combat_and_orders(
     events: &mut Vec<SimEvent>,
     intents: &mut Vec<MoveIntent>,
     scratch_neighbors: &mut Vec<usize>,
-    kill_counts: &mut [u32; 2],
+    kill_counts: &mut [u32],
 ) {
     let n = units.len();
 
@@ -45,7 +45,9 @@ pub fn step_combat_and_orders(
     }
 
     for z in zones.iter() {
-        for u in units.iter_mut() {
+        grid.query_radius(z.x, z.y, z.radius.add(Fx::ONE), scratch_neighbors);
+        for &ui in scratch_neighbors.iter() {
+            let u = &mut units[ui];
             if !u.alive {
                 continue;
             }
@@ -75,7 +77,7 @@ pub fn step_combat_and_orders(
         }
     }
 
-    // 0b. Refresh Axiom Mesh-Links every 6 ticks
+    // 0b. Refresh Axiom Mesh-Links every 6 ticks via SpatialGrid (O(N))
     if tick % 6 == 1 {
         mesh_links.clear();
         let link_range = Fx::from_ratio(58, 10);
@@ -87,14 +89,18 @@ pub fn step_combat_and_orders(
                 units[i].mesh_links = 0;
                 continue;
             }
+            let ux = units[i].x;
+            let uy = units[i].y;
+            let uteam = units[i].team;
+            grid.query_radius(ux, uy, link_range.add(Fx::ONE), scratch_neighbors);
             let mut count: u8 = 0;
             let mut emitted_for_i: u8 = 0;
-            for j in 0..n {
-                if i == j || !units[j].alive || units[j].team != units[i].team || units[j].faction != Faction::Axiom {
+            for &j in scratch_neighbors.iter() {
+                if i == j || !units[j].alive || units[j].team != uteam || units[j].faction != Faction::Axiom {
                     continue;
                 }
-                let dx = units[j].x.sub(units[i].x);
-                let dy = units[j].y.sub(units[i].y);
+                let dx = units[j].x.sub(ux);
+                let dy = units[j].y.sub(uy);
                 if Fx::within_dist(dx, dy, link_range) {
                     count = count.saturating_add(1);
                     if i < j && emitted_for_i < 2 && mesh_links.len() < 120 {
@@ -138,6 +144,16 @@ pub fn step_combat_and_orders(
         }
         if units[i].pounce_ticks > 0 {
             units[i].pounce_ticks -= 1;
+        }
+        if !units[i].active_behaviors.is_empty() {
+            units[i].active_behaviors.retain_mut(|b| {
+                if b.ticks_left <= 1 {
+                    false
+                } else {
+                    b.ticks_left -= 1;
+                    true
+                }
+            });
         }
 
         // Refresh passive/active aura zones periodically
@@ -861,7 +877,7 @@ fn emitted_for_clamping(links: &mut Vec<MeshLink>, a: &Unit, b: &Unit) {
     });
 }
 
-fn scaled_unit_damage(att: &Unit, economies: &[TeamEconomy; 2]) -> Fx {
+fn scaled_unit_damage(att: &Unit, economies: &[TeamEconomy]) -> Fx {
     let stats = att.kind.stats();
     let mut dmg = stats.damage;
     if att.kind == UnitKind::VectorDrone && att.mesh_links >= 3 {
@@ -881,7 +897,7 @@ fn fire_weapon(
     attacker_idx: usize,
     target_idx: usize,
     units: &[Unit],
-    economies: &[TeamEconomy; 2],
+    economies: &[TeamEconomy],
     projectiles: &mut Vec<Projectile>,
     next_proj_id: &mut u32,
     events: &mut Vec<SimEvent>,
@@ -991,9 +1007,9 @@ pub fn apply_damage(
     unit_idx: usize,
     raw_damage: Fx,
     units: &mut [Unit],
-    economies: &[TeamEconomy; 2],
+    economies: &[TeamEconomy],
     events: &mut Vec<SimEvent>,
-    kill_counts: &mut [u32; 2],
+    kill_counts: &mut [u32],
 ) {
     let u = &mut units[unit_idx];
     if !u.alive {

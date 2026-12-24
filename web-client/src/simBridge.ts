@@ -261,6 +261,37 @@ interface WasmExports extends WebAssembly.Exports {
   sim_get_buildings_count: () => number;
   sim_get_economy_ptr: () => number;
   sim_get_stats_ptr: () => number;
+  sim_get_text_buf_ptr: () => number;
+  sim_get_text_buf_cap: () => number;
+  sim_get_catalog_json_len: () => number;
+  sim_get_catalog_json_ptr: () => number;
+  sim_apply_catalog_override: (len: number) => number;
+  sim_get_map_meta_ptr: () => number;
+  sim_get_map_cells_ptr: () => number;
+  sim_get_map_cells_len: () => number;
+  sim_set_map_cell: (
+    gx: number,
+    gy: number,
+    height: number,
+    cliffLevel: number,
+    walkable: number,
+    buildable: number,
+    terrainType: number,
+  ) => void;
+  sim_load_map_json: (len: number) => number;
+  sim_export_map_json_len: () => number;
+  sim_export_map_json_ptr: () => number;
+  sim_load_triggers_json: (len: number) => number;
+  sim_load_script: (len: number) => number;
+  sim_get_banner_len: () => number;
+  sim_get_banner_ptr: () => number;
+  sim_set_fog_enabled: (enabled: number) => void;
+  sim_set_viewer_team: (team: number) => void;
+  sim_get_fog_len: () => number;
+  sim_get_fog_ptr: () => number;
+  sim_get_replay_json_len: () => number;
+  sim_get_replay_json_ptr: () => number;
+  sim_set_alliance: (a: number, b: number, allied: number) => void;
 }
 
 export class SimBridge {
@@ -483,5 +514,108 @@ export class SimBridge {
       hashHex: `0x${hi}${lo}`,
       scenarioState: v[7],
     };
+  }
+
+  private writeTextInput(text: string): number {
+    const enc = new TextEncoder();
+    const bytes = enc.encode(text);
+    const cap = this.exports.sim_get_text_buf_cap();
+    const len = Math.min(bytes.length, cap);
+    const ptr = this.exports.sim_get_text_buf_ptr();
+    new Uint8Array(this.exports.memory.buffer, ptr, len).set(bytes.subarray(0, len));
+    return len;
+  }
+
+  private readUtf8(ptr: number, len: number): string {
+    if (len <= 0) return '';
+    return new TextDecoder().decode(new Uint8Array(this.exports.memory.buffer, ptr, len));
+  }
+
+  getCatalogJson(): string {
+    const len = this.exports.sim_get_catalog_json_len();
+    return this.readUtf8(this.exports.sim_get_catalog_json_ptr(), len);
+  }
+
+  applyCatalogOverride(json: string): boolean {
+    const len = this.writeTextInput(json);
+    return this.exports.sim_apply_catalog_override(len) > 0;
+  }
+
+  getMapMeta(): { width: number; height: number; cellSize: number; originX: number; originY: number } {
+    const ptr = this.exports.sim_get_map_meta_ptr();
+    const v = new Float32Array(this.exports.memory.buffer, ptr, 5);
+    return {
+      width: Math.round(v[0]),
+      height: Math.round(v[1]),
+      cellSize: v[2],
+      originX: v[3],
+      originY: v[4],
+    };
+  }
+
+  getMapCellsView(): Float32Array {
+    const len = this.exports.sim_get_map_cells_len();
+    const ptr = this.exports.sim_get_map_cells_ptr();
+    return new Float32Array(this.exports.memory.buffer, ptr, len);
+  }
+
+  setMapCell(
+    gx: number,
+    gy: number,
+    height: number,
+    cliffLevel: number,
+    walkable: number,
+    buildable: number,
+    terrainType: number,
+  ): void {
+    this.exports.sim_set_map_cell(gx, gy, height, cliffLevel, walkable, buildable, terrainType);
+  }
+
+  loadMapJson(json: string): boolean {
+    const len = this.writeTextInput(json);
+    return this.exports.sim_load_map_json(len) > 0;
+  }
+
+  exportMapJson(): string {
+    const len = this.exports.sim_export_map_json_len();
+    return this.readUtf8(this.exports.sim_export_map_json_ptr(), len);
+  }
+
+  loadTriggersJson(json: string): boolean {
+    const len = this.writeTextInput(json);
+    return this.exports.sim_load_triggers_json(len) > 0;
+  }
+
+  loadScript(src: string): boolean {
+    const len = this.writeTextInput(src);
+    return this.exports.sim_load_script(len) > 0;
+  }
+
+  getBannerText(): string {
+    const len = this.exports.sim_get_banner_len();
+    return this.readUtf8(this.exports.sim_get_banner_ptr(), len);
+  }
+
+  setFogEnabled(enabled: boolean): void {
+    this.exports.sim_set_fog_enabled(enabled ? 1 : 0);
+  }
+
+  setViewerTeam(team: number): void {
+    this.exports.sim_set_viewer_team(team);
+  }
+
+  getFogView(): Uint8Array {
+    const len = this.exports.sim_get_fog_len();
+    const ptr = this.exports.sim_get_fog_ptr();
+    return new Uint8Array(this.exports.memory.buffer, ptr, len);
+  }
+
+  getReplayJson(): string {
+    const len = this.exports.sim_get_replay_json_len();
+    return this.readUtf8(this.exports.sim_get_replay_json_ptr(), len);
+  }
+
+  setAlliance(a: number, b: number, allied: boolean): void {
+    this.exports.sim_set_alliance(a, b, allied ? 1 : 0);
   }
 }

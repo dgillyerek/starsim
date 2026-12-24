@@ -1,3 +1,4 @@
+use crate::effects::ActiveBehavior;
 use crate::fixed::Fx;
 
 pub const TICK_HZ: i32 = 60;
@@ -890,6 +891,8 @@ pub struct Unit {
     pub harvest_node_id: Option<u32>,
     /// Locked wait-ring angle while queued outside an occupied node. `-1` when unset.
     pub harvest_wait_angle: i32,
+    /// Data-driven active behaviors (buffs/debuffs/auras applied by EffectDef).
+    pub active_behaviors: Vec<ActiveBehavior>,
 }
 
 impl Unit {
@@ -940,6 +943,7 @@ impl Unit {
             harvest_ticks: 0,
             harvest_node_id: None,
             harvest_wait_angle: -1,
+            active_behaviors: Vec::new(),
         }
     }
 

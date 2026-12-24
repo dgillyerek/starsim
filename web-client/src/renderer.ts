@@ -4130,4 +4130,124 @@ export class RtsRenderer {
     }
     this.decals = [];
   }
+
+  private gridTerrainMesh: THREE.Mesh | null = null;
+  private fogOverlayMesh: THREE.Mesh | null = null;
+  private fogTexture: THREE.DataTexture | null = null;
+  private fogTexData: Uint8Array | null = null;
+
+  updateProceduralGrid(
+    meta: { width: number; height: number; cellSize: number; originX: number; originY: number },
+    cells: Float32Array,
+  ): void {
+    const stride = 5;
+    const totalW = meta.width * meta.cellSize;
+    const totalH = meta.height * meta.cellSize;
+    const segW = Math.max(1, meta.width - 1);
+    const segH = Math.max(1, meta.height - 1);
+
+    if (!this.gridTerrainMesh) {
+      const geo = new THREE.PlaneGeometry(totalW, totalH, segW, segH);
+      geo.rotateX(-Math.PI / 2);
+      const colors = new Float32Array((segW + 1) * (segH + 1) * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.92,
+      });
+      this.gridTerrainMesh = new THREE.Mesh(geo, mat);
+      this.gridTerrainMesh.position.set(
+        meta.originX + totalW * 0.5,
+        0.04,
+        meta.originY + totalH * 0.5,
+      );
+      this.gridTerrainMesh.receiveShadow = true;
+      this.gridTerrainMesh.visible = false;
+      this.scene.add(this.gridTerrainMesh);
+    }
+
+    const pos = this.gridTerrainMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const col = this.gridTerrainMesh.geometry.attributes.color as THREE.BufferAttribute;
+    for (let gy = 0; gy < meta.height; gy++) {
+      for (let gx = 0; gx < meta.width; gx++) {
+        const ci = (gy * meta.width + gx) * stride;
+        const h = cells[ci] ?? 0;
+        const tt = Math.round(cells[ci + 4] ?? 0);
+        const vi = gy * meta.width + gx;
+        if (vi >= pos.count) continue;
+        pos.setY(vi, h);
+        if (tt === 1) col.setXYZ(vi, 0.08, 0.07, 0.12); // Chasm
+        else if (tt === 2) col.setXYZ(vi, 0.58, 0.48, 0.24); // Ramp
+        else if (tt === 3) col.setXYZ(vi, 0.36, 0.42, 0.48); // Plateau
+        else col.setXYZ(vi, 0.18, 0.28, 0.38); // Basin
+      }
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    this.gridTerrainMesh.geometry.computeVertexNormals();
+  }
+
+  setProceduralGridVisible(visible: boolean): void {
+    if (this.gridTerrainMesh) {
+      this.gridTerrainMesh.visible = visible;
+    }
+  }
+
+  updateFogOverlay(
+    enabled: boolean,
+    meta: { width: number; height: number; cellSize: number; originX: number; originY: number },
+    fogGrid: Uint8Array,
+  ): void {
+    if (!enabled || fogGrid.length < meta.width * meta.height) {
+      if (this.fogOverlayMesh) this.fogOverlayMesh.visible = false;
+      return;
+    }
+    const len = meta.width * meta.height;
+    if (!this.fogOverlayMesh || !this.fogTexture || !this.fogTexData || this.fogTexData.length !== len * 4) {
+      this.fogTexData = new Uint8Array(len * 4);
+      this.fogTexture = new THREE.DataTexture(
+        this.fogTexData,
+        meta.width,
+        meta.height,
+        THREE.RGBAFormat,
+      );
+      this.fogTexture.magFilter = THREE.LinearFilter;
+      this.fogTexture.minFilter = THREE.LinearFilter;
+      const totalW = meta.width * meta.cellSize;
+      const totalH = meta.height * meta.cellSize;
+      const geo = new THREE.PlaneGeometry(totalW, totalH);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.fogTexture,
+        transparent: true,
+        depthWrite: false,
+      });
+      if (this.fogOverlayMesh) {
+        this.scene.remove(this.fogOverlayMesh);
+      }
+      this.fogOverlayMesh = new THREE.Mesh(geo, mat);
+      this.fogOverlayMesh.position.set(
+        meta.originX + totalW * 0.5,
+        4.4,
+        meta.originY + totalH * 0.5,
+      );
+      this.fogOverlayMesh.renderOrder = 20;
+      this.scene.add(this.fogOverlayMesh);
+    }
+    this.fogOverlayMesh.visible = true;
+    const data = this.fogTexData;
+    for (let i = 0; i < len; i++) {
+      const s = fogGrid[i];
+      const o = i * 4;
+      data[o] = 6;
+      data[o + 1] = 10;
+      data[o + 2] = 18;
+      // 0 = Unexplored (dense), 1 = Explored shroud (dim), 2 = Visible (clear)
+      data[o + 3] = s === 2 ? 0 : s === 1 ? 130 : 215;
+    }
+    this.fogTexture.needsUpdate = true;
+  }
 }
