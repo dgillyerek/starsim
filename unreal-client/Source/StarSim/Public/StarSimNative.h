@@ -15,8 +15,10 @@ public:
 	static constexpr int32 ZoneStride = 6;
 	static constexpr int32 LinkStride = 7;
 	static constexpr int32 ResourceStride = 8;
-	static constexpr int32 BuildingStride = 20;
+	static constexpr int32 BuildingStride = 26; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id
 	static constexpr int32 TrainQueueCap = 6;
+	static constexpr int32 OrderQueueStride = 6;
+	static constexpr int32 EconomyLen = 20; // [16]/[17]=supply used, [18]/[19]=supply cap
 
 	/** BuildingKind values mirrored from sim-core (`#[repr(u8)]`). */
 	static constexpr int32 BuildingCommandHQ = 0;
@@ -45,6 +47,7 @@ public:
 
 	static uint32* GetInputScratchPtr();
 	static void CmdMove(uint32 Team, uint32 Count, float X, float Y);
+	static void CmdMoveQueued(uint32 Team, uint32 Count, float X, float Y, uint32 Queued);
 	static void CmdAttackMove(uint32 Team, uint32 Count, float X, float Y);
 	static void CmdAttackTarget(uint32 Team, uint32 Count, uint32 TargetId);
 	static void CmdStop(uint32 Team, uint32 Count);
@@ -55,6 +58,10 @@ public:
 	static uint32 CmdTrainAt(uint32 Team, uint32 UnitKind, uint32 BuildingId);
 	static uint32 CmdCancelTrain(uint32 Team, uint32 BuildingId, uint32 Slot);
 	static uint32 CmdBuild(uint32 Team, uint32 BuildingKind, float X, float Y);
+	static uint32 CmdBuildWorkers(uint32 Team, uint32 BuildingKind, float X, float Y, uint32 Count);
+	static uint32 CmdCancelBuild(uint32 Team, uint32 BuildingId);
+	static uint32 CmdResumeBuild(uint32 Team, uint32 Count, uint32 BuildingId);
+	static uint32 CmdSetRally(uint32 Team, uint32 BuildingId, float X, float Y, uint32 NodeId);
 	static uint32 CmdUpgrade(uint32 Team, uint32 UpgradeId);
 
 	static const float* GetUnitsPtr();
@@ -69,6 +76,10 @@ public:
 	static uint32 GetLinksCount();
 	static const float* GetBuildingsPtr();
 	static uint32 GetBuildingsCount();
+	static const int32* GetEconomyPtr();
+	static uint32 GetEconomyLen();
+	static const float* GetOrderQueuePtr();
+	static uint32 GetOrderQueueCount();
 	static const uint32* GetStatsPtr();
 
 private:

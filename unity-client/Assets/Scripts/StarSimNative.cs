@@ -15,8 +15,10 @@ namespace StarSim
         public const int ZoneStride = 6;
         public const int LinkStride = 7;
         public const int ResourceStride = 8;
-        public const int BuildingStride = 20;
+        public const int BuildingStride = 26; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id
         public const int TrainQueueCap = 6;
+        public const int OrderQueueStride = 6;
+        public const int EconomyLen = 20; // [16]/[17]=supply used, [18]/[19]=supply cap
 
         /// BuildingKind values mirrored from sim-core.
         public const int BuildingCommandHQ = 0;
@@ -53,6 +55,9 @@ namespace StarSim
         public static extern void sim_cmd_move(uint team, uint count, float x, float y);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void sim_cmd_move_q(uint team, uint count, float x, float y, uint queued);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void sim_cmd_attack_move(uint team, uint count, float x, float y);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -81,6 +86,18 @@ namespace StarSim
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint sim_cmd_build(uint team, uint buildingKind, float x, float y);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_build_workers(uint team, uint buildingKind, float x, float y, uint count);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_cancel_build(uint team, uint buildingId);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_resume_build(uint team, uint count, uint buildingId);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_cmd_set_rally(uint team, uint buildingId, float x, float y, uint nodeId);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint sim_cmd_upgrade(uint team, uint upgradeId);
@@ -129,5 +146,17 @@ namespace StarSim
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint sim_get_resources_count();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_economy_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_economy_len();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr sim_get_order_queue_ptr();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint sim_get_order_queue_count();
     }
 }

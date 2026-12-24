@@ -37,6 +37,7 @@ export interface HudCallbacks {
   onSelectBuilding: (buildingId: number) => void;
   onBeginBuild: (buildingKind: number) => void;
   onCancelQueueSlot: (buildingId: number, slot: number) => void;
+  onCancelBuild: (buildingId: number) => void;
 }
 
 const FACTIONS = [
@@ -66,6 +67,12 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.FabricatorDrone]: 'Fabricator Drone',
   [UnitKind.SporeForager]: 'Spore Forager',
 };
+
+function unitSupplyCost(kind: number): number {
+  if (kind === UnitKind.Aegis || kind === UnitKind.Tessera || kind === UnitKind.VesperSlinger) return 2;
+  if (kind === UnitKind.Valkyrie || kind === UnitKind.NaniteWeaver || kind === UnitKind.MawLeviathan) return 4;
+  return 1;
+}
 
 const UPGRADE_META = [
   { id: 0, name: 'Weapons', bonus: '+15% DMG' },
@@ -152,6 +159,7 @@ export class HudController {
         <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><i class="res-dot"></i>Plasma Flux <b id="res-flux">80</b></span>
         <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><i class="res-dot"></i>Resonance Crystal <b id="res-res">40</b></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
+        <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
         <span class="res-style" id="res-style">Shuttle Rigs</span>
       </div>
 
@@ -245,6 +253,11 @@ export class HudController {
           <div id="train-grid" class="train-grid"></div>
           <div id="build-grid" class="build-grid"></div>
           <div id="upgrade-grid" class="upgrade-grid"></div>
+          <div id="construct-panel" class="construct-panel" style="display:none">
+            <div class="construct-label" id="construct-label">Constructing 0%</div>
+            <div class="queue-track"><div id="construct-fill" class="queue-fill construct-fill"></div></div>
+            <button id="cancel-build-btn" class="hud-btn small" title="Cancel construction (75% refund)">Cancel Construction</button>
+          </div>
         </div>
 
         <div class="command-card">
@@ -345,6 +358,10 @@ export class HudController {
     this.queueBadgesEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-queue-slot]') as HTMLButtonElement | null;
       if (btn) this.cb.onCancelQueueSlot(Number(btn.dataset.buildingId), Number(btn.dataset.queueSlot));
+    });
+    this.root.querySelector('#cancel-build-btn')!.addEventListener('click', () => {
+      const id = Number((this.root.querySelector('#cancel-build-btn') as HTMLButtonElement).dataset.buildingId);
+      if (id > 0) this.cb.onCancelBuild(id);
     });
     this.setPlayerFaction(Faction.Vanguard);
     this.abilityBtn.addEventListener('click', () => this.cb.onTriggerAbility());
@@ -456,6 +473,7 @@ export class HudController {
     const elF = this.resStripEl.querySelector('#res-flux');
     const elR = this.resStripEl.querySelector('#res-res');
     const elW = this.resStripEl.querySelector('#res-workers');
+    const elS = this.resStripEl.querySelector('#res-supply');
     if (elA) elA.textContent = String(eco.alloy);
     if (elF) elF.textContent = String(eco.flux);
     if (elR) elR.textContent = String(eco.resonance);
@@ -465,13 +483,19 @@ export class HudController {
           ? `${eco.harvesters} Workers · ${eco.extractors} Active Nodes`
           : `${eco.harvesters} Workers`;
     }
+    if (elS) {
+      elS.textContent = `Supply ${eco.supplyUsed}/${eco.supplyCap}`;
+      elS.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
+    }
 
     let playerHq: RenderedBuildingInfo | undefined;
     const playerProducers: RenderedBuildingInfo[] = [];
+    const playerBuildings: RenderedBuildingInfo[] = [];
     for (const b of buildings.values()) {
       if (b.team !== 0) continue;
       if (b.kind === BuildingKind.CommandHQ) playerHq = b;
-      if (isProductionBuilding(b.kind)) playerProducers.push(b);
+      if (isProductionBuilding(b.kind)) playerBuildings.push(b);
+      if (isProductionBuilding(b.kind) && b.constructProgress >= 0.999) playerProducers.push(b);
     }
 
     const producerAlive = (unitKind: number): boolean => {
@@ -500,12 +524,16 @@ export class HudController {
         : 'PRODUCTION · TRAIN & UPGRADE';
     }
 
-    const chipHtml = playerProducers
+    const chipHtml = playerBuildings
       .slice()
       .sort((a, b) => a.kind - b.kind || a.id - b.id)
       .map((b) => {
         const active = focusBldg?.id === b.id ? ' active' : '';
-        const q = b.queueLen > 0 ? ` · Q${b.queueLen}` : '';
+        const q = b.constructProgress < 0.999
+          ? ` · ${Math.round(b.constructProgress * 100)}%`
+          : b.queueLen > 0
+            ? ` · Q${b.queueLen}`
+            : '';
         return `<button class="bldg-chip${active}" data-building-id="${b.id}" title="Select ${buildingDisplayName(b.kind, b.faction)}">${buildingDisplayName(b.kind, b.faction)}${q}</button>`;
       })
       .join('');
@@ -578,17 +606,45 @@ export class HudController {
       const opt = roster.find((o) => o.kind === kind);
       if (!opt) return;
       const producer = findProducer(opt.kind);
+      const supplyCost = unitSupplyCost(opt.kind);
+      const supplyBlocked = eco.supplyUsed + supplyCost > eco.supplyCap;
+      const constructingSelected = Boolean(focusBldg && focusBldg.constructProgress < 0.999);
       const canAfford =
+        !constructingSelected &&
         Boolean(producer) &&
         producer!.queueLen < 6 &&
         eco.alloy >= opt.alloy &&
         eco.flux >= opt.flux &&
-        eco.resonance >= opt.resonance;
+        eco.resonance >= opt.resonance &&
+        !supplyBlocked;
       btn.disabled = !canAfford;
       const queued = producer?.queue.filter((k) => k === opt.kind).length ?? 0;
       btn.classList.toggle('queued', queued > 0);
-      btn.title = queued > 0 ? `Train ${opt.name} · ${queued} queued` : `Train ${opt.name}`;
+      btn.classList.toggle('supply-blocked', supplyBlocked);
+      btn.title = supplyBlocked
+        ? `Supply blocked (${eco.supplyUsed}/${eco.supplyCap})`
+        : queued > 0
+          ? `Train ${opt.name} · ${queued} queued`
+          : `Train ${opt.name}`;
     });
+
+    const constructPanel = this.root.querySelector('#construct-panel') as HTMLDivElement | null;
+    const constructLabel = this.root.querySelector('#construct-label');
+    const constructFill = this.root.querySelector('#construct-fill') as HTMLDivElement | null;
+    const cancelBuildBtn = this.root.querySelector('#cancel-build-btn') as HTMLButtonElement | null;
+    if (constructPanel && constructLabel && constructFill && cancelBuildBtn) {
+      if (focusBldg && focusBldg.constructProgress < 0.999) {
+        constructPanel.style.display = 'flex';
+        const pct = Math.round(focusBldg.constructProgress * 100);
+        constructLabel.textContent = `Constructing ${pct}%`;
+        constructFill.style.width = `${pct}%`;
+        cancelBuildBtn.dataset.buildingId = String(focusBldg.id);
+        this.hqQueueEl.textContent = `Under construction ${pct}%`;
+        this.queueTrackEl.style.width = `${pct}%`;
+      } else {
+        constructPanel.style.display = 'none';
+      }
+    }
 
     const showBuild = !focusBldg || focusBldg.kind === BuildingKind.CommandHQ;
     const builds = constructableBuildingsForFaction(this.currentFaction);

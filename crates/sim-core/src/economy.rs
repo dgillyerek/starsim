@@ -21,6 +21,31 @@ pub fn find_building_idx_by_id(buildings: &[Building], id: u32) -> Option<usize>
     buildings.iter().position(|b| b.id == id)
 }
 
+fn team_can_spawn_trained(units: &[Unit], buildings: &[Building], team: u8, kind: UnitKind) -> bool {
+    let mut used = 0i32;
+    for u in units {
+        if u.alive && u.team == team {
+            used += u.kind.supply_cost();
+        }
+    }
+    for b in buildings {
+        if b.alive && b.team == team {
+            for k in &b.train_queue {
+                used += k.supply_cost();
+            }
+        }
+    }
+    // The finishing unit is still in the queue, so `used` already includes it.
+    let mut cap = 0i32;
+    for b in buildings {
+        if b.is_operational() && b.team == team {
+            cap += b.kind.supply_provided();
+        }
+    }
+    let _ = kind;
+    used <= cap.min(crate::types::SUPPLY_MAX)
+}
+
 pub fn find_nearest_hq(buildings: &[Building], team: u8, ux: Fx, uy: Fx) -> Option<usize> {
     let mut best: Option<usize> = None;
     let mut best_d2 = i64::MAX;
@@ -664,7 +689,8 @@ pub fn step_economy(
     }
 
     // 3. Step Buildings (SiphonPylon wireless extraction, BloomTendril BioBloom & harvest, CommandHQ training)
-    let mut trained_spawns: Vec<(u8, UnitKind, Fx, Fx, i32)> = Vec::new();
+    let mut trained_spawns: Vec<(u8, UnitKind, Fx, Fx, i32, Option<(bool, Fx, Fx, Option<u32>)>)> =
+        Vec::new();
     let b_len = buildings.len();
     for bi in 0..b_len {
         if !buildings[bi].alive {
@@ -833,7 +859,7 @@ pub fn step_economy(
             | BuildingKind::SingularityForge
             | BuildingKind::GestationPolyp
             | BuildingKind::ChrysalisPit => {
-                if !buildings[bi].train_queue.is_empty() {
+                if buildings[bi].is_complete() && !buildings[bi].train_queue.is_empty() {
                     if buildings[bi].train_ticks_left == 0 {
                         let next_k = buildings[bi].train_queue[0];
                         let tt = next_k.cost().train_ticks;
@@ -841,23 +867,35 @@ pub fn step_economy(
                         buildings[bi].train_total_ticks = tt;
                     }
                     if buildings[bi].train_ticks_left <= 1 {
-                        let kind = buildings[bi].train_queue.remove(0);
-                        buildings[bi].train_ticks_left = 0;
-                        buildings[bi].train_total_ticks = 0;
+                        let kind = buildings[bi].train_queue[0];
                         let team = buildings[bi].team;
-                        let sign = if buildings[bi].x.0 < 0 {
-                            Fx::ONE
+                        if !team_can_spawn_trained(units, buildings, team, kind) {
+                            // Cap dropped (e.g. a supply building died): hold the finished unit.
+                            buildings[bi].train_ticks_left = 1;
                         } else {
-                            Fx::ONE.neg()
-                        };
-                        let pop = buildings[bi].radius.add(Fx::from_ratio(135, 100));
-                        let sx = buildings[bi].x.add(sign.mul(pop));
-                        let lane = ((*next_unit_id % 5) as i32) - 2;
-                        let sy = buildings[bi]
-                            .y
-                            .add(Fx::from_int(lane).mul(Fx::from_ratio(9, 10)));
-                        let facing = if team == 0 { 0 } else { 2048 };
-                        trained_spawns.push((team, kind, sx, sy, facing));
+                            buildings[bi].train_queue.remove(0);
+                            buildings[bi].train_ticks_left = 0;
+                            buildings[bi].train_total_ticks = 0;
+                            let sign = if buildings[bi].x.0 < 0 {
+                                Fx::ONE
+                            } else {
+                                Fx::ONE.neg()
+                            };
+                            let pop = buildings[bi].radius.add(Fx::from_ratio(135, 100));
+                            let sx = buildings[bi].x.add(sign.mul(pop));
+                            let lane = ((*next_unit_id % 5) as i32) - 2;
+                            let sy = buildings[bi]
+                                .y
+                                .add(Fx::from_int(lane).mul(Fx::from_ratio(9, 10)));
+                            let facing = if team == 0 { 0 } else { 2048 };
+                            let rally = Some((
+                                buildings[bi].rally_set,
+                                buildings[bi].rally_x,
+                                buildings[bi].rally_y,
+                                buildings[bi].rally_node_id,
+                            ));
+                            trained_spawns.push((team, kind, sx, sy, facing, rally));
+                        }
                     } else {
                         buildings[bi].train_ticks_left -= 1;
                     }
@@ -866,13 +904,31 @@ pub fn step_economy(
         }
     }
 
-    // 4. Spawn newly trained units & auto-assign harvesters
-    for (team, kind, sx, sy, facing) in trained_spawns {
+    // 4. Spawn newly trained units, apply rally points, then auto-assign harvesters
+    for (team, kind, sx, sy, facing, rally) in trained_spawns {
         let sz = terrain_height(sx, sy);
         let id = *next_unit_id;
         *next_unit_id = next_unit_id.wrapping_add(1);
         let mut u = Unit::new(id, team, kind, sx, sy, sz, facing);
-        if kind.is_harvester() {
+        let mut rallied = false;
+        if let Some((rally_set, rx, ry, rally_node)) = rally {
+            if kind.is_harvester() {
+                if let Some(nid) = rally_node {
+                    if find_node_idx_by_id(resources, nid)
+                        .map(|ni| resources[ni].amount > 0)
+                        .unwrap_or(false)
+                    {
+                        assign_harvester_node(resources, &mut u, nid);
+                        rallied = true;
+                    }
+                }
+            }
+            if !rallied && rally_set {
+                u.order = Order::Move { x: rx, y: ry };
+                rallied = true;
+            }
+        }
+        if !rallied && kind.is_harvester() {
             let prefer_unclaimed =
                 kind == UnitKind::FabricatorDrone || kind == UnitKind::SporeForager;
             let node_opt = find_nearest_non_depleted_node(
