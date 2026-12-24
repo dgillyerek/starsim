@@ -8,7 +8,12 @@ use crate::json::{parse_json, write_fx, JsonValue};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SimCommand {
-    Move { unit_ids: Vec<u32>, x: Fx, y: Fx },
+    Move {
+        unit_ids: Vec<u32>,
+        x: Fx,
+        y: Fx,
+        queued: bool,
+    },
     AttackMove { unit_ids: Vec<u32>, x: Fx, y: Fx },
     AttackTarget { unit_ids: Vec<u32>, target_id: u32 },
     Stop { unit_ids: Vec<u32> },
@@ -80,10 +85,18 @@ impl CommandLog {
             out.push_str(&tc.team.to_string());
             out.push_str(",\"k\":");
             match &tc.cmd {
-                SimCommand::Move { unit_ids, x, y } => {
+                SimCommand::Move {
+                    unit_ids,
+                    x,
+                    y,
+                    queued,
+                } => {
                     out.push_str("\"move\",\"ids\":");
                     write_ids(&mut out, unit_ids);
                     write_xy(&mut out, *x, *y);
+                    if *queued {
+                        out.push_str(",\"q\":true");
+                    }
                 }
                 SimCommand::AttackMove { unit_ids, x, y } => {
                     out.push_str("\"amove\",\"ids\":");
@@ -180,7 +193,12 @@ impl CommandLog {
                 let x = item.get_fx("x").unwrap_or(Fx::ZERO);
                 let y = item.get_fx("y").unwrap_or(Fx::ZERO);
                 let cmd = match k {
-                    "move" => SimCommand::Move { unit_ids: ids, x, y },
+                    "move" => SimCommand::Move {
+                        unit_ids: ids,
+                        x,
+                        y,
+                        queued: item.get_bool("q").unwrap_or(false),
+                    },
                     "amove" => SimCommand::AttackMove { unit_ids: ids, x, y },
                     "atk" => SimCommand::AttackTarget {
                         unit_ids: ids,

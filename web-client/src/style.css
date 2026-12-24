@@ -357,6 +357,27 @@ body,
   padding-left: 10px;
 }
 
+.res-meta.supply-blocked,
+.train-btn.supply-blocked {
+  color: #ff8b96;
+}
+
+.construct-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.construct-label {
+  font-size: 11px;
+  color: #ffd27a;
+  font-weight: 600;
+}
+
+.construct-fill {
+  background: linear-gradient(90deg, #d9a441, #ffe08a);
+}
+
 .res-style {
   font-size: 10.5px;
   font-weight: 700;

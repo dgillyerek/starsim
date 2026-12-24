@@ -125,6 +125,7 @@ async function bootstrap(): Promise<void> {
     const links = sim.getLinksView();
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
+    const orders = sim.getOrderQueueView();
 
     renderer.updateFogOverlay(fogEnabled, sim.getMapMeta(), sim.getFogView());
     const banner = sim.getBannerText();
@@ -150,6 +151,8 @@ async function bootstrap(): Promise<void> {
       0,
       0,
       input.selectedBuildingId,
+      orders.data,
+      orders.count,
     );
   };
 
@@ -210,6 +213,7 @@ async function bootstrap(): Promise<void> {
       const bid = input.selectedBuildingId;
       const ok = bid !== null ? sim.cmdTrainAt(unitKind, bid, 0) : sim.cmdTrain(unitKind, 0);
       if (ok) audio.playCommand('move');
+      else if (sim.getEconomy(0).supplyUsed >= sim.getEconomy(0).supplyCap) audio.playCommand('attack');
     },
     onBuyUpgrade: (upgradeId) => {
       if (sim.cmdUpgrade(upgradeId, 0)) audio.playCommand('ability');
@@ -218,6 +222,9 @@ async function bootstrap(): Promise<void> {
     onBeginBuild: (buildingKind) => input.beginPlacement(buildingKind),
     onCancelQueueSlot: (buildingId, slot) => {
       if (sim.cmdCancelTrain(buildingId, slot, 0)) audio.playCommand('move');
+    },
+    onCancelBuild: (buildingId) => {
+      if (sim.cmdCancelBuild(buildingId, 0)) audio.playCommand('move');
     },
   });
 
@@ -280,6 +287,7 @@ async function bootstrap(): Promise<void> {
     const links = sim.getLinksView();
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
+    const orders = sim.getOrderQueueView();
 
     renderer.updateFogOverlay(fogEnabled, sim.getMapMeta(), sim.getFogView());
     const banner = sim.getBannerText();
@@ -306,6 +314,8 @@ async function bootstrap(): Promise<void> {
       frameDt,
       now / 1000,
       input.selectedBuildingId,
+      orders.data,
+      orders.count,
     );
     input.pruneDeadSelections();
 

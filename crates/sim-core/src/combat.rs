@@ -5,7 +5,7 @@ use crate::steering::MoveIntent;
 use crate::terrain::{steer_waypoint_for_cliffs, terrain_height};
 use crate::types::{
     AttackPhase, Building, DT, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent,
-    SimEventKind, TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind,
+    SimEventKind, TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind, SUPPLY_MAX,
 };
 
 pub fn step_combat_and_orders(
@@ -117,12 +117,6 @@ pub fn step_combat_and_orders(
     let mut chosen_targets: Vec<Option<usize>> = vec![None; n];
     let mut chosen_building_targets: Vec<Option<usize>> = vec![None; n];
     let mut mites_to_spawn: Vec<(u8, Fx, Fx, i32)> = Vec::new();
-    let mut team_mites = [0usize; 2];
-    for u in units.iter() {
-        if u.alive && u.kind == UnitKind::RazorMite {
-            team_mites[u.team as usize] += 1;
-        }
-    }
 
     for i in 0..n {
         if !units[i].alive {
@@ -223,7 +217,8 @@ pub fn step_combat_and_orders(
         {
             if units[i].spawn_timer > 0 {
                 units[i].spawn_timer -= 1;
-            } else if team_mites[uteam as usize] < 24 {
+            } else if team_has_supply_for(units, buildings, uteam, UnitKind::RazorMite.supply_cost())
+            {
                 if find_best_enemy(
                     ux,
                     uy,
@@ -237,7 +232,6 @@ pub fn step_combat_and_orders(
                 .is_some()
                 {
                     units[i].spawn_timer = 210; // 3.5s
-                    team_mites[uteam as usize] += 1;
                     mites_to_spawn.push((uteam, ux, uy, units[i].facing));
                 }
             }
@@ -500,6 +494,50 @@ pub fn step_combat_and_orders(
                 // Movement and harvesting loop handled by economy::step_economy
                 intents[i].active = false;
             }
+            Order::Build { building_id } => {
+                if let Some(bi) = find_building_idx_by_id(buildings, building_id) {
+                    if buildings[bi].alive
+                        && buildings[bi].team == uteam
+                        && !buildings[bi].is_complete()
+                    {
+                        let tx = buildings[bi].x;
+                        let ty = buildings[bi].y;
+                        let arrive = buildings[bi]
+                            .radius
+                            .add(stats.radius)
+                            .add(Fx::from_ratio(55, 100));
+                        let dx = tx.sub(ux);
+                        let dy = ty.sub(uy);
+                        if Fx::within_dist(dx, dy, arrive) {
+                            intents[i].active = false;
+                            if dx.0 != 0 || dy.0 != 0 {
+                                units[i].facing = Fx::angle_from_vec(dx, dy);
+                            }
+                        } else {
+                            let (wx, wy) = if can_fly_cliffs {
+                                (tx, ty)
+                            } else {
+                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
+                            };
+                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+                            intents[i] = MoveIntent {
+                                active: true,
+                                dir_x: nx,
+                                dir_y: ny,
+                                target_x: wx,
+                                target_y: wy,
+                                is_attacking_move: false,
+                            };
+                        }
+                    } else {
+                        units[i].order = Order::Idle;
+                        intents[i].active = false;
+                    }
+                } else {
+                    units[i].order = Order::Idle;
+                    intents[i].active = false;
+                }
+            }
             Order::AttackBuilding { building_id } => {
                 if let Some(bi) = find_building_idx_by_id(buildings, building_id) {
                     if buildings[bi].alive && buildings[bi].team != uteam {
@@ -542,6 +580,10 @@ pub fn step_combat_and_orders(
                     intents[i].active = false;
                 }
             }
+        }
+
+        if matches!(units[i].order, Order::Idle) && !units[i].order_queue.is_empty() {
+            units[i].order = units[i].order_queue.remove(0);
         }
     }
 
@@ -1158,6 +1200,29 @@ fn find_best_enemy(
         }
     }
     best_idx
+}
+
+fn team_has_supply_for(units: &[Unit], buildings: &[Building], team: u8, cost: i32) -> bool {
+    let mut used = 0i32;
+    for u in units {
+        if u.alive && u.team == team {
+            used += u.kind.supply_cost();
+        }
+    }
+    for b in buildings {
+        if b.alive && b.team == team {
+            for k in &b.train_queue {
+                used += k.supply_cost();
+            }
+        }
+    }
+    let mut cap = 0i32;
+    for b in buildings {
+        if b.is_operational() && b.team == team {
+            cap += b.kind.supply_provided();
+        }
+    }
+    used + cost <= cap.min(SUPPLY_MAX)
 }
 
 #[inline]

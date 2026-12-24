@@ -23,6 +23,7 @@ import {
   UnitKind,
   ZONE_STRIDE,
   ZoneKind,
+  ORDER_QUEUE_STRIDE,
 } from './simBridge';
 
 export interface RenderedResourceInfo {
@@ -52,6 +53,12 @@ export interface RenderedBuildingInfo {
   queueLen: number;
   activeTrainKind: number;
   queue: number[];
+  constructProgress: number;
+  rallySet: boolean;
+  rallyX: number;
+  rallyY: number;
+  rallyNodeId: number;
+  builderId: number;
 }
 
 export interface RenderedUnitInfo {
@@ -372,7 +379,10 @@ export class RtsRenderer {
   private resourceGroup = new THREE.Group();
   private resourceVisuals = new Map<number, ResourceVisual>();
   private buildingGroup = new THREE.Group();
-  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number }>();
+  private buildingVisuals = new Map<number, { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; scaffold: THREE.Mesh; team: number; kind: number; faction: number }>();
+  private overlayGroup = new THREE.Group();
+  private overlayLines: THREE.Line[] = [];
+  private overlayMarkers: THREE.Mesh[] = [];
   private placementGhost: THREE.Mesh | null = null;
   private sunLight!: THREE.DirectionalLight;
   private bounds: ArenaBounds = {
@@ -436,6 +446,7 @@ export class RtsRenderer {
 
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
+    this.scene.add(this.overlayGroup);
     this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 520);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -2474,6 +2485,8 @@ export class RtsRenderer {
     dt: number,
     elapsedSec: number,
     selectedBuildingId: number | null = null,
+    queueData: Float32Array | null = null,
+    queueCount = 0,
   ): void {
     const aliveIds = new Set<number>();
     this.lastRenderedUnits.clear();
@@ -2481,6 +2494,7 @@ export class RtsRenderer {
 
     this.syncResources(resData, resCount, elapsedSec, dt);
     this.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
+    this.syncCommandOverlays(selectedIds, selectedBuildingId, queueData, queueCount);
 
     // Lowest unit id owns the siphon visual if two snapshots ever name the same node.
     const harvestOwner = new Map<number, number>();
@@ -3545,7 +3559,7 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; scaffold: THREE.Mesh; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -3776,8 +3790,107 @@ export class RtsRenderer {
     baseRing.visible = false;
     root.add(baseRing);
 
+    const scaffold = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1.08, 1, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd27a,
+        transparent: true,
+        opacity: 0.32,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        wireframe: true,
+      }),
+    );
+    scaffold.position.y = 0.7;
+    scaffold.visible = false;
+    root.add(scaffold);
+
     this.buildingGroup.add(root);
-    return { root, spin, orb, baseRing, team, kind, faction };
+    return { root, spin, orb, baseRing, scaffold, team, kind, faction };
+  }
+
+  private syncCommandOverlays(
+    selectedIds: ReadonlySet<number>,
+    selectedBuildingId: number | null,
+    queueData: Float32Array | null,
+    queueCount: number,
+  ): void {
+    for (const line of this.overlayLines) {
+      this.overlayGroup.remove(line);
+      line.geometry.dispose();
+      (line.material as THREE.Material).dispose();
+    }
+    for (const marker of this.overlayMarkers) {
+      this.overlayGroup.remove(marker);
+      (marker.material as THREE.Material).dispose();
+    }
+    this.overlayLines = [];
+    this.overlayMarkers = [];
+
+    const addLine = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x0, z0 + 0.18, y0),
+        new THREE.Vector3(x1, z1 + 0.18, y1),
+      ]);
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+      this.overlayGroup.add(line);
+      this.overlayLines.push(line);
+    };
+    const addMarker = (x: number, y: number, z: number, color: number, scale = 0.28) => {
+      const mesh = new THREE.Mesh(
+        this.thinRingGeo,
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, z + 0.1, y);
+      mesh.scale.setScalar(scale);
+      this.overlayGroup.add(mesh);
+      this.overlayMarkers.push(mesh);
+    };
+
+    if (selectedBuildingId !== null) {
+      const b = this.lastBuildings.get(selectedBuildingId);
+      if (b && b.rallySet) {
+        const rz = b.z;
+        addLine(b.x, b.y, b.z, b.rallyX, b.rallyY, rz, 0x7ad7ff);
+        addMarker(b.rallyX, b.rallyY, rz, b.rallyNodeId > 0 ? 0xffd24c : 0x7ad7ff, 0.42);
+      }
+    }
+
+    if (!queueData || queueCount <= 0 || selectedIds.size === 0) return;
+    const byUnit = new Map<number, { seq: number; x: number; y: number; kind: number }[]>();
+    for (let i = 0; i < queueCount; i++) {
+      const off = i * ORDER_QUEUE_STRIDE;
+      const uid = Math.round(queueData[off]);
+      if (!selectedIds.has(uid)) continue;
+      const seq = Math.round(queueData[off + 1]);
+      if (seq <= 0) continue;
+      const list = byUnit.get(uid) ?? [];
+      list.push({
+        seq,
+        kind: Math.round(queueData[off + 2]),
+        x: queueData[off + 3],
+        y: queueData[off + 4],
+      });
+      byUnit.set(uid, list);
+    }
+    for (const [uid, waypoints] of byUnit) {
+      const unit = this.lastRenderedUnits.get(uid);
+      if (!unit) continue;
+      waypoints.sort((a, b) => a.seq - b.seq);
+      let px = unit.x;
+      let py = unit.y;
+      let pz = unit.z;
+      for (const wp of waypoints) {
+        const wz = pz;
+        const col = wp.kind === 2 || wp.kind === 3 || wp.kind === 5 ? 0xff6b78 : wp.kind === 4 ? 0xffd24c : 0x7dffb0;
+        addLine(px, py, pz, wp.x, wp.y, wz, col);
+        addMarker(wp.x, wp.y, wz, col, 0.26);
+        px = wp.x;
+        py = wp.y;
+        pz = wz;
+      }
+    }
   }
 
   setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
@@ -3824,6 +3937,12 @@ export class RtsRenderer {
         const qk = Math.round(bldgData[off + 14 + s]);
         if (qk >= 0) queue.push(qk);
       }
+      const constructProgress = bldgData[off + 20] ?? 1;
+      const rallySet = (bldgData[off + 21] ?? 0) >= 0.5;
+      const rallyX = bldgData[off + 22] ?? x;
+      const rallyY = bldgData[off + 23] ?? y;
+      const rallyNodeId = Math.round(bldgData[off + 24] ?? 0);
+      const builderId = Math.round(bldgData[off + 25] ?? 0);
 
       alive.add(id);
       this.lastBuildings.set(id, {
@@ -3842,6 +3961,12 @@ export class RtsRenderer {
         queueLen,
         activeTrainKind,
         queue,
+        constructProgress,
+        rallySet,
+        rallyX,
+        rallyY,
+        rallyNodeId,
+        builderId,
       });
 
       let vis = this.buildingVisuals.get(id);
@@ -3856,6 +3981,12 @@ export class RtsRenderer {
       }
       vis.root.position.set(x, z, y);
       vis.baseRing.visible = selectedBuildingId === id;
+      const constructing = constructProgress < 0.999;
+      vis.scaffold.visible = constructing;
+      const rise = constructing ? 0.28 + 0.72 * constructProgress : 1;
+      vis.root.scale.set(1, rise, 1);
+      vis.scaffold.scale.set(radius * 1.15, Math.max(0.35, rise * 1.6), radius * 1.15);
+      (vis.scaffold.material as THREE.MeshBasicMaterial).opacity = constructing ? 0.28 + 0.2 * (1 - constructProgress) : 0;
       if (vis.spin) {
         vis.spin.rotation.y += dt * 1.4;
         if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ) {
@@ -3874,6 +4005,7 @@ export class RtsRenderer {
       const hasShield = faction === Faction.Axiom;
       const showHp =
         this.alwaysShowHp ||
+        constructing ||
         hpRatio < 0.99 ||
         (hasShield && shieldRatio < 0.99) ||
         kind === BuildingKind.CommandHQ ||
@@ -3892,7 +4024,7 @@ export class RtsRenderer {
           const barW = buildingHpBarWidth(kind);
           hpDom.root.style.width = `${barW}px`;
           hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
-          hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
+          hpDom.hpFill.style.width = `${Math.round((constructing ? constructProgress : hpRatio) * 100)}%`;
           if (hasShield) {
             hpDom.shieldFill.style.width = `${Math.round(shieldRatio * 100)}%`;
           }
