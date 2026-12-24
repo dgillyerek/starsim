@@ -14,9 +14,11 @@ pub const OBSTACLE_STRIDE: usize = 4;
 pub const ZONE_STRIDE: usize = 6;
 pub const LINK_STRIDE: usize = 7;
 pub const RESOURCE_STRIDE: usize = 8;
-pub const BUILDING_STRIDE: usize = 20;
+pub const BUILDING_STRIDE: usize = 26;
 pub const TRAIN_QUEUE_CAP: usize = 6;
+pub const ORDER_QUEUE_STRIDE: usize = 6;
 pub const INPUT_SCRATCH_CAP: usize = 1024;
+pub const ECONOMY_LEN: usize = 20;
 
 struct AbiState {
     sim: Simulation,
@@ -28,8 +30,9 @@ struct AbiState {
     link_buf: Vec<f32>,
     resource_buf: Vec<f32>,
     building_buf: Vec<f32>,
+    order_queue_buf: Vec<f32>,
     arena_buf: [f32; 6],
-    economy_buf: [i32; 16],
+    economy_buf: [i32; 20],
     stats_buf: [u32; 8],
     input_scratch: [u32; INPUT_SCRATCH_CAP],
 }
@@ -46,6 +49,7 @@ impl AbiState {
             link_buf: Vec::with_capacity(128 * LINK_STRIDE),
             resource_buf: Vec::with_capacity(40 * RESOURCE_STRIDE),
             building_buf: Vec::with_capacity(32 * BUILDING_STRIDE),
+            order_queue_buf: Vec::with_capacity(256 * ORDER_QUEUE_STRIDE),
             arena_buf: [
                 ARENA_HALF_W.to_f32(),
                 ARENA_HALF_H.to_f32(),
@@ -54,7 +58,7 @@ impl AbiState {
                 RAMP_Y_MIN.to_f32(),
                 RAMP_Y_MAX.to_f32(),
             ],
-            economy_buf: [0; 16],
+            economy_buf: [0; 20],
             stats_buf: [0; 8],
             input_scratch: [0; INPUT_SCRATCH_CAP],
         };
@@ -109,6 +113,7 @@ impl AbiState {
                 Order::Patrol { .. } => 3.0,
                 Order::Gather { .. } => 4.0,
                 Order::AttackBuilding { .. } => 5.0,
+                Order::Build { .. } => 6.0,
                 _ => 0.0,
             };
             let form_or_cargo = if u.kind.is_harvester() {
@@ -251,6 +256,13 @@ impl AbiState {
                 0.0
             };
             let active_k = b.train_queue.first().map(|k| *k as u8 as f32).unwrap_or(-1.0);
+            let construct_prog = if b.is_complete() {
+                1.0
+            } else if b.construct_total_ticks > 0 {
+                1.0 - (b.construct_ticks_left as f32 / b.construct_total_ticks as f32)
+            } else {
+                1.0
+            };
             self.building_buf.push(b.id as f32);
             self.building_buf.push(b.team as f32);
             self.building_buf.push(b.faction as u8 as f32);
@@ -272,6 +284,29 @@ impl AbiState {
                     .map(|k| *k as u8 as f32)
                     .unwrap_or(-1.0);
                 self.building_buf.push(qk);
+            }
+            self.building_buf.push(construct_prog);
+            self.building_buf.push(if b.rally_set { 1.0 } else { 0.0 });
+            self.building_buf.push(b.rally_x.to_f32());
+            self.building_buf.push(b.rally_y.to_f32());
+            self.building_buf.push(b.rally_node_id.unwrap_or(0) as f32);
+            self.building_buf.push(b.builder_id.unwrap_or(0) as f32);
+        }
+
+        self.order_queue_buf.clear();
+        for u in &self.sim.units {
+            if !u.alive {
+                continue;
+            }
+            push_order_waypoint(&mut self.order_queue_buf, &self.sim, u.id, 0, u.order);
+            for (seq, q) in u.order_queue.iter().enumerate() {
+                push_order_waypoint(
+                    &mut self.order_queue_buf,
+                    &self.sim,
+                    u.id,
+                    (seq + 1) as u32,
+                    *q,
+                );
             }
         }
 
@@ -300,6 +335,10 @@ impl AbiState {
             harv_counts[1],
             ext_counts[0],
             ext_counts[1],
+            self.sim.supply_used(0),
+            self.sim.supply_used(1),
+            self.sim.supply_cap(0),
+            self.sim.supply_cap(1),
         ];
 
         let (p0, p1) = self.sim.alive_counts();
@@ -381,31 +420,113 @@ pub extern "C" fn sim_get_input_scratch_ptr() -> *mut u32 {
     STATE.with(|cell| cell.borrow_mut().input_scratch.as_mut_ptr())
 }
 
+fn push_order_waypoint(
+    buf: &mut Vec<f32>,
+    sim: &Simulation,
+    unit_id: u32,
+    seq: u32,
+    order: Order,
+) {
+    let (kind, x, y, extra) = match order {
+        Order::Move { x, y } => (1.0, x.to_f32(), y.to_f32(), 0.0),
+        Order::AttackMove { x, y } => (2.0, x.to_f32(), y.to_f32(), 0.0),
+        Order::AttackTarget { target_id } => {
+            let (tx, ty) = sim
+                .units
+                .iter()
+                .find(|u| u.id == target_id)
+                .map(|u| (u.x.to_f32(), u.y.to_f32()))
+                .unwrap_or((0.0, 0.0));
+            (3.0, tx, ty, target_id as f32)
+        }
+        Order::Gather { node_id } => {
+            let (nx, ny) = sim
+                .resources
+                .iter()
+                .find(|n| n.id == node_id)
+                .map(|n| (n.x.to_f32(), n.y.to_f32()))
+                .unwrap_or((0.0, 0.0));
+            (4.0, nx, ny, node_id as f32)
+        }
+        Order::AttackBuilding { building_id } => {
+            let (bx, by) = sim
+                .buildings
+                .iter()
+                .find(|b| b.id == building_id)
+                .map(|b| (b.x.to_f32(), b.y.to_f32()))
+                .unwrap_or((0.0, 0.0));
+            (5.0, bx, by, building_id as f32)
+        }
+        Order::Build { building_id } => {
+            let (bx, by) = sim
+                .buildings
+                .iter()
+                .find(|b| b.id == building_id)
+                .map(|b| (b.x.to_f32(), b.y.to_f32()))
+                .unwrap_or((0.0, 0.0));
+            (6.0, bx, by, building_id as f32)
+        }
+        Order::Patrol { bx, by, .. } => (7.0, bx.to_f32(), by.to_f32(), 0.0),
+        Order::Idle | Order::HoldPosition => return,
+    };
+    buf.push(unit_id as f32);
+    buf.push(seq as f32);
+    buf.push(kind);
+    buf.push(x);
+    buf.push(y);
+    buf.push(extra);
+}
+
 #[no_mangle]
 pub extern "C" fn sim_cmd_move(team: u32, count: u32, x: f32, y: f32) {
+    sim_cmd_move_q(team, count, x, y, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_move_q(team: u32, count: u32, x: f32, y: f32, queued: u32) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ids = st.read_scratch_ids(count);
-        st.sim.cmd_move(team as u8, &ids, Fx::from_f32(x), Fx::from_f32(y));
+        st.sim
+            .cmd_move_queued(team as u8, &ids, Fx::from_f32(x), Fx::from_f32(y), queued != 0);
+        st.sync_dynamic_buffers();
     });
 }
 
 #[no_mangle]
 pub extern "C" fn sim_cmd_attack_move(team: u32, count: u32, x: f32, y: f32) {
+    sim_cmd_attack_move_q(team, count, x, y, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_attack_move_q(team: u32, count: u32, x: f32, y: f32, queued: u32) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ids = st.read_scratch_ids(count);
-        st.sim
-            .cmd_attack_move(team as u8, &ids, Fx::from_f32(x), Fx::from_f32(y));
+        st.sim.cmd_attack_move_queued(
+            team as u8,
+            &ids,
+            Fx::from_f32(x),
+            Fx::from_f32(y),
+            queued != 0,
+        );
+        st.sync_dynamic_buffers();
     });
 }
 
 #[no_mangle]
 pub extern "C" fn sim_cmd_attack_target(team: u32, count: u32, target_id: u32) {
+    sim_cmd_attack_target_q(team, count, target_id, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_attack_target_q(team: u32, count: u32, target_id: u32, queued: u32) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ids = st.read_scratch_ids(count);
-        st.sim.cmd_attack_target(team as u8, &ids, target_id);
+        st.sim
+            .cmd_attack_target_queued(team as u8, &ids, target_id, queued != 0);
+        st.sync_dynamic_buffers();
     });
 }
 
@@ -450,20 +571,37 @@ pub extern "C" fn sim_cmd_ability(team: u32, count: u32, x: f32, y: f32) {
 
 #[no_mangle]
 pub extern "C" fn sim_cmd_gather(team: u32, count: u32, node_id: u32) {
+    sim_cmd_gather_q(team, count, node_id, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_gather_q(team: u32, count: u32, node_id: u32, queued: u32) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ids = st.read_scratch_ids(count);
-        st.sim.cmd_gather(team as u8, &ids, node_id);
+        st.sim
+            .cmd_gather_queued(team as u8, &ids, node_id, queued != 0);
         st.sync_dynamic_buffers();
     });
 }
 
 #[no_mangle]
 pub extern "C" fn sim_cmd_attack_building(team: u32, count: u32, building_id: u32) {
+    sim_cmd_attack_building_q(team, count, building_id, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_attack_building_q(
+    team: u32,
+    count: u32,
+    building_id: u32,
+    queued: u32,
+) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let ids = st.read_scratch_ids(count);
-        st.sim.cmd_attack_building(team as u8, &ids, building_id);
+        st.sim
+            .cmd_attack_building_queued(team as u8, &ids, building_id, queued != 0);
         st.sync_dynamic_buffers();
     });
 }
@@ -500,11 +638,82 @@ pub extern "C" fn sim_cmd_cancel_train(team: u32, building_id: u32, slot: u32) -
 
 #[no_mangle]
 pub extern "C" fn sim_cmd_build(team: u32, building_kind: u32, x: f32, y: f32) -> u32 {
+    sim_cmd_build_workers(team, building_kind, x, y, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_build_workers(
+    team: u32,
+    building_kind: u32,
+    x: f32,
+    y: f32,
+    count: u32,
+) -> u32 {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
+        let ids = st.read_scratch_ids(count);
+        let ok = st.sim.cmd_build_with_workers(
+            team as u8,
+            building_kind as u8,
+            Fx::from_f32(x),
+            Fx::from_f32(y),
+            &ids,
+        );
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_cancel_build(team: u32, building_id: u32) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_cancel_build(team as u8, building_id);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_resume_build(team: u32, count: u32, building_id: u32) -> u32 {
+    sim_cmd_resume_build_q(team, count, building_id, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_resume_build_q(
+    team: u32,
+    count: u32,
+    building_id: u32,
+    queued: u32,
+) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ids = st.read_scratch_ids(count);
         let ok = st
             .sim
-            .cmd_build(team as u8, building_kind as u8, Fx::from_f32(x), Fx::from_f32(y));
+            .cmd_resume_build_queued(team as u8, &ids, building_id, queued != 0);
+        st.sync_dynamic_buffers();
+        u32::from(ok)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_cmd_set_rally(
+    team: u32,
+    building_id: u32,
+    x: f32,
+    y: f32,
+    node_id: u32,
+) -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ok = st.sim.cmd_set_rally(
+            team as u8,
+            building_id,
+            Fx::from_f32(x),
+            Fx::from_f32(y),
+            node_id,
+        );
         st.sync_dynamic_buffers();
         u32::from(ok)
     })
@@ -548,6 +757,21 @@ pub extern "C" fn sim_get_buildings_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn sim_get_economy_ptr() -> *const i32 {
     STATE.with(|cell| cell.borrow().economy_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_economy_len() -> u32 {
+    ECONOMY_LEN as u32
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_order_queue_ptr() -> *const f32 {
+    STATE.with(|cell| cell.borrow().order_queue_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_order_queue_count() -> u32 {
+    STATE.with(|cell| (cell.borrow().order_queue_buf.len() / ORDER_QUEUE_STRIDE) as u32)
 }
 
 #[no_mangle]

@@ -3,6 +3,10 @@ use crate::fixed::Fx;
 pub const TICK_HZ: i32 = 60;
 pub const DT: Fx = Fx::from_ratio(1, TICK_HZ);
 pub const TRAIN_QUEUE_CAP: usize = 6;
+pub const ORDER_QUEUE_CAP: usize = 16;
+pub const SUPPLY_MAX: i32 = 200;
+pub const CONSTRUCT_START_HP_PCT: i32 = 10;
+pub const CANCEL_BUILD_REFUND_PCT: i32 = 75;
 
 pub const ARENA_HALF_W: Fx = Fx::from_int(60);
 pub const ARENA_HALF_H: Fx = Fx::from_int(42);
@@ -170,6 +174,16 @@ impl UnitKind {
                 resonance: 0,
                 train_ticks: 90,
             },
+        }
+    }
+
+    /// Population / supply consumed by this unit.
+    pub const fn supply_cost(self) -> i32 {
+        match self {
+            Self::ScavengerRig | Self::FabricatorDrone | Self::SporeForager => 1,
+            Self::Ranger | Self::VectorDrone | Self::NyxLasher | Self::RazorMite => 1,
+            Self::Aegis | Self::Tessera | Self::VesperSlinger => 2,
+            Self::Valkyrie | Self::NaniteWeaver | Self::MawLeviathan => 4,
         }
     }
 
@@ -620,6 +634,25 @@ impl BuildingKind {
         }
     }
 
+    /// Worker-driven construction duration in simulation ticks.
+    pub const fn construct_ticks(self) -> u16 {
+        match self {
+            Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => 1080,
+            Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => 1440,
+            _ => 0,
+        }
+    }
+
+    /// Supply granted while this structure is alive and fully constructed.
+    pub const fn supply_provided(self) -> i32 {
+        match self {
+            Self::CommandHQ => 20,
+            Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => 8,
+            Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => 8,
+            Self::SiphonPylon | Self::BloomTendril => 0,
+        }
+    }
+
     /// True when this structure is allowed to queue `kind` for `faction`.
     /// Command HQ always trains harvesters; combat units use HQ only as a destroyed-producer fallback
     /// and that check lives in the train command (needs the live building list).
@@ -751,6 +784,74 @@ pub struct Building {
     pub train_ticks_left: u16,
     pub train_total_ticks: u16,
     pub alive: bool,
+    /// Remaining construction ticks. `0` with `construct_total_ticks == 0` means complete.
+    pub construct_ticks_left: u16,
+    pub construct_total_ticks: u16,
+    pub builder_id: Option<u32>,
+    pub rally_set: bool,
+    pub rally_x: Fx,
+    pub rally_y: Fx,
+    pub rally_node_id: Option<u32>,
+}
+
+impl Building {
+    pub fn is_complete(&self) -> bool {
+        self.construct_total_ticks == 0 || self.construct_ticks_left == 0
+    }
+
+    pub fn is_operational(&self) -> bool {
+        self.alive && self.is_complete()
+    }
+
+    pub fn construct_progress_ratio(&self) -> i32 {
+        if self.is_complete() {
+            return 100;
+        }
+        let total = self.construct_total_ticks.max(1) as i32;
+        let done = total - self.construct_ticks_left as i32;
+        ((done * 100) / total).clamp(0, 100)
+    }
+
+    pub fn completed(
+        id: u32,
+        team: u8,
+        faction: Faction,
+        kind: BuildingKind,
+        x: Fx,
+        y: Fx,
+        z: Fx,
+    ) -> Self {
+        let stats = kind.stats(faction);
+        Self {
+            id,
+            team,
+            faction,
+            kind,
+            x,
+            y,
+            z,
+            radius: stats.radius,
+            hp: stats.max_hp,
+            max_hp: stats.max_hp,
+            shield: stats.max_shield,
+            max_shield: stats.max_shield,
+            shield_regen_delay: 0,
+            target_node_id: None,
+            harvest_timer: 0,
+            bloom_timer: 0,
+            train_queue: Vec::new(),
+            train_ticks_left: 0,
+            train_total_ticks: 0,
+            alive: true,
+            construct_ticks_left: 0,
+            construct_total_ticks: 0,
+            builder_id: None,
+            rally_set: false,
+            rally_x: x,
+            rally_y: y,
+            rally_node_id: None,
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -846,6 +947,9 @@ pub enum Order {
     AttackBuilding {
         building_id: u32,
     },
+    Build {
+        building_id: u32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -867,6 +971,7 @@ pub struct Unit {
     pub shield: Fx,
     pub shield_regen_delay: u16,
     pub order: Order,
+    pub order_queue: Vec<Order>,
     pub attack_phase: AttackPhase,
     pub weapon_cooldown: u16,
     pub buff_ticks: u16,
@@ -918,6 +1023,7 @@ impl Unit {
             shield: stats.max_shield,
             shield_regen_delay: 0,
             order: Order::Idle,
+            order_queue: Vec::new(),
             attack_phase: AttackPhase::Ready,
             weapon_cooldown: 0,
             buff_ticks: 0,

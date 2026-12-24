@@ -5,8 +5,10 @@ export const OBSTACLE_STRIDE = 4;
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
 export const RESOURCE_STRIDE = 8;
-export const BUILDING_STRIDE = 20;
+export const BUILDING_STRIDE = 26;
 export const TRAIN_QUEUE_CAP = 6;
+export const ORDER_QUEUE_STRIDE = 6;
+export const ECONOMY_LEN = 20;
 
 export const Faction = {
   Vanguard: 0,
@@ -202,6 +204,8 @@ export interface TeamEconomy {
   overdriveLevel: number;
   harvesters: number;
   extractors: number;
+  supplyUsed: number;
+  supplyCap: number;
 }
 
 export const ScenarioState = {
@@ -229,18 +233,28 @@ interface WasmExports extends WebAssembly.Exports {
   sim_set_tuning: (paramId: number, value: number) => void;
   sim_get_input_scratch_ptr: () => number;
   sim_cmd_move: (team: number, count: number, x: number, y: number) => void;
+  sim_cmd_move_q: (team: number, count: number, x: number, y: number, queued: number) => void;
   sim_cmd_attack_move: (team: number, count: number, x: number, y: number) => void;
+  sim_cmd_attack_move_q: (team: number, count: number, x: number, y: number, queued: number) => void;
   sim_cmd_attack_target: (team: number, count: number, targetId: number) => void;
+  sim_cmd_attack_target_q: (team: number, count: number, targetId: number, queued: number) => void;
   sim_cmd_stop: (team: number, count: number) => void;
   sim_cmd_hold: (team: number, count: number) => void;
   sim_cmd_patrol: (team: number, count: number, x: number, y: number) => void;
   sim_cmd_ability: (team: number, count: number, x: number, y: number) => void;
   sim_cmd_gather: (team: number, count: number, nodeId: number) => void;
+  sim_cmd_gather_q: (team: number, count: number, nodeId: number, queued: number) => void;
   sim_cmd_attack_building: (team: number, count: number, buildingId: number) => void;
+  sim_cmd_attack_building_q: (team: number, count: number, buildingId: number, queued: number) => void;
   sim_cmd_train: (team: number, unitKind: number) => number;
   sim_cmd_train_at: (team: number, unitKind: number, buildingId: number) => number;
   sim_cmd_cancel_train: (team: number, buildingId: number, slot: number) => number;
   sim_cmd_build: (team: number, buildingKind: number, x: number, y: number) => number;
+  sim_cmd_build_workers: (team: number, buildingKind: number, x: number, y: number, count: number) => number;
+  sim_cmd_cancel_build: (team: number, buildingId: number) => number;
+  sim_cmd_resume_build: (team: number, count: number, buildingId: number) => number;
+  sim_cmd_resume_build_q: (team: number, count: number, buildingId: number, queued: number) => number;
+  sim_cmd_set_rally: (team: number, buildingId: number, x: number, y: number, nodeId: number) => number;
   sim_cmd_upgrade: (team: number, upgradeId: number) => number;
   sim_get_arena_bounds_ptr: () => number;
   sim_get_units_ptr: () => number;
@@ -260,6 +274,9 @@ interface WasmExports extends WebAssembly.Exports {
   sim_get_buildings_ptr: () => number;
   sim_get_buildings_count: () => number;
   sim_get_economy_ptr: () => number;
+  sim_get_economy_len: () => number;
+  sim_get_order_queue_ptr: () => number;
+  sim_get_order_queue_count: () => number;
   sim_get_stats_ptr: () => number;
 }
 
@@ -327,19 +344,19 @@ export class SimBridge {
     return count;
   }
 
-  cmdMove(unitIds: readonly number[], x: number, y: number, team = 0): void {
+  cmdMove(unitIds: readonly number[], x: number, y: number, team = 0, queued = false): void {
     const count = this.writeSelectedIds(unitIds);
-    if (count > 0) this.exports.sim_cmd_move(team, count, x, y);
+    if (count > 0) this.exports.sim_cmd_move_q(team, count, x, y, queued ? 1 : 0);
   }
 
-  cmdAttackMove(unitIds: readonly number[], x: number, y: number, team = 0): void {
+  cmdAttackMove(unitIds: readonly number[], x: number, y: number, team = 0, queued = false): void {
     const count = this.writeSelectedIds(unitIds);
-    if (count > 0) this.exports.sim_cmd_attack_move(team, count, x, y);
+    if (count > 0) this.exports.sim_cmd_attack_move_q(team, count, x, y, queued ? 1 : 0);
   }
 
-  cmdAttackTarget(unitIds: readonly number[], targetId: number, team = 0): void {
+  cmdAttackTarget(unitIds: readonly number[], targetId: number, team = 0, queued = false): void {
     const count = this.writeSelectedIds(unitIds);
-    if (count > 0) this.exports.sim_cmd_attack_target(team, count, targetId >>> 0);
+    if (count > 0) this.exports.sim_cmd_attack_target_q(team, count, targetId >>> 0, queued ? 1 : 0);
   }
 
   cmdStop(unitIds: readonly number[], team = 0): void {
@@ -362,14 +379,14 @@ export class SimBridge {
     if (count > 0) this.exports.sim_cmd_ability(team, count, x, y);
   }
 
-  cmdGather(unitIds: readonly number[], nodeId: number, team = 0): void {
+  cmdGather(unitIds: readonly number[], nodeId: number, team = 0, queued = false): void {
     const count = this.writeSelectedIds(unitIds);
-    if (count > 0) this.exports.sim_cmd_gather(team, count, nodeId >>> 0);
+    if (count > 0) this.exports.sim_cmd_gather_q(team, count, nodeId >>> 0, queued ? 1 : 0);
   }
 
-  cmdAttackBuilding(unitIds: readonly number[], buildingId: number, team = 0): void {
+  cmdAttackBuilding(unitIds: readonly number[], buildingId: number, team = 0, queued = false): void {
     const count = this.writeSelectedIds(unitIds);
-    if (count > 0) this.exports.sim_cmd_attack_building(team, count, buildingId >>> 0);
+    if (count > 0) this.exports.sim_cmd_attack_building_q(team, count, buildingId >>> 0, queued ? 1 : 0);
   }
 
   cmdTrain(unitKind: number, team = 0): boolean {
@@ -384,8 +401,23 @@ export class SimBridge {
     return this.exports.sim_cmd_cancel_train(team >>> 0, buildingId >>> 0, slot >>> 0) !== 0;
   }
 
-  cmdBuild(buildingKind: number, x: number, y: number, team = 0): boolean {
-    return this.exports.sim_cmd_build(team >>> 0, buildingKind >>> 0, x, y) !== 0;
+  cmdBuild(buildingKind: number, x: number, y: number, team = 0, workerIds: readonly number[] = []): boolean {
+    const count = this.writeSelectedIds(workerIds);
+    return this.exports.sim_cmd_build_workers(team >>> 0, buildingKind >>> 0, x, y, count) !== 0;
+  }
+
+  cmdCancelBuild(buildingId: number, team = 0): boolean {
+    return this.exports.sim_cmd_cancel_build(team >>> 0, buildingId >>> 0) !== 0;
+  }
+
+  cmdResumeBuild(unitIds: readonly number[], buildingId: number, team = 0, queued = false): boolean {
+    const count = this.writeSelectedIds(unitIds);
+    if (count === 0) return false;
+    return this.exports.sim_cmd_resume_build_q(team >>> 0, count, buildingId >>> 0, queued ? 1 : 0) !== 0;
+  }
+
+  cmdSetRally(buildingId: number, x: number, y: number, nodeId = 0, team = 0): boolean {
+    return this.exports.sim_cmd_set_rally(team >>> 0, buildingId >>> 0, x, y, nodeId >>> 0) !== 0;
   }
 
   cmdUpgrade(upgradeId: number, team = 0): boolean {
@@ -419,7 +451,7 @@ export class SimBridge {
 
   getEconomy(team = 0): TeamEconomy {
     const ptr = this.exports.sim_get_economy_ptr();
-    const v = new Int32Array(this.exports.memory.buffer, ptr, 16);
+    const v = new Int32Array(this.exports.memory.buffer, ptr, ECONOMY_LEN);
     const base = team === 0 ? 0 : 6;
     return {
       alloy: v[base],
@@ -430,7 +462,15 @@ export class SimBridge {
       overdriveLevel: v[base + 5],
       harvesters: v[12 + (team === 0 ? 0 : 1)],
       extractors: v[14 + (team === 0 ? 0 : 1)],
+      supplyUsed: v[16 + (team === 0 ? 0 : 1)],
+      supplyCap: v[18 + (team === 0 ? 0 : 1)],
     };
+  }
+
+  getOrderQueueView(): { data: Float32Array; count: number } {
+    const count = this.exports.sim_get_order_queue_count();
+    const ptr = this.exports.sim_get_order_queue_ptr();
+    return { data: new Float32Array(this.exports.memory.buffer, ptr, count * ORDER_QUEUE_STRIDE), count };
   }
 
   getUnitsView(): { data: Float32Array; count: number } {

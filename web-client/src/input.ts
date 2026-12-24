@@ -170,19 +170,19 @@ export class RtsInput {
     this.recordAction();
   }
 
-  issueMoveToWorld(x: number, y: number): void {
+  issueMoveToWorld(x: number, y: number, queued = false): void {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
-    this.sim.cmdMove(ids, x, y, 0);
+    this.sim.cmdMove(ids, x, y, 0, queued);
     this.renderer.spawnGroundPing(x, y, 0x3eff8b, this.sim.getTerrainHeight(x, y));
     this.audio.playCommand('move');
     this.recordAction();
   }
 
-  issueAttackMoveToWorld(x: number, y: number): void {
+  issueAttackMoveToWorld(x: number, y: number, queued = false): void {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
-    this.sim.cmdAttackMove(ids, x, y, 0);
+    this.sim.cmdAttackMove(ids, x, y, 0, queued);
     this.renderer.spawnGroundPing(x, y, 0xff4655, this.sim.getTerrainHeight(x, y));
     this.audio.playCommand('attack');
     this.recordAction();
@@ -216,7 +216,7 @@ export class RtsInput {
           return;
         }
         if (this.cursorMode === 'attack' || this.cursorMode === 'patrol') {
-          this.executeLeftClickCommand(e.clientX, e.clientY);
+          this.executeLeftClickCommand(e.clientX, e.clientY, e.shiftKey);
           this.setCursorMode('normal');
           return;
         }
@@ -231,7 +231,7 @@ export class RtsInput {
           this.setCursorMode('normal');
           return;
         }
-        this.executeRightClick(e.clientX, e.clientY);
+        this.executeRightClick(e.clientX, e.clientY, e.shiftKey);
       }
     });
 
@@ -522,7 +522,7 @@ export class RtsInput {
   private trainHotkeyForSelectedBuilding(slot: number): number | null {
     if (this.selectedBuildingId === null) return null;
     const b = this.renderer.lastBuildings.get(this.selectedBuildingId);
-    if (!b || !isProductionBuilding(b.kind)) return null;
+    if (!b || !isProductionBuilding(b.kind) || b.constructProgress < 0.999) return null;
     const roster = FACTION_ROSTERS[b.faction] ?? [];
     const trainable = roster.filter((opt) =>
       buildingTrainsUnit(b.kind, b.faction, opt.kind, this.producerAliveFor(opt.kind, b.faction)),
@@ -548,7 +548,7 @@ export class RtsInput {
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
     const kind = this.placingBuildingKind;
-    if (this.sim.cmdBuild(kind, world.x, world.y, 0)) {
+    if (this.sim.cmdBuild(kind, world.x, world.y, 0, Array.from(this.selectedIds))) {
       this.audio.playCommand('move');
       this.recordAction();
       this.cancelPlacement();
@@ -641,13 +641,54 @@ export class RtsInput {
     }
   }
 
-  private executeRightClick(clientX: number, clientY: number): void {
+  private executeRightClick(clientX: number, clientY: number, queued: boolean): void {
     const ids = Array.from(this.selectedIds);
+
+    if (ids.length === 0 && this.selectedBuildingId !== null) {
+      const selected = this.renderer.lastBuildings.get(this.selectedBuildingId);
+      if (selected && selected.team === 0 && selected.constructProgress >= 0.999 && isProductionBuilding(selected.kind)) {
+        const resNode = this.pickResourceAt(clientX, clientY);
+        if (resNode) {
+          if (this.sim.cmdSetRally(selected.id, resNode.x, resNode.y, resNode.id, 0)) {
+            this.renderer.spawnGroundPing(resNode.x, resNode.y, 0x7ad7ff, resNode.z);
+            this.audio.playCommand('move');
+            this.recordAction();
+          }
+          return;
+        }
+        const world = this.renderer.screenToGround(clientX, clientY);
+        if (!world) return;
+        if (this.sim.cmdSetRally(selected.id, world.x, world.y, 0, 0)) {
+          this.renderer.spawnGroundPing(world.x, world.y, 0x7ad7ff, this.sim.getTerrainHeight(world.x, world.y));
+          this.audio.playCommand('move');
+          this.recordAction();
+        }
+        return;
+      }
+    }
+
     if (ids.length === 0) return;
+
+    const friendlyBldg = this.pickBuildingAt(clientX, clientY, 0);
+    if (friendlyBldg !== null) {
+      const info = this.renderer.lastBuildings.get(friendlyBldg.id);
+      if (info && info.constructProgress < 0.999) {
+        const harvIds = ids.filter((id) => {
+          const u = this.renderer.lastRenderedUnits.get(id);
+          return u && isHarvesterKind(u.kind);
+        });
+        if (harvIds.length > 0 && this.sim.cmdResumeBuild(harvIds, friendlyBldg.id, 0, queued)) {
+          this.renderer.spawnGroundPing(friendlyBldg.x, friendlyBldg.y, 0xffd24c, friendlyBldg.z);
+          this.audio.playCommand('move');
+          this.recordAction();
+          return;
+        }
+      }
+    }
 
     const enemyId = this.pickUnitAt(clientX, clientY, 1);
     if (enemyId !== null) {
-      this.sim.cmdAttackTarget(ids, enemyId, 0);
+      this.sim.cmdAttackTarget(ids, enemyId, 0, queued);
       const target = this.renderer.lastRenderedUnits.get(enemyId);
       if (target) this.renderer.spawnGroundPing(target.x, target.y, 0xff4655, target.z);
       this.audio.playCommand('attack');
@@ -657,7 +698,7 @@ export class RtsInput {
 
     const enemyBldg = this.pickBuildingAt(clientX, clientY, 1);
     if (enemyBldg !== null) {
-      this.sim.cmdAttackBuilding(ids, enemyBldg.id, 0);
+      this.sim.cmdAttackBuilding(ids, enemyBldg.id, 0, queued);
       this.renderer.spawnGroundPing(enemyBldg.x, enemyBldg.y, 0xff4655, enemyBldg.z);
       this.audio.playCommand('attack');
       this.recordAction();
@@ -674,10 +715,10 @@ export class RtsInput {
         else armyIds.push(id);
       }
       if (harvIds.length > 0) {
-        this.sim.cmdGather(harvIds, resNode.id, 0);
+        this.sim.cmdGather(harvIds, resNode.id, 0, queued);
       }
       if (armyIds.length > 0) {
-        this.sim.cmdMove(armyIds, resNode.x, resNode.y, 0);
+        this.sim.cmdMove(armyIds, resNode.x, resNode.y, 0, queued);
       }
       const pingCol =
         resNode.kind === ResourceKind.Alloy
@@ -693,17 +734,17 @@ export class RtsInput {
 
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
-    this.issueMoveToWorld(world.x, world.y);
+    this.issueMoveToWorld(world.x, world.y, queued);
   }
 
-  private executeLeftClickCommand(clientX: number, clientY: number): void {
+  private executeLeftClickCommand(clientX: number, clientY: number, queued: boolean): void {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
 
     if (this.cursorMode === 'attack') {
       const enemyId = this.pickUnitAt(clientX, clientY, 1);
       if (enemyId !== null) {
-        this.sim.cmdAttackTarget(ids, enemyId, 0);
+        this.sim.cmdAttackTarget(ids, enemyId, 0, queued);
         const target = this.renderer.lastRenderedUnits.get(enemyId);
         if (target) this.renderer.spawnGroundPing(target.x, target.y, 0xff4655, target.z);
         this.audio.playCommand('attack');
@@ -711,7 +752,7 @@ export class RtsInput {
       } else {
         const world = this.renderer.screenToGround(clientX, clientY);
         if (!world) return;
-        this.issueAttackMoveToWorld(world.x, world.y);
+        this.issueAttackMoveToWorld(world.x, world.y, queued);
       }
     } else if (this.cursorMode === 'patrol') {
       const world = this.renderer.screenToGround(clientX, clientY);

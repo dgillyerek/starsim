@@ -95,34 +95,15 @@ pub fn setup_matchup(
         let z = terrain_height(x, y);
         let bid = *next_building_id;
         *next_building_id = next_building_id.wrapping_add(1);
-        let max_hp = Fx::from_int(1800);
-        let max_shield = if faction == Faction::Axiom {
-            Fx::from_int(500)
-        } else {
-            Fx::ZERO
-        };
-        buildings.push(Building {
-            id: bid,
+        buildings.push(Building::completed(
+            bid,
             team,
             faction,
-            kind: BuildingKind::CommandHQ,
+            BuildingKind::CommandHQ,
             x,
             y,
             z,
-            radius: Fx::from_ratio(32, 10),
-            hp: max_hp,
-            max_hp,
-            shield: max_shield,
-            max_shield,
-            shield_regen_delay: 0,
-            target_node_id: None,
-            harvest_timer: 0,
-            bloom_timer: 0,
-            train_queue: Vec::new(),
-            train_ticks_left: 0,
-            train_total_ticks: 0,
-            alive: true,
-        });
+        ));
 
         // T1/T2 production (north) and T3 production (south), beside the HQ toward the basin.
         // Offsets are tenths: ~1.2u of clear ground between footprints.
@@ -197,34 +178,39 @@ fn spawn_production_building(
     x_t: i32,
     y_t: i32,
 ) {
-    let stats = kind.stats(faction);
     let x = Fx::from_ratio(x_t, 10);
     let y = Fx::from_ratio(y_t, 10);
     let z = terrain_height(x, y);
     let bid = *next_building_id;
     *next_building_id = next_building_id.wrapping_add(1);
-    buildings.push(Building {
-        id: bid,
-        team,
-        faction,
-        kind,
-        x,
-        y,
-        z,
-        radius: stats.radius,
-        hp: stats.max_hp,
-        max_hp: stats.max_hp,
-        shield: stats.max_shield,
-        max_shield: stats.max_shield,
-        shield_regen_delay: 0,
-        target_node_id: None,
-        harvest_timer: 0,
-        bloom_timer: 0,
-        train_queue: Vec::new(),
-        train_ticks_left: 0,
-        train_total_ticks: 0,
-        alive: true,
-    });
+    buildings.push(Building::completed(bid, team, faction, kind, x, y, z));
+}
+
+fn team_supply_used(units: &[Unit], buildings: &[Building], team: u8) -> i32 {
+    let mut used = 0i32;
+    for u in units {
+        if u.alive && u.team == team {
+            used += u.kind.supply_cost();
+        }
+    }
+    for b in buildings {
+        if b.alive && b.team == team {
+            for k in &b.train_queue {
+                used += k.supply_cost();
+            }
+        }
+    }
+    used
+}
+
+fn team_supply_cap(buildings: &[Building], team: u8) -> i32 {
+    let mut cap = 0i32;
+    for b in buildings {
+        if b.is_operational() && b.team == team {
+            cap += b.kind.supply_provided();
+        }
+    }
+    cap.min(crate::types::SUPPLY_MAX)
 }
 
 fn find_producer_idx(
@@ -239,7 +225,7 @@ fn find_producer_idx(
     let mut best_id = u32::MAX;
     let mut matching_alive = false;
     for (i, b) in buildings.iter().enumerate() {
-        if !b.alive || b.team != team || b.kind != producer {
+        if !b.is_operational() || b.team != team || b.kind != producer {
             continue;
         }
         matching_alive = true;
@@ -256,19 +242,22 @@ fn find_producer_idx(
     if producer != BuildingKind::CommandHQ {
         buildings
             .iter()
-            .position(|b| b.alive && b.team == team && b.kind == BuildingKind::CommandHQ)
+            .position(|b| b.is_operational() && b.team == team && b.kind == BuildingKind::CommandHQ)
     } else {
         None
     }
 }
 
 fn try_queue_ai_unit(
+    units: &[Unit],
     buildings: &mut [Building],
     economies: &mut [TeamEconomy; 2],
     faction: Faction,
     desired: UnitKind,
     fallback: UnitKind,
 ) {
+    let used = team_supply_used(units, buildings, 1);
+    let cap = team_supply_cap(buildings, 1);
     let Some(bi) = find_producer_idx(buildings, 1, faction, desired) else {
         return;
     };
@@ -276,7 +265,7 @@ fn try_queue_ai_unit(
         return;
     }
     let c = desired.cost();
-    if economies[1].spend(c.alloy, c.flux, c.resonance) {
+    if used + desired.supply_cost() <= cap && economies[1].spend(c.alloy, c.flux, c.resonance) {
         buildings[bi].train_queue.push(desired);
         return;
     }
@@ -285,6 +274,9 @@ fn try_queue_ai_unit(
             return;
         };
         if buildings[fbi].train_queue.len() >= 3 {
+            return;
+        }
+        if used + fallback.supply_cost() > cap {
             return;
         }
         let c1 = fallback.cost();
@@ -558,7 +550,7 @@ pub fn step_ai_director(
                 roster[1] // T1 core
             };
             if combat_count < 28 || desired.is_harvester() {
-                try_queue_ai_unit(buildings, economies, enemy_faction, desired, roster[1]);
+                try_queue_ai_unit(units, buildings, economies, enemy_faction, desired, roster[1]);
             }
 
             if buildings
