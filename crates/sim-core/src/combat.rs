@@ -4,9 +4,34 @@ use crate::spatial::SpatialGrid;
 use crate::steering::MoveIntent;
 use crate::terrain::{steer_waypoint_for_cliffs, terrain_height};
 use crate::types::{
-    AttackPhase, Building, DT, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent,
-    SimEventKind, TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind, SUPPLY_MAX,
+    AttackPhase, Building, Faction, GroundZone, MeshLink, Order, Projectile, SimEvent,
+    SimEventKind, TeamEconomy, TuningParams, Unit, UnitKind, ZoneKind, DT, SUPPLY_MAX,
 };
+
+fn cliff_aware_intent(
+    ux: Fx,
+    uy: Fx,
+    dest_x: Fx,
+    dest_y: Fx,
+    can_fly_cliffs: bool,
+    attacking: bool,
+) -> MoveIntent {
+    let (wx, wy) = if can_fly_cliffs {
+        (dest_x, dest_y)
+    } else {
+        steer_waypoint_for_cliffs(ux, uy, dest_x, dest_y)
+    };
+    let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
+    MoveIntent {
+        active: true,
+        dir_x: nx,
+        dir_y: ny,
+        // True destination: flow-field steering in the sim tick routes around cliffs.
+        target_x: dest_x,
+        target_y: dest_y,
+        is_attacking_move: attacking,
+    }
+}
 
 pub fn step_combat_and_orders(
     tick: u32,
@@ -96,7 +121,11 @@ pub fn step_combat_and_orders(
             let mut count: u8 = 0;
             let mut emitted_for_i: u8 = 0;
             for &j in scratch_neighbors.iter() {
-                if i == j || !units[j].alive || units[j].team != uteam || units[j].faction != Faction::Axiom {
+                if i == j
+                    || !units[j].alive
+                    || units[j].team != uteam
+                    || units[j].faction != Faction::Axiom
+                {
                     continue;
                 }
                 let dx = units[j].x.sub(ux);
@@ -183,7 +212,10 @@ pub fn step_combat_and_orders(
                 units[i].shield_regen_delay -= 1;
             } else if units[i].shield < max_shield {
                 let rate = if units[i].in_relay_aura { 6 } else { 2 };
-                units[i].shield = units[i].shield.add(Fx::from_ratio(rate, 60)).min(max_shield);
+                units[i].shield = units[i]
+                    .shield
+                    .add(Fx::from_ratio(rate, 60))
+                    .min(max_shield);
             }
         }
 
@@ -217,8 +249,12 @@ pub fn step_combat_and_orders(
         {
             if units[i].spawn_timer > 0 {
                 units[i].spawn_timer -= 1;
-            } else if team_has_supply_for(units, buildings, uteam, UnitKind::RazorMite.supply_cost())
-            {
+            } else if team_has_supply_for(
+                units,
+                buildings,
+                uteam,
+                UnitKind::RazorMite.supply_cost(),
+            ) {
                 if find_best_enemy(
                     ux,
                     uy,
@@ -253,20 +289,7 @@ pub fn step_combat_and_orders(
                     units[i].leash_y = uy;
                     intents[i].active = false;
                 } else {
-                    let (wx, wy) = if can_fly_cliffs {
-                        (x, y)
-                    } else {
-                        steer_waypoint_for_cliffs(ux, uy, x, y)
-                    };
-                    let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                    intents[i] = MoveIntent {
-                        active: true,
-                        dir_x: nx,
-                        dir_y: ny,
-                        target_x: wx,
-                        target_y: wy,
-                        is_attacking_move: false,
-                    };
+                    intents[i] = cliff_aware_intent(ux, uy, x, y, can_fly_cliffs, false);
                 }
             }
             Order::Idle => {
@@ -299,23 +322,12 @@ pub fn step_combat_and_orders(
                     );
                     let dx = tx.sub(ux);
                     let dy = ty.sub(uy);
-                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                    if Fx::within_dist(dx, dy, eff_range)
+                        && is_above_min_range(dx, dy, stats.min_range)
+                    {
                         intents[i].active = false;
                     } else {
-                        let (wx, wy) = if can_fly_cliffs {
-                            (tx, ty)
-                        } else {
-                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                        };
-                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                        intents[i] = MoveIntent {
-                            active: true,
-                            dir_x: nx,
-                            dir_y: ny,
-                            target_x: wx,
-                            target_y: wy,
-                            is_attacking_move: true,
-                        };
+                        intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
                     }
                 } else {
                     let enemy_b = if !units[i].kind.is_harvester() {
@@ -339,20 +351,7 @@ pub fn step_combat_and_orders(
                         if Fx::within_dist(dx, dy, eff_range) {
                             intents[i].active = false;
                         } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (tx, ty)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: true,
-                            };
+                            intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
                         }
                     } else {
                         let dx = x.sub(ux);
@@ -361,20 +360,7 @@ pub fn step_combat_and_orders(
                             units[i].order = Order::Idle;
                             intents[i].active = false;
                         } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (x, y)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, x, y)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: true,
-                            };
+                            intents[i] = cliff_aware_intent(ux, uy, x, y, can_fly_cliffs, true);
                         }
                     }
                 }
@@ -394,23 +380,12 @@ pub fn step_combat_and_orders(
                         );
                         let dx = tx.sub(ux);
                         let dy = ty.sub(uy);
-                        if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                        if Fx::within_dist(dx, dy, eff_range)
+                            && is_above_min_range(dx, dy, stats.min_range)
+                        {
                             intents[i].active = false;
                         } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (tx, ty)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: true,
-                            };
+                            intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
                         }
                     } else {
                         units[i].order = Order::Idle;
@@ -421,7 +396,13 @@ pub fn step_combat_and_orders(
                     intents[i].active = false;
                 }
             }
-            Order::Patrol { ax, ay, bx, by, to_b } => {
+            Order::Patrol {
+                ax,
+                ay,
+                bx,
+                by,
+                to_b,
+            } => {
                 let target_idx = find_best_enemy(
                     ux,
                     uy,
@@ -445,23 +426,12 @@ pub fn step_combat_and_orders(
                     );
                     let dx = tx.sub(ux);
                     let dy = ty.sub(uy);
-                    if Fx::within_dist(dx, dy, eff_range) && is_above_min_range(dx, dy, stats.min_range) {
+                    if Fx::within_dist(dx, dy, eff_range)
+                        && is_above_min_range(dx, dy, stats.min_range)
+                    {
                         intents[i].active = false;
                     } else {
-                        let (wx, wy) = if can_fly_cliffs {
-                            (tx, ty)
-                        } else {
-                            steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                        };
-                        let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                        intents[i] = MoveIntent {
-                            active: true,
-                            dir_x: nx,
-                            dir_y: ny,
-                            target_x: wx,
-                            target_y: wy,
-                            is_attacking_move: true,
-                        };
+                        intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
                     }
                 } else {
                     let (dest_x, dest_y) = if to_b { (bx, by) } else { (ax, ay) };
@@ -474,20 +444,7 @@ pub fn step_combat_and_orders(
                             to_b: !to_b,
                         };
                     }
-                    let (wx, wy) = if can_fly_cliffs {
-                        (dest_x, dest_y)
-                    } else {
-                        steer_waypoint_for_cliffs(ux, uy, dest_x, dest_y)
-                    };
-                    let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                    intents[i] = MoveIntent {
-                        active: true,
-                        dir_x: nx,
-                        dir_y: ny,
-                        target_x: wx,
-                        target_y: wy,
-                        is_attacking_move: true,
-                    };
+                    intents[i] = cliff_aware_intent(ux, uy, dest_x, dest_y, can_fly_cliffs, true);
                 }
             }
             Order::Gather { .. } => {
@@ -514,20 +471,7 @@ pub fn step_combat_and_orders(
                                 units[i].facing = Fx::angle_from_vec(dx, dy);
                             }
                         } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (tx, ty)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: false,
-                            };
+                            intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, false);
                         }
                     } else {
                         units[i].order = Order::Idle;
@@ -556,20 +500,7 @@ pub fn step_combat_and_orders(
                         if Fx::within_dist(dx, dy, eff_range) {
                             intents[i].active = false;
                         } else {
-                            let (wx, wy) = if can_fly_cliffs {
-                                (tx, ty)
-                            } else {
-                                steer_waypoint_for_cliffs(ux, uy, tx, ty)
-                            };
-                            let (nx, ny) = Fx::normalize(wx.sub(ux), wy.sub(uy));
-                            intents[i] = MoveIntent {
-                                active: true,
-                                dir_x: nx,
-                                dir_y: ny,
-                                target_x: wx,
-                                target_y: wy,
-                                is_attacking_move: true,
-                            };
+                            intents[i] = cliff_aware_intent(ux, uy, tx, ty, can_fly_cliffs, true);
                         }
                     } else {
                         units[i].order = Order::Idle;
@@ -612,7 +543,10 @@ pub fn step_combat_and_orders(
                     };
                 }
             }
-            AttackPhase::Windup { ticks_left, target_id } => {
+            AttackPhase::Windup {
+                ticks_left,
+                target_id,
+            } => {
                 if matches!(units[i].order, Order::Move { .. }) {
                     units[i].attack_phase = AttackPhase::Ready;
                     continue;
@@ -644,7 +578,8 @@ pub fn step_combat_and_orders(
                 }
 
                 let ti = target_idx.unwrap();
-                units[i].facing = Fx::angle_from_vec(units[ti].x.sub(units[i].x), units[ti].y.sub(units[i].y));
+                units[i].facing =
+                    Fx::angle_from_vec(units[ti].x.sub(units[i].x), units[ti].y.sub(units[i].y));
 
                 if ticks_left <= 1 {
                     fire_weapon(
@@ -892,7 +827,15 @@ pub fn step_combat_and_orders(
         let gz = terrain_height(off_x, wy);
         let id = *next_unit_id;
         *next_unit_id = next_unit_id.wrapping_add(1);
-        units.push(Unit::new(id, team, UnitKind::RazorMite, off_x, wy, gz, facing));
+        units.push(Unit::new(
+            id,
+            team,
+            UnitKind::RazorMite,
+            off_x,
+            wy,
+            gz,
+            facing,
+        ));
         intents.push(empty_intent());
         events.push(SimEvent {
             kind: SimEventKind::PounceOrShift,
@@ -973,7 +916,15 @@ fn fire_weapon(
             if !e.alive || e.team == att.team {
                 continue;
             }
-            if point_within_segment(e.x, e.y, att.x, att.y, end_x, end_y, half_width.add(e.kind.stats().radius)) {
+            if point_within_segment(
+                e.x,
+                e.y,
+                att.x,
+                att.y,
+                end_x,
+                end_y,
+                half_width.add(e.kind.stats().radius),
+            ) {
                 pending_hits.push((ei, dmg));
                 events.push(SimEvent {
                     kind: SimEventKind::HitImpact,

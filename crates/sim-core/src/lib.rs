@@ -142,7 +142,8 @@ impl Simulation {
         self.next_proj_id = 1;
         self.banner_text.clear();
         self.pending_commands.clear();
-        self.command_log.clear(player_faction as u8, enemy_faction as u8, seed);
+        self.command_log
+            .clear(player_faction as u8, enemy_faction as u8, seed);
         self.pathfinder.clear();
         self.map.clear_dynamic_blocks();
         self.fog.reset();
@@ -304,6 +305,33 @@ impl Simulation {
         execute_effect(effect, &mut ctx, 0);
     }
 
+    fn apply_flow_steering(&mut self) {
+        let n = self.units.len();
+        for i in 0..n {
+            if !self.intents[i].active || !self.units[i].alive {
+                continue;
+            }
+            let u = &self.units[i];
+            if u.kind.hovers() || u.pounce_ticks > 0 {
+                continue;
+            }
+            let (dx, dy) = self.pathfinder.flow_direction_for_unit(
+                &self.map,
+                u.x,
+                u.y,
+                self.intents[i].target_x,
+                self.intents[i].target_y,
+                u.id,
+                u.kind.stats().radius,
+                u.stuck_ticks,
+            );
+            if dx.0 != 0 || dy.0 != 0 {
+                self.intents[i].dir_x = dx;
+                self.intents[i].dir_y = dy;
+            }
+        }
+    }
+
     pub fn step(&mut self) {
         self.events.clear();
         self.tick = self.tick.wrapping_add(1);
@@ -349,6 +377,7 @@ impl Simulation {
         }
 
         self.grid.rebuild(&self.units);
+        self.pathfinder.begin_tick(&self.map, &self.units);
 
         step_combat_and_orders(
             self.tick,
@@ -382,33 +411,55 @@ impl Simulation {
             &mut self.events,
         );
 
+        self.apply_flow_steering();
+
         step_movement(
             &mut self.units,
             &self.intents,
-            &self.grid,
+            &mut self.grid,
             &self.obstacles,
             &self.buildings,
             &self.economies,
             &self.tuning,
             &mut self.scratch_neighbors,
+            &self.map,
+            &mut self.pathfinder,
         );
 
-        // When terrain has been painted or a custom map loaded, enforce static grid walkability and height.
+        // Custom maps sample painted heights after the nav-grid wall solve.
         if self.map.custom_terrain {
-            for u in self.units.iter_mut() {
-                if !u.alive {
+            let n = self.units.len();
+            for i in 0..n {
+                if !self.units[i].alive {
                     continue;
                 }
-                if !u.kind.hovers() && u.pounce_ticks == 0 && !self.map.is_terrain_walkable(u.x, u.y) {
-                    u.x = u.prev_x;
-                    u.y = u.prev_y;
+                if !self.units[i].kind.hovers()
+                    && self.units[i].pounce_ticks == 0
+                    && !self
+                        .map
+                        .is_terrain_walkable(self.units[i].x, self.units[i].y)
+                {
+                    let radius = self.units[i].kind.stats().radius;
+                    let (rx, ry) = self.pathfinder.resolve_world_collision(
+                        &self.map,
+                        self.units[i].x,
+                        self.units[i].y,
+                        radius,
+                    );
+                    if self.map.is_terrain_walkable(rx, ry) {
+                        self.units[i].x = rx;
+                        self.units[i].y = ry;
+                    } else {
+                        self.units[i].x = self.units[i].prev_x;
+                        self.units[i].y = self.units[i].prev_y;
+                    }
                 }
-                let ground_z = self.map.terrain_height_at(u.x, u.y);
-                u.z = if u.pounce_ticks > 0 {
-                    let p = u.pounce_ticks as i32;
+                let ground_z = self.map.terrain_height_at(self.units[i].x, self.units[i].y);
+                self.units[i].z = if self.units[i].pounce_ticks > 0 {
+                    let p = self.units[i].pounce_ticks as i32;
                     let arc_norm = Fx::from_ratio(p * (15 - p), 56);
                     ground_z.add(arc_norm.mul(Fx::from_ratio(22, 10)))
-                } else if u.kind.hovers() {
+                } else if self.units[i].kind.hovers() {
                     ground_z.add(Fx::from_ratio(45, 100))
                 } else {
                     ground_z
@@ -663,11 +714,7 @@ impl Simulation {
             let ui = builder_ok.unwrap();
             let ur = self.units[ui].kind.stats().radius;
             let arrive = br.add(ur).add(Fx::from_ratio(55, 100));
-            if !Fx::within_dist(
-                self.units[ui].x.sub(bx),
-                self.units[ui].y.sub(by),
-                arrive,
-            ) {
+            if !Fx::within_dist(self.units[ui].x.sub(bx), self.units[ui].y.sub(by), arrive) {
                 continue;
             }
 
@@ -677,9 +724,7 @@ impl Simulation {
             let total = self.buildings[bi].construct_total_ticks.max(1) as i32;
             let done = total - self.buildings[bi].construct_ticks_left as i32;
             let pct = CONSTRUCT_START_HP_PCT + ((100 - CONSTRUCT_START_HP_PCT) * done) / total;
-            let target_hp = self.buildings[bi]
-                .max_hp
-                .mul(Fx::from_ratio(pct, 100));
+            let target_hp = self.buildings[bi].max_hp.mul(Fx::from_ratio(pct, 100));
             if self.buildings[bi].hp < target_hp {
                 self.buildings[bi].hp = target_hp;
             }
@@ -1795,6 +1840,7 @@ fn order_hash(order: Order) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::MapCell;
 
     #[test]
     fn test_fixed_point_math() {
@@ -2534,11 +2580,7 @@ mod tests {
             .max()
             .expect("constructed building");
         for _ in 0..2400 {
-            if sim
-                .buildings
-                .iter()
-                .any(|b| b.id == id && b.is_complete())
-            {
+            if sim.buildings.iter().any(|b| b.id == id && b.is_complete()) {
                 return;
             }
             sim.step();
@@ -2844,7 +2886,9 @@ mod tests {
             };
             let holder = sim.units.iter().find(|u| u.id == uid);
             assert!(
-                holder.map(|u| u.alive && u.carry_amount == 0).unwrap_or(false),
+                holder
+                    .map(|u| u.alive && u.carry_amount == 0)
+                    .unwrap_or(false),
                 "node {} held by missing or departed harvester {uid}",
                 node.id
             );
@@ -2879,7 +2923,11 @@ mod tests {
             .find(|n| n.id == clicked)
             .unwrap()
             .occupied_by;
-        assert_eq!(owner, Some(20), "lowest unit id should claim the clicked node");
+        assert_eq!(
+            owner,
+            Some(20),
+            "lowest unit id should claim the clicked node"
+        );
         let other = sim.units.iter().find(|u| u.id == 21).unwrap();
         match other.order {
             Order::Gather { node_id } => {
@@ -2891,7 +2939,9 @@ mod tests {
                 assert_eq!(node.kind, crate::types::ResourceKind::Alloy);
                 assert_eq!(node.occupied_by, Some(21));
             }
-            other_order => panic!("redirected harvester should keep gathering, got {other_order:?}"),
+            other_order => {
+                panic!("redirected harvester should keep gathering, got {other_order:?}")
+            }
         }
 
         let mut saw_first = false;
@@ -2906,7 +2956,10 @@ mod tests {
                 saw_second = true;
             }
         }
-        assert!(saw_first && saw_second, "both harvesters should attach to their own nodes");
+        assert!(
+            saw_first && saw_second,
+            "both harvesters should attach to their own nodes"
+        );
     }
 
     #[test]
@@ -2935,7 +2988,11 @@ mod tests {
         );
         sim.cmd_gather(0, &[30, 31], only);
         assert_eq!(
-            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            sim.resources
+                .iter()
+                .find(|n| n.id == only)
+                .unwrap()
+                .occupied_by,
             Some(30)
         );
         let waiter = sim.units.iter().find(|u| u.id == 31).unwrap();
@@ -2983,7 +3040,11 @@ mod tests {
 
         sim.cmd_move(0, &[30], Fx::from_int(-40), Fx::ZERO);
         assert_eq!(
-            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            sim.resources
+                .iter()
+                .find(|n| n.id == only)
+                .unwrap()
+                .occupied_by,
             None,
             "redirecting the occupant must free the node immediately"
         );
@@ -3001,7 +3062,10 @@ mod tests {
                 break;
             }
         }
-        assert!(waiter_attached, "waiter should attach after the occupant leaves");
+        assert!(
+            waiter_attached,
+            "waiter should attach after the occupant leaves"
+        );
     }
 
     #[test]
@@ -3017,7 +3081,13 @@ mod tests {
         let node = sim.resources.iter().find(|n| n.id == only).unwrap();
         let nx = node.x;
         let ny = node.y;
-        push_harvester(&mut sim, 40, UnitKind::ScavengerRig, nx.sub(Fx::from_int(3)), ny);
+        push_harvester(
+            &mut sim,
+            40,
+            UnitKind::ScavengerRig,
+            nx.sub(Fx::from_int(3)),
+            ny,
+        );
         push_harvester(
             &mut sim,
             41,
@@ -3034,7 +3104,11 @@ mod tests {
             let holder = sim.units.iter().find(|u| u.id == 40).unwrap();
             if holder.carry_amount > 0 {
                 assert_ne!(
-                    sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+                    sim.resources
+                        .iter()
+                        .find(|n| n.id == only)
+                        .unwrap()
+                        .occupied_by,
                     Some(40),
                     "departing with cargo must release occupancy"
                 );
@@ -3042,15 +3116,20 @@ mod tests {
                 break;
             }
         }
-        assert!(released_for_cargo, "first harvester should finish a cargo trip");
+        assert!(
+            released_for_cargo,
+            "first harvester should finish a cargo trip"
+        );
 
         let mut waiter_took_slot = false;
         for _ in 0..180 {
             sim.step();
             assert_one_harvester_per_node(&sim);
-            if sim.units.iter().any(|u| {
-                u.id == 41 && u.harvest_ticks > 0 && u.harvest_node_id == Some(only)
-            }) {
+            if sim
+                .units
+                .iter()
+                .any(|u| u.id == 41 && u.harvest_ticks > 0 && u.harvest_node_id == Some(only))
+            {
                 waiter_took_slot = true;
                 break;
             }
@@ -3067,7 +3146,11 @@ mod tests {
         }
         sim.step();
         assert_ne!(
-            sim.resources.iter().find(|n| n.id == only).unwrap().occupied_by,
+            sim.resources
+                .iter()
+                .find(|n| n.id == only)
+                .unwrap()
+                .occupied_by,
             Some(41),
             "a destroyed harvester must release occupancy"
         );
@@ -3120,10 +3203,7 @@ mod tests {
                     if active == 1 {
                         attached = true;
                     }
-                    let occupant_busy = sim
-                        .units
-                        .iter()
-                        .any(|u| u.id == 50 && u.harvest_ticks > 0);
+                    let occupant_busy = sim.units.iter().any(|u| u.id == 50 && u.harvest_ticks > 0);
                     let waiter = sim.units.iter().find(|u| u.id == 51).unwrap();
                     if occupant_busy {
                         assert_eq!(
@@ -3132,7 +3212,10 @@ mod tests {
                         );
                     }
                 }
-                assert!(attached, "faction {pf:?} should attach one harvester to {kind:?}");
+                assert!(
+                    attached,
+                    "faction {pf:?} should attach one harvester to {kind:?}"
+                );
             }
         }
     }
@@ -3185,7 +3268,8 @@ mod tests {
                 {"id": 13, "name": "Orbital Sniper", "faction": 0, "max_hp": 65, "damage": 40, "range": 12.5}
             ]
         }"#;
-        cat.apply_overlay_json(overlay).expect("overlay should parse");
+        cat.apply_overlay_json(overlay)
+            .expect("overlay should parse");
         assert_eq!(cat.unit(0).unwrap().stats.max_hp, Fx::from_int(120));
         assert_eq!(cat.unit(0).unwrap().stats.damage, Fx::from_int(14));
         assert_eq!(cat.unit(13).unwrap().name, "Orbital Sniper");
@@ -3231,7 +3315,10 @@ mod tests {
             Fx::from_int(8),
             Fx::from_int(0),
         );
-        assert!(dx.0 != 0 || dy.0 != 0, "flow field should return a valid detour direction");
+        assert!(
+            dx.0 != 0 || dy.0 != 0,
+            "flow field should return a valid detour direction"
+        );
         assert_eq!(pf.cached_count(), 1);
     }
 
@@ -3242,9 +3329,13 @@ mod tests {
         sim.viewer_team = 0;
         sim.step();
         // Team 0 sees its own West HQ plateau.
-        assert!(sim.fog.is_visible_to(0, &sim.map, Fx::from_int(-46), Fx::ZERO));
+        assert!(sim
+            .fog
+            .is_visible_to(0, &sim.map, Fx::from_int(-46), Fx::ZERO));
         // Team 0 cannot see across the whole map to East HQ at (+46, 0).
-        assert!(!sim.fog.is_visible_to(0, &sim.map, Fx::from_int(46), Fx::ZERO));
+        assert!(!sim
+            .fog
+            .is_visible_to(0, &sim.map, Fx::from_int(46), Fx::ZERO));
     }
 
     #[test]
@@ -3277,8 +3368,15 @@ mod tests {
         // Script VM infinite loop MUST halt safely on fuel budget.
         let mut vm = ScriptVm::new();
         vm.max_fuel = 100;
-        vm.load_source("while 1 == 1 { set_var(0, get_var(0) + 1); }").unwrap();
-        let _ = vm.run_tick(1, &sim.map, &mut sim.units, &mut sim.economies, &mut sim.next_unit_id);
+        vm.load_source("while 1 == 1 { set_var(0, get_var(0) + 1); }")
+            .unwrap();
+        let _ = vm.run_tick(
+            1,
+            &sim.map,
+            &mut sim.units,
+            &mut sim.economies,
+            &mut sim.next_unit_id,
+        );
         assert!(vm.halted_by_fuel);
         assert_eq!(vm.last_fuel_used, 100);
     }
@@ -3304,7 +3402,11 @@ mod tests {
         for _ in 0..30 {
             b.step();
         }
-        assert_eq!(a.state_hash(), b.state_hash(), "replay must match state hash");
+        assert_eq!(
+            a.state_hash(),
+            b.state_hash(),
+            "replay must match state hash"
+        );
 
         // N-team diplomacy (teams 0, 1, 2)
         assert!(a.is_enemy(0, 1));
@@ -3427,7 +3529,9 @@ mod tests {
         sim.cmd_attack_move_queued(0, &[1], Fx::from_int(-3), Fx::from_int(4), true);
         {
             let u = &sim.units[0];
-            assert!(matches!(u.order, Order::Move { x, y } if x == Fx::from_int(4) && y == Fx::ZERO));
+            assert!(
+                matches!(u.order, Order::Move { x, y } if x == Fx::from_int(4) && y == Fx::ZERO)
+            );
             assert_eq!(u.order_queue.len(), 2);
         }
 
@@ -3441,7 +3545,10 @@ mod tests {
                 break;
             }
         }
-        assert!(reached_second, "unit should advance to the second queued waypoint");
+        assert!(
+            reached_second,
+            "unit should advance to the second queued waypoint"
+        );
 
         sim.cmd_move(0, &[1], Fx::from_int(-2), Fx::ZERO);
         assert!(
@@ -3530,6 +3637,9 @@ mod tests {
     #[test]
     fn test_supply_enforcement_and_release() {
         let mut sim = Simulation::new(0, 2, 905);
+        // This supply scenario runs well past the 1-minute AI attack timer.
+        // Keep enemy waves from interrupting the construction half of the test.
+        sim.tuning.ai_aggressiveness = Fx::ZERO;
         assert_eq!(sim.supply_cap(0), 36, "HQ 20 + T1/T2 8 + T3 8");
         let start_used = sim.supply_used(0);
         assert!(start_used > 0);
@@ -3601,5 +3711,316 @@ mod tests {
         );
         finish_latest_construction(&mut sim, BuildingKind::DropArmory);
         assert_eq!(sim.supply_cap(0), cap_before + 8);
+    }
+
+    fn isolate_path_sim() -> Simulation {
+        let mut sim = Simulation::new(0, 2, 17);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.obstacles.clear();
+        sim.resources.clear();
+        sim.projectiles.clear();
+        sim.map = MapData::sector_09();
+        sim.pathfinder.clear();
+        sim.fog_enabled = false;
+        sim.intents.clear();
+        sim
+    }
+
+    fn mixed_ground_kinds() -> [UnitKind; 16] {
+        [
+            UnitKind::Ranger,
+            UnitKind::Aegis,
+            UnitKind::Valkyrie,
+            UnitKind::NyxLasher,
+            UnitKind::MawLeviathan,
+            UnitKind::ScavengerRig,
+            UnitKind::Ranger,
+            UnitKind::Aegis,
+            UnitKind::Valkyrie,
+            UnitKind::NyxLasher,
+            UnitKind::MawLeviathan,
+            UnitKind::SporeForager,
+            UnitKind::Ranger,
+            UnitKind::Aegis,
+            UnitKind::NyxLasher,
+            UnitKind::MawLeviathan,
+        ]
+    }
+
+    fn spawn_squad(
+        sim: &mut Simulation,
+        team: u8,
+        origin_x: Fx,
+        origin_y: Fx,
+        kinds: &[UnitKind],
+    ) -> Vec<u32> {
+        let mut ids = Vec::new();
+        for (i, kind) in kinds.iter().enumerate() {
+            let col = (i % 4) as i32;
+            let row = (i / 4) as i32;
+            let x = origin_x.add(Fx::from_ratio(col * 12 - 18, 10));
+            let y = origin_y.add(Fx::from_ratio(row * 12 - 18, 10));
+            let id = 1000 + sim.units.len() as u32 + 1;
+            let z = terrain_height(x, y);
+            sim.units.push(Unit::new(id, team, *kind, x, y, z, 0));
+            ids.push(id);
+        }
+        sim.intents.resize(sim.units.len(), empty_intent());
+        ids
+    }
+
+    fn units_arrived(sim: &Simulation, ids: &[u32], tx: Fx, ty: Fx, radius: Fx) -> bool {
+        ids.iter().all(|id| {
+            sim.units.iter().any(|u| {
+                u.id == *id
+                    && u.alive
+                    && Fx::within_dist(u.x.sub(tx), u.y.sub(ty), radius)
+                    && !terrain::is_cliff_blocked(u.x, u.y)
+            })
+        })
+    }
+
+    fn step_until_arrived(
+        sim: &mut Simulation,
+        ids: &[u32],
+        tx: Fx,
+        ty: Fx,
+        radius: Fx,
+        budget: u32,
+    ) -> bool {
+        for _ in 0..budget {
+            if units_arrived(sim, ids, tx, ty, radius) {
+                return true;
+            }
+            sim.step();
+        }
+        units_arrived(sim, ids, tx, ty, radius)
+    }
+
+    fn report_unarrived(sim: &Simulation, ids: &[u32], tx: Fx, ty: Fx) -> String {
+        let mut out = String::new();
+        for id in ids {
+            if let Some(u) = sim.units.iter().find(|u| u.id == *id) {
+                let d = Fx::len(u.x.sub(tx), u.y.sub(ty));
+                out.push_str(&format!(
+                    " id{} {:?} ({:.2},{:.2}) dist={:.2} stuck={}",
+                    u.id,
+                    u.kind,
+                    u.x.to_f32(),
+                    u.y.to_f32(),
+                    d.to_f32(),
+                    u.stuck_ticks
+                ));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn test_mixed_squads_traverse_all_sector09_ramps() {
+        let ramps = [
+            (
+                "NW",
+                Fx::from_ratio(-120, 10),
+                Fx::from_ratio(-120, 10),
+                Fx::from_int(-38),
+                Fx::from_int(-22),
+            ),
+            (
+                "NE",
+                Fx::from_ratio(120, 10),
+                Fx::from_ratio(-120, 10),
+                Fx::from_int(38),
+                Fx::from_int(-22),
+            ),
+            (
+                "SW",
+                Fx::from_ratio(-120, 10),
+                Fx::from_ratio(120, 10),
+                Fx::from_int(-38),
+                Fx::from_int(22),
+            ),
+            (
+                "SE",
+                Fx::from_ratio(120, 10),
+                Fx::from_ratio(120, 10),
+                Fx::from_int(38),
+                Fx::from_int(22),
+            ),
+        ];
+        let basin_home = (Fx::from_int(-6), Fx::from_int(-6));
+        for (name, bx, by, px, py) in ramps {
+            let mut sim = isolate_path_sim();
+            let ids = spawn_squad(&mut sim, 0, bx, by, &mixed_ground_kinds());
+            sim.cmd_move(0, &ids, px, py);
+            assert!(
+                step_until_arrived(&mut sim, &ids, px, py, Fx::from_int(8), 3600),
+                "{name} climb failed:{}",
+                report_unarrived(&sim, &ids, px, py)
+            );
+
+            sim.cmd_move(0, &ids, basin_home.0, basin_home.1);
+            assert!(
+                step_until_arrived(
+                    &mut sim,
+                    &ids,
+                    basin_home.0,
+                    basin_home.1,
+                    Fx::from_int(8),
+                    3600
+                ),
+                "{name} descent failed:{}",
+                report_unarrived(&sim, &ids, basin_home.0, basin_home.1)
+            );
+        }
+    }
+
+    #[test]
+    fn test_enemy_attack_wave_crosses_ramps_into_player_base() {
+        let mut sim = isolate_path_sim();
+        let ids = spawn_squad(
+            &mut sim,
+            1,
+            Fx::from_int(42),
+            Fx::from_int(-8),
+            &mixed_ground_kinds(),
+        );
+        sim.cmd_attack_move(1, &ids, Fx::from_int(-40), Fx::ZERO);
+        let arrived = step_until_arrived(
+            &mut sim,
+            &ids,
+            Fx::from_int(-40),
+            Fx::ZERO,
+            Fx::from_int(10),
+            7200,
+        );
+        assert!(
+            arrived,
+            "enemy wave stalled before player base:{}",
+            report_unarrived(&sim, &ids, Fx::from_int(-40), Fx::ZERO)
+        );
+        let on_west = ids.iter().all(|id| {
+            sim.units
+                .iter()
+                .any(|u| u.id == *id && u.x < Fx::from_int(-28))
+        });
+        assert!(on_west, "enemy wave never climbed onto the west plateau");
+    }
+
+    #[test]
+    fn test_movers_part_idle_blockers_at_ramp_mouth() {
+        let mut sim = isolate_path_sim();
+        // Idle friendlies packed across the NW inner ramp mouth.
+        let mut blocker_ids = Vec::new();
+        for i in 0..6 {
+            let id = 50 + i as u32;
+            let x = Fx::from_ratio(-128 + i * 3, 10);
+            let y = Fx::from_ratio(-128 + (i % 2) * 3, 10);
+            sim.units.push(Unit::new(
+                id,
+                0,
+                UnitKind::Aegis,
+                x,
+                y,
+                terrain_height(x, y),
+                0,
+            ));
+            blocker_ids.push(id);
+        }
+        let mover_ids = spawn_squad(
+            &mut sim,
+            0,
+            Fx::from_int(-8),
+            Fx::from_int(-8),
+            &[
+                UnitKind::Ranger,
+                UnitKind::Aegis,
+                UnitKind::Valkyrie,
+                UnitKind::MawLeviathan,
+                UnitKind::NyxLasher,
+                UnitKind::Ranger,
+                UnitKind::Aegis,
+                UnitKind::Valkyrie,
+            ],
+        );
+        sim.intents.resize(sim.units.len(), empty_intent());
+        sim.cmd_hold(0, &blocker_ids);
+        let tx = Fx::from_int(-36);
+        let ty = Fx::from_int(-22);
+        sim.cmd_move(0, &mover_ids, tx, ty);
+        assert!(
+            step_until_arrived(&mut sim, &mover_ids, tx, ty, Fx::from_int(8), 3600),
+            "movers failed to part idle ramp blockers:{}",
+            report_unarrived(&sim, &mover_ids, tx, ty)
+        );
+    }
+
+    #[test]
+    fn test_custom_painted_walls_and_ramps_route_cleanly() {
+        let mut sim = isolate_path_sim();
+        // Paint a custom wall across the west plateau with a single-cell gap,
+        // then send a mixed squad through the gap.
+        sim.map.custom_terrain = true;
+        for gy in 0..sim.map.height {
+            for gx in 0..12 {
+                let mut cell = sim.map.cells[sim.map.idx(gx, gy)];
+                cell.walkable = false;
+                cell.buildable = false;
+                cell.terrain_type = 1;
+                sim.map.set_cell(gx, gy, cell);
+            }
+        }
+        // Re-open a corridor around y≈0 (grid rows near the midline).
+        let mid = sim.map.height / 2;
+        for gy in (mid - 2)..=(mid + 2) {
+            for gx in 0..12 {
+                let (cx, cy) = sim.map.cell_center(gx, gy);
+                let h = terrain_height(cx, cy);
+                sim.map.set_cell(
+                    gx,
+                    gy,
+                    MapCell {
+                        height: h,
+                        cliff_level: 2,
+                        walkable: true,
+                        buildable: true,
+                        terrain_type: 3,
+                    },
+                );
+            }
+        }
+        sim.pathfinder.clear();
+
+        let ids = spawn_squad(
+            &mut sim,
+            0,
+            Fx::from_int(-36),
+            Fx::ZERO,
+            &[
+                UnitKind::Ranger,
+                UnitKind::Aegis,
+                UnitKind::Valkyrie,
+                UnitKind::MawLeviathan,
+                UnitKind::NyxLasher,
+                UnitKind::ScavengerRig,
+            ],
+        );
+        let tx = Fx::from_int(-50);
+        let ty = Fx::ZERO;
+        sim.cmd_move(0, &ids, tx, ty);
+        assert!(
+            step_until_arrived(&mut sim, &ids, tx, ty, Fx::from_int(6), 2400),
+            "custom painted corridor routing failed:{}",
+            report_unarrived(&sim, &ids, tx, ty)
+        );
+        for id in &ids {
+            let u = sim.units.iter().find(|u| u.id == *id).unwrap();
+            assert!(
+                sim.map.is_terrain_walkable(u.x, u.y),
+                "unit {} ended on painted unwalkable terrain",
+                id
+            );
+        }
     }
 }
