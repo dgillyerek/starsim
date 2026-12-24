@@ -238,6 +238,15 @@ async function bootstrap(): Promise<void> {
     onCancelBuild: (buildingId) => {
       if (sim.cmdCancelBuild(buildingId, 0)) audio.playCommand('move');
     },
+    onLaunchEnemyAttack: () => {
+      const ordered = sim.cmdLaunchEnemyAttack();
+      if (ordered > 0) {
+        audio.playCommand('attack');
+        showToast(`Enemy attack wave launched (${ordered} units)`);
+      } else {
+        showToast('No enemy combat units available to attack');
+      }
+    },
   });
 
   const minimap = new TacticalMinimap(hud.minimapCanvas, {

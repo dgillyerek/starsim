@@ -256,6 +256,7 @@ interface WasmExports extends WebAssembly.Exports {
   sim_cmd_resume_build_q: (team: number, count: number, buildingId: number, queued: number) => number;
   sim_cmd_set_rally: (team: number, buildingId: number, x: number, y: number, nodeId: number) => number;
   sim_cmd_upgrade: (team: number, upgradeId: number) => number;
+  sim_cmd_launch_enemy_attack: () => number;
   sim_get_arena_bounds_ptr: () => number;
   sim_get_units_ptr: () => number;
   sim_get_units_count: () => number;
@@ -479,6 +480,10 @@ export class SimBridge {
 
   cmdUpgrade(upgradeId: number, team = 0): boolean {
     return this.exports.sim_cmd_upgrade(team >>> 0, upgradeId >>> 0) !== 0;
+  }
+
+  cmdLaunchEnemyAttack(): number {
+    return this.exports.sim_cmd_launch_enemy_attack() >>> 0;
   }
 
   getArenaBounds(): ArenaBounds {

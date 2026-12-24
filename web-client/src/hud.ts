@@ -38,6 +38,7 @@ export interface HudCallbacks {
   onBeginBuild: (buildingKind: number) => void;
   onCancelQueueSlot: (buildingId: number, slot: number) => void;
   onCancelBuild: (buildingId: number) => void;
+  onLaunchEnemyAttack: () => void;
 }
 
 const FACTIONS = [
@@ -139,6 +140,7 @@ export class HudController {
             ${FACTIONS.map((f) => `<option value="${f.id}" ${f.id === 2 ? 'selected' : ''}>${f.name}</option>`).join('')}
           </select>
           <button id="restart-btn" class="hud-btn primary" title="Space">Restart [Space]</button>
+          <button id="launch-attack-btn" class="hud-btn warn" title="Immediately start an enemy attack wave">Launch Attack</button>
           <button id="pause-btn" class="hud-btn">Pause</button>
           <div class="speed-group">
             <button class="hud-btn speed-btn" data-speed="0.7">0.7x</button>
@@ -330,6 +332,7 @@ export class HudController {
     this.enemyFactionSel.addEventListener('change', emitMatchup);
 
     this.root.querySelector('#restart-btn')!.addEventListener('click', () => this.cb.onRestart());
+    this.root.querySelector('#launch-attack-btn')!.addEventListener('click', () => this.cb.onLaunchEnemyAttack());
     this.root.querySelector('#banner-restart')!.addEventListener('click', () => this.cb.onRestart());
     this.pauseBtn.addEventListener('click', () => this.cb.onTogglePause());
     this.muteBtn.addEventListener('click', () => this.cb.onToggleMute());
