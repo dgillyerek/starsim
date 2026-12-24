@@ -311,6 +311,36 @@ interface WasmExports extends WebAssembly.Exports {
   sim_set_alliance: (a: number, b: number, allied: number) => void;
 }
 
+export type WasmLoadProgress = (loaded: number, total: number) => void;
+
+async function readWasmBytes(resp: Response, onProgress?: WasmLoadProgress): Promise<Uint8Array> {
+  const total = Number(resp.headers.get('content-length') || 0);
+  if (!resp.body) {
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    onProgress?.(buf.byteLength, total || buf.byteLength);
+    return buf;
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    chunks.push(value);
+    loaded += value.byteLength;
+    onProgress?.(loaded, total || loaded);
+  }
+  const out = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  onProgress?.(loaded, total || loaded);
+  return out;
+}
+
 export class SimBridge {
   private exports: WasmExports;
 
@@ -318,33 +348,29 @@ export class SimBridge {
     this.exports = exports;
   }
 
-  static async load(url = '/sim_core.wasm'): Promise<SimBridge> {
-    let instance: WebAssembly.Instance;
+  static async load(url = '/sim_core.wasm', onProgress?: WasmLoadProgress): Promise<SimBridge> {
     const imports = {};
+    const resp = await fetch(url);
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch ${url}: ${resp.status} ${resp.statusText}`);
+    }
+
+    const bytes = await readWasmBytes(resp, onProgress);
+    let instance: WebAssembly.Instance;
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
-      if (!resp.ok) {
-        throw new Error(`Failed to fetch ${url}: ${resp.status} ${resp.statusText}`);
-      }
-      if ('instantiateStreaming' in WebAssembly && resp.headers.get('content-type')?.includes('wasm')) {
-        const res = await WebAssembly.instantiateStreaming(resp, imports);
-        instance = res.instance;
-      } else {
-        const bytes = await resp.arrayBuffer();
-        const res = await WebAssembly.instantiate(bytes, imports);
-        instance = res.instance;
-      }
-    } catch {
-      const resp = await fetch(url, { cache: 'no-store' });
-      const bytes = await resp.arrayBuffer();
-      const res = await WebAssembly.instantiate(bytes, imports);
-      instance = res.instance;
+      const wasmBytes = new Uint8Array(bytes.byteLength);
+      wasmBytes.set(bytes);
+      const module = await WebAssembly.compile(wasmBytes);
+      instance = await WebAssembly.instantiate(module, imports);
+    } catch (err) {
+      throw new Error(`Failed to instantiate ${url}: ${String(err)}`);
     }
 
     const exports = instance.exports as unknown as WasmExports;
     if (!exports.memory || typeof exports.sim_step !== 'function') {
       throw new Error('WASM module missing expected sim_abi exports');
     }
+    onProgress?.(bytes.byteLength, bytes.byteLength);
     return new SimBridge(exports);
   }
 

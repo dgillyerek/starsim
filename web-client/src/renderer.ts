@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -333,6 +333,44 @@ const HARVEST_MODEL_PATHS: Record<string, string> = {
   xenovir_harvest: '/assets/models/harvest/xenovir_rig_harvest.glb',
 };
 
+const FACTION_UNIT_KINDS: Record<number, number[]> = {
+  [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.ScavengerRig],
+  [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.RazorMite, UnitKind.FabricatorDrone],
+  [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.SporeForager],
+};
+
+const FACTION_BUILDING_KEYS: Record<number, string[]> = {
+  [Faction.Vanguard]: ['vanguard_hq', 'vanguard_armory', 'vanguard_gantry'],
+  [Faction.Axiom]: ['axiom_hq', 'axiom_compiler', 'axiom_forge'],
+  [Faction.Xenovir]: ['xenovir_hq', 'xenovir_polyp', 'xenovir_pit'],
+};
+
+const FACTION_HARVEST_KEYS: Record<number, string[]> = {
+  [Faction.Vanguard]: ['vanguard_ferrite', 'vanguard_plasma', 'vanguard_resonance'],
+  [Faction.Axiom]: ['axiom_harvest'],
+  [Faction.Xenovir]: ['xenovir_harvest'],
+};
+
+const ALL_FACTIONS = [Faction.Vanguard, Faction.Axiom, Faction.Xenovir];
+const LEVEL_GLB_URL = '/assets/levels/sector09.glb';
+const SKYBOX_URL = '/assets/textures/sector09/sector09_skybox.png';
+
+export interface AssetLoadTick {
+  phase: 'map' | 'models';
+  filesLoaded: number;
+  filesTotal: number;
+  bytesLoaded: number;
+  bytesTotal: number;
+  modelFilesLoaded: number;
+  modelFilesTotal: number;
+}
+
+interface FileProgress {
+  loaded: number;
+  total: number;
+  done: boolean;
+}
+
 type ResourceVisual = {
   root: THREE.Group;
   core: THREE.Object3D;
@@ -372,6 +410,17 @@ export class RtsRenderer {
   private coreHaloSprite?: THREE.Sprite;
   private coreSpireMesh?: THREE.Mesh;
   private skyDome?: THREE.Mesh;
+  private skyReady: Promise<void> = Promise.resolve();
+  private readonly gltfLoader = new GLTFLoader();
+  private readonly texLoader = new THREE.TextureLoader();
+  private readonly gltfJobs = new Map<string, Promise<GLTF>>();
+  private mapLoadPromise: Promise<void> | null = null;
+  private sharedModelsPromise: Promise<void> | null = null;
+  private mapReady = false;
+  private pendingTextureLoads: Promise<void>[] = [];
+  private loadFiles = new Map<string, FileProgress>();
+  private loadPhase: 'map' | 'models' = 'map';
+  private loadListener: ((tick: AssetLoadTick) => void) | null = null;
   private basinMistMeshes: THREE.Mesh[] = [];
   private terrainRaycastMeshes: THREE.Object3D[] = [];
   private unitVisuals = new Map<number, UnitVisual>();
@@ -636,13 +685,13 @@ export class RtsRenderer {
 
   private setupSkyDome(): void {
     // Load real generated twilight ringed-planet equirectangular skybox (2048x1024)
-    const texLoader = new THREE.TextureLoader();
-    const skyTex = texLoader.load('/assets/textures/sector09/sector09_skybox.png');
+    const skyTex = this.loadTrackedTexture(SKYBOX_URL);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     skyTex.wrapS = THREE.RepeatWrapping;
     skyTex.wrapT = THREE.ClampToEdgeWrapping;
     skyTex.minFilter = THREE.LinearFilter;
     skyTex.magFilter = THREE.LinearFilter;
+    this.skyReady = this.pendingTextureLoads[this.pendingTextureLoads.length - 1] ?? Promise.resolve();
 
     const mat = new THREE.MeshBasicMaterial({
       map: skyTex,
@@ -685,8 +734,82 @@ export class RtsRenderer {
     return val;
   }
 
+  private emitLoadTick(): void {
+    if (!this.loadListener) return;
+    let filesLoaded = 0;
+    let bytesLoaded = 0;
+    let bytesTotal = 0;
+    let modelFilesLoaded = 0;
+    let modelFilesTotal = 0;
+    for (const [url, file] of this.loadFiles.entries()) {
+      if (file.done) filesLoaded++;
+      bytesLoaded += file.loaded;
+      bytesTotal += Math.max(file.total, file.loaded);
+      if (url.endsWith('.glb') && url !== LEVEL_GLB_URL) {
+        modelFilesTotal++;
+        if (file.done) modelFilesLoaded++;
+      }
+    }
+    this.loadListener({
+      phase: this.loadPhase,
+      filesLoaded,
+      filesTotal: this.loadFiles.size,
+      bytesLoaded,
+      bytesTotal,
+      modelFilesLoaded,
+      modelFilesTotal,
+    });
+  }
+
+  private beginLoadFile(url: string): void {
+    if (!this.loadFiles.has(url)) {
+      this.loadFiles.set(url, { loaded: 0, total: 0, done: false });
+    }
+  }
+
+  private updateLoadFile(url: string, loaded: number, total: number): void {
+    const file = this.loadFiles.get(url) ?? { loaded: 0, total: 0, done: false };
+    file.loaded = loaded;
+    if (total > 0) file.total = total;
+    this.loadFiles.set(url, file);
+    this.emitLoadTick();
+  }
+
+  private finishLoadFile(url: string): void {
+    const file = this.loadFiles.get(url) ?? { loaded: 0, total: 0, done: false };
+    file.done = true;
+    if (file.total <= 0) file.total = file.loaded;
+    file.loaded = Math.max(file.loaded, file.total);
+    this.loadFiles.set(url, file);
+    this.emitLoadTick();
+  }
+
+  private loadTrackedTexture(url: string): THREE.Texture {
+    this.beginLoadFile(url);
+    let resolveReady: () => void = () => undefined;
+    let rejectReady: (err: unknown) => void = () => undefined;
+    const ready = new Promise<void>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    this.pendingTextureLoads.push(ready);
+    return this.texLoader.load(
+      url,
+      () => {
+        this.finishLoadFile(url);
+        resolveReady();
+      },
+      (ev) => {
+        this.updateLoadFile(url, ev.loaded, ev.total);
+      },
+      (err) => {
+        rejectReady(new Error(`Failed to load texture ${url}: ${String(err)}`));
+      },
+    );
+  }
+
   private loadPbrSet(
-    texLoader: THREE.TextureLoader,
+    _texLoader: THREE.TextureLoader,
     name: string,
     maxAniso: number,
   ): {
@@ -703,18 +826,18 @@ export class RtsRenderer {
       return tex;
     };
     return {
-      map: cfg(texLoader.load(`${base}_albedo.png`), true),
-      normal: cfg(texLoader.load(`${base}_normal.png`), false),
-      rough: cfg(texLoader.load(`${base}_roughness.png`), false),
+      map: cfg(this.loadTrackedTexture(`${base}_albedo.png`), true),
+      normal: cfg(this.loadTrackedTexture(`${base}_normal.png`), false),
+      rough: cfg(this.loadTrackedTexture(`${base}_roughness.png`), false),
     };
   }
 
   private loadBakedMap(
-    texLoader: THREE.TextureLoader,
+    _texLoader: THREE.TextureLoader,
     filename: string,
     srgb: boolean,
   ): THREE.Texture {
-    const tex = texLoader.load(`/assets/textures/sector09/${filename}`);
+    const tex = this.loadTrackedTexture(`/assets/textures/sector09/${filename}`);
     tex.flipY = false; // Align directly to glTF TEXCOORD_1 (LightMap UV2)
     tex.channel = 1;
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -776,9 +899,100 @@ export class RtsRenderer {
     return tex;
   }
 
+  private loadGltf(url: string): Promise<GLTF> {
+    const existing = this.gltfJobs.get(url);
+    if (existing) return existing;
+    this.beginLoadFile(url);
+    const job = new Promise<GLTF>((resolve, reject) => {
+      this.gltfLoader.load(
+        url,
+        (gltf) => {
+          this.finishLoadFile(url);
+          resolve(gltf);
+        },
+        (ev) => {
+          this.updateLoadFile(url, ev.loaded, ev.total);
+        },
+        (err) => {
+          this.gltfJobs.delete(url);
+          reject(new Error(`Failed to load ${url}: ${String(err)}`));
+        },
+      );
+    });
+    this.gltfJobs.set(url, job);
+    return job;
+  }
+
   async loadAssets(): Promise<void> {
-    const loader = new GLTFLoader();
-    const texLoader = new THREE.TextureLoader();
+    await this.loadFactions(ALL_FACTIONS);
+  }
+
+  hasMatchupAssets(playerFaction: number, enemyFaction: number): boolean {
+    return this.mapReady && this.hasFactionAssets(playerFaction) && this.hasFactionAssets(enemyFaction) && this.resourcePrefabs.size >= 3;
+  }
+
+  async loadMatchupAssets(
+    playerFaction: number,
+    enemyFaction: number,
+    onProgress?: (tick: AssetLoadTick) => void,
+  ): Promise<void> {
+    await this.loadFactions([playerFaction, enemyFaction], onProgress);
+  }
+
+  private async loadFactions(
+    factions: number[],
+    onProgress?: (tick: AssetLoadTick) => void,
+  ): Promise<void> {
+    this.loadListener = onProgress ?? null;
+    const sky = this.loadFiles.get(SKYBOX_URL);
+    this.loadFiles.clear();
+    if (sky) this.loadFiles.set(SKYBOX_URL, sky);
+    this.loadPhase = this.mapReady ? 'models' : 'map';
+    this.emitLoadTick();
+    try {
+      const mapJob = this.ensureMapAssets().then(() => {
+        this.mapReady = true;
+        this.loadPhase = 'models';
+        this.emitLoadTick();
+      });
+      const modelJob = Promise.all([this.ensureSharedModels(), this.ensureFactionModels(factions)]);
+      await Promise.all([mapJob, modelJob]);
+    } finally {
+      this.loadListener = null;
+    }
+  }
+
+  async warmUnusedFactions(activeFactions: number[]): Promise<void> {
+    const missing = ALL_FACTIONS.filter((f) => !activeFactions.includes(f));
+    if (missing.length === 0) return;
+    await this.ensureSharedModels();
+    await this.ensureFactionModels(missing);
+  }
+
+  compileScene(): void {
+    this.renderer.compile(this.scene, this.camera);
+  }
+
+  private hasFactionAssets(faction: number): boolean {
+    const units = FACTION_UNIT_KINDS[faction] ?? [];
+    const buildings = FACTION_BUILDING_KEYS[faction] ?? [];
+    const harvest = FACTION_HARVEST_KEYS[faction] ?? [];
+    return (
+      units.every((kind) => this.modelPrefabs.has(kind)) &&
+      buildings.every((key) => this.buildingPrefabs.has(key)) &&
+      harvest.every((key) => this.harvestPrefabs.has(key))
+    );
+  }
+
+  private async ensureMapAssets(): Promise<void> {
+    if (!this.mapLoadPromise) {
+      this.mapLoadPromise = this.loadMapAssets();
+    }
+    await this.mapLoadPromise;
+  }
+
+  private async loadMapAssets(): Promise<void> {
+    const texLoader = this.texLoader;
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
     const basinSet = this.loadPbrSet(texLoader, 'basin_deck', maxAniso);
@@ -848,7 +1062,8 @@ export class RtsRenderer {
       };
     };
 
-    const loadLevel = loader.loadAsync('/assets/levels/sector09.glb').then((gltf) => {
+    const loadLevel = this.loadGltf(LEVEL_GLB_URL).then(async (gltf) => {
+      await Promise.all([...this.pendingTextureLoads, this.skyReady]);
       const root = gltf.scene;
       const clonedMatCache = new Map<string, THREE.Material>();
 
@@ -1193,47 +1408,20 @@ export class RtsRenderer {
       this.renderer.shadowMap.needsUpdate = true;
     });
 
-    const loadModels = Object.entries(MODEL_PATHS).map(async ([k, url]) => {
-      const gltf = await loader.loadAsync(url);
-      gltf.scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.castShadow = m.name === 'Torso' || m.name === 'Chassis' || m.name === 'Cockpit' || m.name === 'Body' || m.name === 'Hull' || m.name === 'Bell';
-          m.receiveShadow = true;
-          if (m.material instanceof THREE.MeshStandardMaterial) {
-            if (m.material.emissiveIntensity === 0) {
-              m.material.bumpMap = this.microWearMap;
-              m.material.bumpScale = 0.018;
-            }
-            this.calibrateLoadedPbrMaterial(m.material, 1.32);
-          }
-        }
-      });
-      this.modelPrefabs.set(Number(k), gltf.scene);
-      this.modelAnimations.set(Number(k), gltf.animations || []);
-    });
+    await Promise.all([loadLevel, Promise.all(this.pendingTextureLoads), this.skyReady]);
+  }
 
-    const loadBuildingModels = Object.entries(BUILDING_MODEL_PATHS).map(async ([key, url]) => {
-      try {
-        const gltf = await loader.loadAsync(url);
-        gltf.scene.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const m = obj as THREE.Mesh;
-            m.castShadow = true;
-            m.receiveShadow = true;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.38);
-          }
-        });
-        this.buildingPrefabs.set(key, gltf.scene);
-      } catch (err) {
-        console.warn(`Failed to load building model ${url}`, err);
-      }
-    });
+  private async ensureSharedModels(): Promise<void> {
+    if (!this.sharedModelsPromise) {
+      this.sharedModelsPromise = this.loadSharedModels();
+    }
+    await this.sharedModelsPromise;
+  }
 
-    const loadResourceModels = Object.entries(RESOURCE_MODEL_PATHS).map(async ([key, url]) => {
-      try {
-        const gltf = await loader.loadAsync(url);
+  private async loadSharedModels(): Promise<void> {
+    await Promise.all(
+      Object.entries(RESOURCE_MODEL_PATHS).map(async ([key, url]) => {
+        const gltf = await this.loadGltf(url);
         gltf.scene.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
@@ -1244,31 +1432,83 @@ export class RtsRenderer {
           }
         });
         this.resourcePrefabs.set(Number(key), gltf.scene);
-      } catch (err) {
-        console.warn(`Failed to load resource model ${url}`, err);
-      }
-    });
+      }),
+    );
+  }
 
-    const loadHarvestModels = Object.entries(HARVEST_MODEL_PATHS).map(async ([key, url]) => {
-      try {
-        const gltf = await loader.loadAsync(url);
-        gltf.scene.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const m = obj as THREE.Mesh;
-            m.castShadow = true;
-            m.receiveShadow = true;
-            if (m.material instanceof THREE.MeshStandardMaterial) {
-              m.material.envMapIntensity = 1.2;
-            }
+  private async ensureFactionModels(factions: number[]): Promise<void> {
+    const unique = [...new Set(factions)];
+    const jobs: Promise<void>[] = [];
+    for (const faction of unique) {
+      for (const kind of FACTION_UNIT_KINDS[faction] ?? []) {
+        jobs.push(this.loadUnitModel(kind));
+      }
+      for (const key of FACTION_BUILDING_KEYS[faction] ?? []) {
+        jobs.push(this.loadBuildingModel(key));
+      }
+      for (const key of FACTION_HARVEST_KEYS[faction] ?? []) {
+        jobs.push(this.loadHarvestModel(key));
+      }
+    }
+    await Promise.all(jobs);
+  }
+
+  private async loadUnitModel(kind: number): Promise<void> {
+    if (this.modelPrefabs.has(kind)) return;
+    const url = MODEL_PATHS[kind];
+    if (!url) throw new Error(`Missing unit model path for kind ${kind}`);
+    const gltf = await this.loadGltf(url);
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = m.name === 'Torso' || m.name === 'Chassis' || m.name === 'Cockpit' || m.name === 'Body' || m.name === 'Hull' || m.name === 'Bell';
+        m.receiveShadow = true;
+        if (m.material instanceof THREE.MeshStandardMaterial) {
+          if (m.material.emissiveIntensity === 0) {
+            m.material.bumpMap = this.microWearMap;
+            m.material.bumpScale = 0.018;
           }
-        });
-        this.harvestPrefabs.set(key, gltf.scene);
-      } catch (err) {
-        console.warn(`Failed to load harvest attachment model ${url}`, err);
+          this.calibrateLoadedPbrMaterial(m.material, 1.32);
+        }
       }
     });
+    this.modelPrefabs.set(kind, gltf.scene);
+    this.modelAnimations.set(kind, gltf.animations || []);
+  }
 
-    await Promise.all([loadLevel, ...loadModels, ...loadBuildingModels, ...loadResourceModels, ...loadHarvestModels]);
+  private async loadBuildingModel(key: string): Promise<void> {
+    if (this.buildingPrefabs.has(key)) return;
+    const url = BUILDING_MODEL_PATHS[key];
+    if (!url) throw new Error(`Missing building model path for ${key}`);
+    const gltf = await this.loadGltf(url);
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.38);
+      }
+    });
+    this.buildingPrefabs.set(key, gltf.scene);
+  }
+
+  private async loadHarvestModel(key: string): Promise<void> {
+    if (this.harvestPrefabs.has(key)) return;
+    const url = HARVEST_MODEL_PATHS[key];
+    if (!url) throw new Error(`Missing harvest model path for ${key}`);
+    const gltf = await this.loadGltf(url);
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        if (m.material instanceof THREE.MeshStandardMaterial) {
+          m.material.envMapIntensity = 1.2;
+        }
+      }
+    });
+    this.harvestPrefabs.set(key, gltf.scene);
   }
 
   private setupLighting(): void {

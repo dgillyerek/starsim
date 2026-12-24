@@ -3,11 +3,23 @@ import { SoundEngine } from './audio';
 import { MapModEditor } from './editor';
 import { HudController } from './hud';
 import { RtsInput } from './input';
+import { LoadingScreen } from './loadingScreen';
 import { TacticalMinimap } from './minimap';
-import { RtsRenderer } from './renderer';
+import { RtsRenderer, type AssetLoadTick } from './renderer';
 import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
 
 const TICK_SEC = 1 / 60;
+const loadingScreen = new LoadingScreen();
+
+function assetRatio(tick: AssetLoadTick): number {
+  if (tick.bytesTotal > 0) return Math.min(1, tick.bytesLoaded / tick.bytesTotal);
+  if (tick.filesTotal > 0) return tick.filesLoaded / tick.filesTotal;
+  return 0;
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
@@ -15,13 +27,40 @@ async function bootstrap(): Promise<void> {
   const selBox = document.getElementById('selection-box') as HTMLDivElement;
   const hudRoot = document.getElementById('hud') as HTMLDivElement;
 
-  const sim = await SimBridge.load('/sim_core.wasm');
-  const renderer = new RtsRenderer(canvas, hpLayer);
-  await renderer.loadAssets();
-  const audio = new SoundEngine();
+  loadingScreen.setProgress(0.04, 'Booting StarSim…');
 
   let playerFaction: number = Faction.Vanguard;
   let enemyFaction: number = Faction.Xenovir;
+
+  const wasmPromise = SimBridge.load('/sim_core.wasm', (loaded, total) => {
+    const ratio = total > 0 ? loaded / total : 0;
+    loadingScreen.setProgress(0.05 + ratio * 0.11, 'Initializing simulation WASM');
+  });
+
+  const renderer = new RtsRenderer(canvas, hpLayer);
+  loadingScreen.setProgress(0.16, 'Loading map & catalog');
+
+  const assetsPromise = renderer.loadMatchupAssets(playerFaction, enemyFaction, (tick) => {
+    const ratio = assetRatio(tick);
+    if (tick.phase === 'map') {
+      loadingScreen.setProgress(0.16 + ratio * 0.30, 'Loading map & catalog');
+    } else {
+      const loaded = tick.modelFilesLoaded;
+      const total = Math.max(tick.modelFilesTotal, loaded);
+      loadingScreen.setProgress(
+        0.46 + ratio * 0.42,
+        total > 0 ? `Loading 3D assets ${loaded} / ${total}` : 'Loading 3D assets',
+      );
+    }
+  });
+
+  const sim = await wasmPromise;
+  void sim.getCatalogJson();
+  void sim.getMapMeta();
+  loadingScreen.setProgress(0.18, 'Loading map & catalog');
+  await assetsPromise;
+  const audio = new SoundEngine();
+
   let paused = false;
   let simSpeed = 1.0;
   let alwaysShowHp = false;
@@ -38,10 +77,33 @@ async function bootstrap(): Promise<void> {
   let fogEnabled = false;
   let lastBanner = '';
   let showToast: (msg: string) => void = () => {};
+  let sceneReady = false;
+  let matchupLoadToken = 0;
 
-  const loadMatchup = (pf: number, ef: number) => {
+  const loadMatchup = async (pf: number, ef: number) => {
+    const token = ++matchupLoadToken;
     playerFaction = pf;
     enemyFaction = ef;
+
+    if (!renderer.hasMatchupAssets(pf, ef)) {
+      sceneReady = false;
+      loadingScreen.show('Loading 3D assets');
+      try {
+        await renderer.loadMatchupAssets(pf, ef, (tick) => {
+          const loaded = tick.modelFilesLoaded;
+          const total = Math.max(tick.modelFilesTotal, loaded, 1);
+          loadingScreen.setProgress(
+            Math.min(0.92, loaded / total),
+            `Loading 3D assets ${loaded} / ${total}`,
+          );
+        });
+      } catch (err) {
+        loadingScreen.fail(`Failed to load faction assets: ${String(err)}`);
+        throw err;
+      }
+      if (token !== matchupLoadToken) return;
+    }
+
     sim.initMatchup(pf, ef, 1337);
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
@@ -66,6 +128,11 @@ async function bootstrap(): Promise<void> {
       lastBanner = banner;
       showToast(banner);
     }
+    if (!sceneReady) {
+      loadingScreen.setProgress(0.94, 'Compiling scene');
+      renderer.compileScene();
+    }
+
     renderer.renderFrame(
       units.data,
       units.count,
@@ -87,6 +154,12 @@ async function bootstrap(): Promise<void> {
       orders.data,
       orders.count,
     );
+
+    if (!sceneReady && token === matchupLoadToken) {
+      await nextFrame();
+      await loadingScreen.hide();
+      sceneReady = true;
+    }
   };
 
   const togglePause = () => {
@@ -106,7 +179,9 @@ async function bootstrap(): Promise<void> {
     sim,
     renderer,
     audio,
-    () => loadMatchup(playerFaction, enemyFaction),
+    () => {
+      void loadMatchup(playerFaction, enemyFaction);
+    },
     togglePause,
     toggleHp,
     (unitKind) => {
@@ -117,8 +192,12 @@ async function bootstrap(): Promise<void> {
   );
 
   const hud = new HudController(hudRoot, {
-    onMatchupChange: (pf, ef) => loadMatchup(pf, ef),
-    onRestart: () => loadMatchup(playerFaction, enemyFaction),
+    onMatchupChange: (pf, ef) => {
+      void loadMatchup(pf, ef);
+    },
+    onRestart: () => {
+      void loadMatchup(playerFaction, enemyFaction);
+    },
     onTogglePause: togglePause,
     onSpeedChange: (spd) => {
       simSpeed = spd;
@@ -244,13 +323,19 @@ async function bootstrap(): Promise<void> {
     renderer.resize(window.innerWidth, window.innerHeight);
   });
 
-  loadMatchup(playerFaction, enemyFaction);
+  loadingScreen.setProgress(0.90, 'Compiling scene');
+  await loadMatchup(playerFaction, enemyFaction);
+  void renderer.warmUnusedFactions([playerFaction, enemyFaction]).catch((err) => {
+    console.warn('Background faction asset warmup failed', err);
+  });
 
   let prevTime = performance.now();
   const loop = (now: number) => {
     requestAnimationFrame(loop);
     const frameDt = Math.min((now - prevTime) / 1000, 0.1);
     prevTime = now;
+
+    if (!sceneReady) return;
 
     input.updateCameraPan(frameDt);
 
@@ -357,9 +442,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  const hud = document.getElementById('hud');
-  if (hud) {
-    hud.innerHTML = `<div style="padding:24px;color:#ff6b78;font-family:monospace">Failed to initialize StarSim: ${String(err)}</div>`;
-  }
+  loadingScreen.fail(String(err instanceof Error ? err.message : err));
   console.error(err);
 });
