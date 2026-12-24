@@ -3769,7 +3769,7 @@ export class RtsRenderer {
         }
       }
 
-      vis.root.position.set(ix, iz, iy);
+      vis.root.position.set(ix, iz + this.buildingExitRampLift(ix, iy, team), iy);
 
       const isMoving = animState === 1;
       const isWindup = animState === 2;
@@ -5187,6 +5187,23 @@ export class RtsRenderer {
 
   clearPlacementGhost(): void {
     if (this.placementGhost) this.placementGhost.visible = false;
+  }
+
+  /** Units emerging from a bay sit on the ramp/pad until they clear the footprint. */
+  private buildingExitRampLift(x: number, y: number, team: number): number {
+    let lift = 0;
+    for (const b of this.lastBuildings.values()) {
+      if (b.team !== team || b.constructProgress < 0.999) continue;
+      const key = buildingModelKey(b.faction, b.kind);
+      if (!key) continue;
+      const bay = BUILDING_TRAIN_BAYS[key];
+      if (!bay) continue;
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d >= b.radius) continue;
+      const t = d / Math.max(0.001, b.radius);
+      lift = Math.max(lift, bay.offset[1] * (1 - t));
+    }
+    return lift;
   }
 
   private syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number, selectedBuildingId: number | null): void {

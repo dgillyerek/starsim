@@ -68,6 +68,7 @@ fn resolve_static_contacts(
     obstacles: &[Obstacle],
     buildings: &[Building],
     resources: &[ResourceNode],
+    ignore_building_id: Option<u32>,
 ) -> (Fx, Fx) {
     let mut nx = x;
     let mut ny = y;
@@ -80,6 +81,9 @@ fn resolve_static_contacts(
     }
     for b in buildings {
         if !b.alive {
+            continue;
+        }
+        if ignore_building_id == Some(b.id) {
             continue;
         }
         let (sx, sy) = push_out_of_circle(nx, ny, prev_x, prev_y, b.x, b.y, b.radius.add(radius));
@@ -105,13 +109,26 @@ fn resolve_static_contacts(
         ny = sy;
     }
 
+    let inside_exit_parent = ignore_building_id
+        .and_then(|id| buildings.iter().find(|b| b.alive && b.id == id))
+        .map(|b| Fx::within_dist(nx.sub(b.x), ny.sub(b.y), b.radius.add(radius)))
+        .unwrap_or(false);
+
     if !hovers && !pouncing {
         if map.custom_terrain {
-            let (rx, ry) = pathfinder.resolve_world_collision(map, nx, ny, radius);
-            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
-            let (rx2, ry2) = pathfinder.resolve_world_collision(map, sx, sy, radius);
-            nx = rx2;
-            ny = ry2;
+            if inside_exit_parent {
+                // Building stamps would otherwise eject a unit that is still in the bay.
+                if !map.is_terrain_walkable_at(nx, ny) {
+                    nx = prev_x;
+                    ny = prev_y;
+                }
+            } else {
+                let (rx, ry) = pathfinder.resolve_world_collision(map, nx, ny, radius);
+                let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
+                let (rx2, ry2) = pathfinder.resolve_world_collision(map, sx, sy, radius);
+                nx = rx2;
+                ny = ry2;
+            }
         } else {
             let (rx, ry) = resolve_cliff_collision(nx, ny, radius);
             let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
@@ -130,6 +147,9 @@ fn resolve_static_contacts(
         }
         for b in buildings {
             if !b.alive {
+                continue;
+            }
+            if ignore_building_id == Some(b.id) {
                 continue;
             }
             (nx, ny) = push_out_of_circle_hard(nx, ny, b.x, b.y, b.radius.add(radius));
@@ -362,6 +382,7 @@ pub fn step_movement(
                 obstacles,
                 buildings,
                 resources,
+                units[i].exiting_building_id,
             );
             units[i].x = nx;
             units[i].y = ny;
@@ -470,6 +491,7 @@ pub fn step_movement(
                     obstacles,
                     buildings,
                     resources,
+                    u.exiting_building_id,
                 );
                 u.x = rx;
                 u.y = ry;

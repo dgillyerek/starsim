@@ -1,10 +1,16 @@
 use crate::fixed::Fx;
+use crate::map::MapData;
 use crate::steering::MoveIntent;
 use crate::terrain::{steer_waypoint_for_cliffs, terrain_height};
 use crate::types::{
-    Building, BuildingKind, Faction, GroundZone, MeshLink, Order, ResourceKind, ResourceNode,
-    SimEvent, SimEventKind, TeamEconomy, Unit, UnitKind, ZoneKind,
+    Building, BuildingKind, Faction, GroundZone, MeshLink, Obstacle, Order, ResourceKind,
+    ResourceNode, SimEvent, SimEventKind, TeamEconomy, Unit, UnitKind, ZoneKind, ARENA_HALF_H,
+    ARENA_HALF_W,
 };
+
+/// Safety timeout so a unit can never remain wedged inside its parent building.
+pub const BUILDING_EXIT_TIMEOUT_TICKS: u16 = 240;
+const EXIT_MARGIN: Fx = Fx::from_ratio(38, 100);
 
 #[inline]
 fn encode_harvest_meta(faction: Faction, kind: ResourceKind) -> Fx {
@@ -21,7 +27,12 @@ pub fn find_building_idx_by_id(buildings: &[Building], id: u32) -> Option<usize>
     buildings.iter().position(|b| b.id == id)
 }
 
-fn team_can_spawn_trained(units: &[Unit], buildings: &[Building], team: u8, kind: UnitKind) -> bool {
+fn team_can_spawn_trained(
+    units: &[Unit],
+    buildings: &[Building],
+    team: u8,
+    kind: UnitKind,
+) -> bool {
     let mut used = 0i32;
     for u in units {
         if u.alive && u.team == team {
@@ -346,7 +357,8 @@ fn resolve_harvest_slot(
     let kind = resources[ni].kind;
     let nx = resources[ni].x;
     let ny = resources[ni].y;
-    if let Some(alt) = find_nearest_open_node(resources, nx, ny, Some(kind), HARVEST_CLUSTER_RADIUS) {
+    if let Some(alt) = find_nearest_open_node(resources, nx, ny, Some(kind), HARVEST_CLUSTER_RADIUS)
+    {
         if try_claim_node(resources, alt, uid) {
             let aid = resources[alt].id;
             units[i].order = Order::Gather { node_id: aid };
@@ -433,6 +445,220 @@ fn steer_waiter(
     }
 }
 
+fn preferred_exit_angle(team: u8) -> i32 {
+    if team == 0 {
+        0
+    } else {
+        2048
+    }
+}
+
+/// Spawn inset along the bay axis: HQ ramps sit near the mouth, T3 pads are more central.
+fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
+    let frac = match kind {
+        BuildingKind::CommandHQ => Fx::from_ratio(56, 100),
+        BuildingKind::DropArmory | BuildingKind::ChassisCompiler | BuildingKind::GestationPolyp => {
+            Fx::from_ratio(36, 100)
+        }
+        _ => Fx::from_ratio(16, 100),
+    };
+    radius.mul(frac)
+}
+
+fn point_in_arena(x: Fx, y: Fx) -> bool {
+    x.abs() <= ARENA_HALF_W && y.abs() <= ARENA_HALF_H
+}
+
+fn exit_point_clear(
+    x: Fx,
+    y: Fx,
+    unit_radius: Fx,
+    parent_id: u32,
+    buildings: &[Building],
+    obstacles: &[Obstacle],
+    resources: &[ResourceNode],
+    map: &MapData,
+) -> bool {
+    if !point_in_arena(x, y) || !map.is_terrain_walkable_at(x, y) {
+        return false;
+    }
+    for obs in obstacles {
+        if Fx::within_dist(x.sub(obs.x), y.sub(obs.y), obs.radius.add(unit_radius)) {
+            return false;
+        }
+    }
+    for b in buildings {
+        if !b.alive || b.id == parent_id {
+            continue;
+        }
+        if Fx::within_dist(x.sub(b.x), y.sub(b.y), b.radius.add(unit_radius)) {
+            return false;
+        }
+    }
+    for node in resources {
+        if node.amount <= 0 {
+            continue;
+        }
+        if Fx::within_dist(x.sub(node.x), y.sub(node.y), node.radius.add(unit_radius)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Choose a bay exit. Preferred axis matches the rendered doorway (`+X` west, `-X` east).
+/// If that mouth faces a cliff, map edge, or another structure, sweep nearby angles.
+pub fn choose_building_exit(
+    building: &Building,
+    unit_radius: Fx,
+    buildings: &[Building],
+    obstacles: &[Obstacle],
+    resources: &[ResourceNode],
+    map: &MapData,
+) -> (Fx, Fx, Fx, Fx, i32) {
+    let preferred = preferred_exit_angle(building.team);
+    let offsets = [0, 512, -512, 1024, -1024, 1536, -1536, 2048];
+    let exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+    let spawn_dist = bay_spawn_inset(building.kind, building.radius);
+    let mut chosen = preferred;
+    for off in offsets {
+        let angle = (preferred + off) & Fx::ANGLE_MASK;
+        let (sy, cx) = Fx::sin_cos(angle);
+        let ex = building.x.add(cx.mul(exit_dist));
+        let ey = building.y.add(sy.mul(exit_dist));
+        let sx = building.x.add(cx.mul(spawn_dist));
+        let syw = building.y.add(sy.mul(spawn_dist));
+        if exit_point_clear(
+            ex,
+            ey,
+            unit_radius,
+            building.id,
+            buildings,
+            obstacles,
+            resources,
+            map,
+        ) && map.is_terrain_walkable_at(sx, syw)
+        {
+            chosen = angle;
+            break;
+        }
+    }
+    let (sy, cx) = Fx::sin_cos(chosen);
+    let spawn_x = building.x.add(cx.mul(spawn_dist));
+    let spawn_y = building.y.add(sy.mul(spawn_dist));
+    let exit_x = building.x.add(cx.mul(exit_dist));
+    let exit_y = building.y.add(sy.mul(exit_dist));
+    (spawn_x, spawn_y, exit_x, exit_y, chosen)
+}
+
+fn unit_cleared_parent(unit: &Unit, building: &Building) -> bool {
+    let clear_r = building
+        .radius
+        .add(unit.kind.stats().radius)
+        .sub(Fx::from_ratio(6, 100));
+    !Fx::within_dist(unit.x.sub(building.x), unit.y.sub(building.y), clear_r)
+}
+
+fn following_exit_move(unit: &Unit) -> bool {
+    matches!(
+        unit.order,
+        Order::Move { x, y } if x == unit.exit_target_x && y == unit.exit_target_y
+    )
+}
+
+fn apply_pending_exit_behavior(unit: &mut Unit, resources: &mut [ResourceNode]) {
+    if unit.pending_auto_gather && unit.kind.is_harvester() {
+        let prefer_unclaimed =
+            unit.kind == UnitKind::FabricatorDrone || unit.kind == UnitKind::SporeForager;
+        let node_opt = find_nearest_non_depleted_node(
+            resources,
+            unit.x,
+            unit.y,
+            None,
+            Fx::from_int(38),
+            prefer_unclaimed,
+        )
+        .or_else(|| {
+            find_nearest_non_depleted_node(resources, unit.x, unit.y, None, Fx::ZERO, false)
+        });
+        if let Some(ni) = node_opt {
+            assign_harvester_node(resources, unit, resources[ni].id);
+        } else {
+            unit.order = Order::Idle;
+        }
+        return;
+    }
+    match unit.pending_exit_order {
+        Order::Gather { node_id } if unit.kind.is_harvester() => {
+            if find_node_idx_by_id(resources, node_id)
+                .map(|ni| resources[ni].amount > 0)
+                .unwrap_or(false)
+            {
+                assign_harvester_node(resources, unit, node_id);
+            } else {
+                unit.order = Order::Idle;
+            }
+        }
+        Order::Idle => {
+            unit.order = Order::Idle;
+        }
+        other => {
+            unit.order = other;
+        }
+    }
+}
+
+/// Advance units that are walking/driving out of a production bay.
+pub fn step_building_exits(
+    units: &mut [Unit],
+    buildings: &[Building],
+    resources: &mut [ResourceNode],
+) {
+    for unit in units.iter_mut() {
+        if !unit.alive || !unit.is_exiting_building() {
+            continue;
+        }
+        if unit.exit_ticks_left > 0 {
+            unit.exit_ticks_left -= 1;
+        }
+        let parent_id = unit.exiting_building_id.unwrap();
+        let parent = find_building_idx_by_id(buildings, parent_id).and_then(|bi| {
+            if buildings[bi].alive {
+                Some(&buildings[bi])
+            } else {
+                None
+            }
+        });
+        let reached = Fx::within_dist(
+            unit.exit_target_x.sub(unit.x),
+            unit.exit_target_y.sub(unit.y),
+            Fx::from_ratio(28, 100),
+        );
+        let cleared = parent.map(|b| unit_cleared_parent(unit, b)).unwrap_or(true);
+        let timed_out = unit.exit_ticks_left == 0;
+        if !(cleared || reached || timed_out || parent.is_none()) {
+            continue;
+        }
+        let resume = following_exit_move(unit);
+        unit.exiting_building_id = None;
+        unit.exit_ticks_left = 0;
+        if resume {
+            if !unit.order_queue.is_empty() {
+                unit.order = unit.order_queue.remove(0);
+                unit.pending_exit_order = Order::Idle;
+                unit.pending_auto_gather = false;
+            } else {
+                apply_pending_exit_behavior(unit, resources);
+                unit.pending_exit_order = Order::Idle;
+                unit.pending_auto_gather = false;
+            }
+        } else {
+            unit.pending_exit_order = Order::Idle;
+            unit.pending_auto_gather = false;
+        }
+    }
+}
+
 pub fn step_economy(
     tick: u32,
     units: &mut Vec<Unit>,
@@ -445,6 +671,8 @@ pub fn step_economy(
     _next_building_id: &mut u32,
     intents: &mut Vec<MoveIntent>,
     events: &mut Vec<SimEvent>,
+    map: &MapData,
+    obstacles: &[Obstacle],
 ) {
     // 1. Clean up stale resource claims if owning SiphonPylon / BloomTendril was destroyed
     for node in resources.iter_mut() {
@@ -675,8 +903,17 @@ pub fn step_economy(
     }
 
     // 3. Step Buildings (SiphonPylon wireless extraction, BloomTendril BioBloom & harvest, CommandHQ training)
-    let mut trained_spawns: Vec<(u8, UnitKind, Fx, Fx, i32, Option<(bool, Fx, Fx, Option<u32>)>)> =
-        Vec::new();
+    let mut trained_spawns: Vec<(
+        u8,
+        UnitKind,
+        Fx,
+        Fx,
+        i32,
+        u32,
+        Fx,
+        Fx,
+        Option<(bool, Fx, Fx, Option<u32>)>,
+    )> = Vec::new();
     let b_len = buildings.len();
     for bi in 0..b_len {
         if !buildings[bi].alive {
@@ -862,25 +1099,34 @@ pub fn step_economy(
                             buildings[bi].train_queue.remove(0);
                             buildings[bi].train_ticks_left = 0;
                             buildings[bi].train_total_ticks = 0;
-                            let sign = if buildings[bi].x.0 < 0 {
-                                Fx::ONE
-                            } else {
-                                Fx::ONE.neg()
-                            };
-                            let pop = buildings[bi].radius.add(Fx::from_ratio(135, 100));
-                            let sx = buildings[bi].x.add(sign.mul(pop));
-                            let lane = ((*next_unit_id % 5) as i32) - 2;
-                            let sy = buildings[bi]
-                                .y
-                                .add(Fx::from_int(lane).mul(Fx::from_ratio(9, 10)));
-                            let facing = if team == 0 { 0 } else { 2048 };
+                            let unit_radius = kind.stats().radius;
+                            let producer = buildings[bi].clone();
+                            let (sx, sy, exit_x, exit_y, facing) = choose_building_exit(
+                                &producer,
+                                unit_radius,
+                                buildings,
+                                obstacles,
+                                resources,
+                                map,
+                            );
+                            let building_id = buildings[bi].id;
                             let rally = Some((
                                 buildings[bi].rally_set,
                                 buildings[bi].rally_x,
                                 buildings[bi].rally_y,
                                 buildings[bi].rally_node_id,
                             ));
-                            trained_spawns.push((team, kind, sx, sy, facing, rally));
+                            trained_spawns.push((
+                                team,
+                                kind,
+                                sx,
+                                sy,
+                                facing,
+                                building_id,
+                                exit_x,
+                                exit_y,
+                                rally,
+                            ));
                         }
                     } else {
                         buildings[bi].train_ticks_left -= 1;
@@ -890,12 +1136,20 @@ pub fn step_economy(
         }
     }
 
-    // 4. Spawn newly trained units, apply rally points, then auto-assign harvesters
-    for (team, kind, sx, sy, facing, rally) in trained_spawns {
+    // 4. Spawn newly trained units inside the bay; rally / gather waits until they emerge.
+    for (team, kind, sx, sy, facing, building_id, exit_x, exit_y, rally) in trained_spawns {
         let sz = terrain_height(sx, sy);
         let id = *next_unit_id;
         *next_unit_id = next_unit_id.wrapping_add(1);
         let mut u = Unit::new(id, team, kind, sx, sy, sz, facing);
+        u.exiting_building_id = Some(building_id);
+        u.exit_target_x = exit_x;
+        u.exit_target_y = exit_y;
+        u.exit_ticks_left = BUILDING_EXIT_TIMEOUT_TICKS;
+        u.order = Order::Move {
+            x: exit_x,
+            y: exit_y,
+        };
         let mut rallied = false;
         if let Some((rally_set, rx, ry, rally_node)) = rally {
             if kind.is_harvester() {
@@ -904,31 +1158,18 @@ pub fn step_economy(
                         .map(|ni| resources[ni].amount > 0)
                         .unwrap_or(false)
                     {
-                        assign_harvester_node(resources, &mut u, nid);
+                        u.pending_exit_order = Order::Gather { node_id: nid };
                         rallied = true;
                     }
                 }
             }
             if !rallied && rally_set {
-                u.order = Order::Move { x: rx, y: ry };
+                u.pending_exit_order = Order::Move { x: rx, y: ry };
                 rallied = true;
             }
         }
         if !rallied && kind.is_harvester() {
-            let prefer_unclaimed =
-                kind == UnitKind::FabricatorDrone || kind == UnitKind::SporeForager;
-            let node_opt = find_nearest_non_depleted_node(
-                resources,
-                sx,
-                sy,
-                None,
-                Fx::from_int(38),
-                prefer_unclaimed,
-            )
-            .or_else(|| find_nearest_non_depleted_node(resources, sx, sy, None, Fx::ZERO, false));
-            if let Some(ni) = node_opt {
-                assign_harvester_node(resources, &mut u, resources[ni].id);
-            }
+            u.pending_auto_gather = true;
         }
         units.push(u);
         intents.push(MoveIntent {

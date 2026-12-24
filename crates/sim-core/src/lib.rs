@@ -20,7 +20,7 @@ use combat::{empty_intent, find_unit_idx_by_id, step_combat_and_orders};
 use commands::{CommandLog, SimCommand, TickCommand};
 use economy::{
     assign_harvester_node, find_building_idx_by_id, find_node_idx_by_id, release_harvester_claim,
-    step_economy,
+    step_building_exits, step_economy,
 };
 use effects::{execute_effect, EffectContext};
 use fixed::Fx;
@@ -343,6 +343,36 @@ impl Simulation {
         }
     }
 
+    /// Newly trained units walk the bay axis instead of pathing around their own building.
+    fn apply_building_exit_steering(&mut self) {
+        let n = self.units.len();
+        for i in 0..n {
+            if !self.units[i].alive || !self.units[i].is_exiting_building() {
+                continue;
+            }
+            let exit_x = self.units[i].exit_target_x;
+            let exit_y = self.units[i].exit_target_y;
+            let following_exit = matches!(
+                self.units[i].order,
+                Order::Move { x, y } if x == exit_x && y == exit_y
+            );
+            if !following_exit {
+                continue;
+            }
+            let ux = self.units[i].x;
+            let uy = self.units[i].y;
+            let (nx, ny) = Fx::normalize(exit_x.sub(ux), exit_y.sub(uy));
+            self.intents[i] = MoveIntent {
+                active: true,
+                dir_x: nx,
+                dir_y: ny,
+                target_x: exit_x,
+                target_y: exit_y,
+                is_attacking_move: false,
+            };
+        }
+    }
+
     pub fn step(&mut self) {
         self.events.clear();
         self.tick = self.tick.wrapping_add(1);
@@ -422,10 +452,13 @@ impl Simulation {
             &mut self.next_building_id,
             &mut self.intents,
             &mut self.events,
+            &self.map,
+            &self.obstacles,
         );
 
         self.pathfinder.sync_resource_blocks(&self.resources);
         self.apply_flow_steering();
+        self.apply_building_exit_steering();
 
         step_movement(
             &mut self.units,
@@ -481,6 +514,8 @@ impl Simulation {
                 };
             }
         }
+
+        step_building_exits(&mut self.units, &self.buildings, &mut self.resources);
 
         self.step_construction();
         self.advance_idle_queues();
@@ -573,6 +608,12 @@ impl Simulation {
             mix(u.shield.raw() as u32 as u64);
             mix(u.weapon_cooldown as u64);
             mix(u.facing as u32 as u64);
+            mix(u.exiting_building_id.unwrap_or(0) as u64);
+            mix(u.exit_target_x.raw() as u32 as u64);
+            mix(u.exit_target_y.raw() as u32 as u64);
+            mix(u.exit_ticks_left as u64);
+            mix(order_hash(u.pending_exit_order));
+            mix(u.pending_auto_gather as u64);
             mix(order_hash(u.order));
             mix(u.order_queue.len() as u64);
             for q in &u.order_queue {
@@ -3914,10 +3955,10 @@ mod tests {
             .map(|u| u.id)
             .collect();
         assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
-        for _ in 0..UnitKind::Ranger.cost().train_ticks + 2 {
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
             sim.step();
         }
-        let trained = sim
+        let trained_id = sim
             .units
             .iter()
             .find(|u| {
@@ -3926,7 +3967,10 @@ mod tests {
                     && u.kind == UnitKind::Ranger
                     && !ranger_ids_before.contains(&u.id)
             })
-            .expect("trained ranger");
+            .expect("trained ranger")
+            .id;
+        wait_until_unit_emerged(&mut sim, trained_id);
+        let trained = sim.units.iter().find(|u| u.id == trained_id).unwrap();
         assert!(
             matches!(trained.order, Order::Move { x, y } if x == Fx::from_int(-30) && y == Fx::from_int(6)),
             "newly trained combat unit should follow the building rally, got {:?}",
@@ -3945,10 +3989,10 @@ mod tests {
             .map(|u| u.id)
             .collect();
         assert!(sim.cmd_train_at(0, UnitKind::ScavengerRig as u8, hq_id));
-        for _ in 0..UnitKind::ScavengerRig.cost().train_ticks + 2 {
+        for _ in 0..UnitKind::ScavengerRig.cost().train_ticks {
             sim.step();
         }
-        let new_harvester = sim
+        let new_harvester_id = sim
             .units
             .iter()
             .find(|u| {
@@ -3957,7 +4001,10 @@ mod tests {
                     && u.kind.is_harvester()
                     && !harvesters_before.contains(&u.id)
             })
-            .expect("trained harvester");
+            .expect("trained harvester")
+            .id;
+        wait_until_unit_emerged(&mut sim, new_harvester_id);
+        let new_harvester = sim.units.iter().find(|u| u.id == new_harvester_id).unwrap();
         match new_harvester.order {
             Order::Gather { node_id: nid } => {
                 let assigned = sim.resources.iter().find(|n| n.id == nid).unwrap();
@@ -3969,6 +4016,207 @@ mod tests {
             }
             other => panic!("rallied harvester should gather, got {other:?}"),
         }
+    }
+
+    fn wait_until_unit_emerged(sim: &mut Simulation, unit_id: u32) {
+        for _ in 0..crate::economy::BUILDING_EXIT_TIMEOUT_TICKS + 8 {
+            let done = sim
+                .units
+                .iter()
+                .find(|u| u.id == unit_id)
+                .map(|u| u.alive && !u.is_exiting_building())
+                .unwrap_or(false);
+            if done {
+                return;
+            }
+            sim.step();
+        }
+        panic!("unit {unit_id} did not finish emerging from its production building");
+    }
+
+    #[test]
+    fn test_valkyrie_walks_out_of_strider_gantry() {
+        let mut sim = Simulation::new(0, 2, 1201);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 120;
+        let gantry_id = player_building_id(&sim, BuildingKind::StriderGantry);
+        let gantry = sim.buildings.iter().find(|b| b.id == gantry_id).unwrap();
+        let gx = gantry.x;
+        let gy = gantry.y;
+        let gr = gantry.radius;
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Valkyrie)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
+        for _ in 0..UnitKind::Valkyrie.cost().train_ticks {
+            sim.step();
+        }
+        let valk = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive && u.team == 0 && u.kind == UnitKind::Valkyrie && !before.contains(&u.id)
+            })
+            .expect("trained valkyrie");
+        let valk_id = valk.id;
+        assert_eq!(valk.exiting_building_id, Some(gantry_id));
+        assert!(
+            Fx::within_dist(valk.x.sub(gx), valk.y.sub(gy), gr),
+            "Valkyrie should spawn inside the Strider Gantry bay, dist from gantry too large"
+        );
+        assert!(
+            valk.x > gx,
+            "west-team Valkyrie should spawn toward the +X gantry exit"
+        );
+        assert_eq!(valk.facing, 0);
+
+        let mut last_dist = Fx::len(valk.x.sub(gx), valk.y.sub(gy));
+        let mut walked_out = false;
+        for _ in 0..crate::economy::BUILDING_EXIT_TIMEOUT_TICKS {
+            sim.step();
+            let u = sim.units.iter().find(|u| u.id == valk_id).unwrap();
+            assert!(u.alive, "emerging Valkyrie must not die or despawn");
+            let dist = Fx::len(u.x.sub(gx), u.y.sub(gy));
+            if u.is_exiting_building() {
+                assert!(
+                    dist.0 + 8 >= last_dist.0,
+                    "Valkyrie should walk outward while exiting, dist {} -> {}",
+                    last_dist.to_f32(),
+                    dist.to_f32()
+                );
+            }
+            last_dist = dist;
+            if !u.is_exiting_building() {
+                walked_out = true;
+                assert!(
+                    !Fx::within_dist(
+                        u.x.sub(gx),
+                        u.y.sub(gy),
+                        gr.add(UnitKind::Valkyrie.stats().radius)
+                            .sub(Fx::from_ratio(8, 100))
+                    ),
+                    "Valkyrie should finish outside the gantry collision ring"
+                );
+                break;
+            }
+        }
+        assert!(walked_out, "Valkyrie never cleared the Strider Gantry");
+    }
+
+    #[test]
+    fn test_axiom_harvester_drives_out_of_hq_ramp_and_gathers() {
+        let mut sim = Simulation::new(1, 0, 1202);
+        sim.economies[0].alloy = 400;
+        let hq_id = player_building_id(&sim, BuildingKind::CommandHQ);
+        let hq = sim.buildings.iter().find(|b| b.id == hq_id).unwrap();
+        let hx = hq.x;
+        let hy = hq.y;
+        let hr = hq.radius;
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::FabricatorDrone)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::FabricatorDrone as u8, hq_id));
+        for _ in 0..UnitKind::FabricatorDrone.cost().train_ticks {
+            sim.step();
+        }
+        let drone = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive
+                    && u.team == 0
+                    && u.kind == UnitKind::FabricatorDrone
+                    && !before.contains(&u.id)
+            })
+            .expect("trained fabricator");
+        let drone_id = drone.id;
+        assert_eq!(drone.exiting_building_id, Some(hq_id));
+        assert!(
+            Fx::within_dist(drone.x.sub(hx), drone.y.sub(hy), hr),
+            "Axiom harvester should spawn on the Consensus Spire ramp"
+        );
+        assert!(
+            drone.x > hx,
+            "west-team Axiom harvester should spawn toward the +X HQ ramp"
+        );
+
+        wait_until_unit_emerged(&mut sim, drone_id);
+        let drone = sim.units.iter().find(|u| u.id == drone_id).unwrap();
+        assert!(
+            !Fx::within_dist(
+                drone.x.sub(hx),
+                drone.y.sub(hy),
+                hr.add(UnitKind::FabricatorDrone.stats().radius)
+                    .sub(Fx::from_ratio(8, 100))
+            ),
+            "Axiom harvester should drive clear of the HQ ramp"
+        );
+        match drone.order {
+            Order::Gather { node_id } => {
+                let node = sim.resources.iter().find(|n| n.id == node_id).unwrap();
+                assert!(
+                    node.amount > 0,
+                    "auto-gather should pick a live resource node"
+                );
+            }
+            other => panic!(
+                "Axiom harvester should gather after emerging from the HQ ramp, got {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn test_rally_orders_apply_after_building_exit() {
+        let mut sim = Simulation::new(0, 2, 1203);
+        sim.economies[0].alloy = 400;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+        assert!(sim.cmd_set_rally(0, armory_id, Fx::from_int(-28), Fx::from_int(4), 0));
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
+            sim.step();
+        }
+        let ranger_id = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive && u.team == 0 && u.kind == UnitKind::Ranger && !before.contains(&u.id)
+            })
+            .expect("trained ranger")
+            .id;
+        {
+            let ranger = sim.units.iter().find(|u| u.id == ranger_id).unwrap();
+            assert!(ranger.is_exiting_building());
+            assert!(
+                matches!(ranger.order, Order::Move { x, y } if x == ranger.exit_target_x && y == ranger.exit_target_y),
+                "while emerging, the unit should walk the bay exit first"
+            );
+        }
+        wait_until_unit_emerged(&mut sim, ranger_id);
+        let ranger = sim.units.iter().find(|u| u.id == ranger_id).unwrap();
+        assert!(
+            matches!(ranger.order, Order::Move { x, y } if x == Fx::from_int(-28) && y == Fx::from_int(4)),
+            "rally Move should apply after the unit emerges, got {:?}",
+            ranger.order
+        );
+
+        sim.cmd_attack_move(0, &[ranger_id], Fx::from_int(-20), Fx::from_int(2));
+        assert!(matches!(
+            sim.units.iter().find(|u| u.id == ranger_id).unwrap().order,
+            Order::AttackMove { .. }
+        ));
     }
 
     #[test]
