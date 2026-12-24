@@ -2004,8 +2004,10 @@ export class RtsRenderer {
       } else if (kind === SimEventKind.HarvestPulse) {
         const val = data[off + 7];
         const encoded = Math.round(rad);
-        const faction = encoded >= 10 ? Math.floor(encoded / 10) : -1;
-        const resKind = encoded >= 10 ? encoded % 10 : encoded;
+        // Sim encodes faction*10 + resourceKind. Vanguard is faction 0, so Alloy/Flux/Resonance
+        // arrive as 0/1/2 and must still decode as Vanguard rather than an unknown faction.
+        const faction = Math.floor(encoded / 10);
+        const resKind = encoded % 10;
         const isDropoff = val > 1.5;
         const col =
           resKind === ResourceKind.Alloy
@@ -2014,10 +2016,10 @@ export class RtsRenderer {
               ? 0x32e6ff
               : 0xd85eff;
 
-        if (isDropoff || faction < 0) {
+        if (isDropoff) {
           this.spawnTracer(x, z0 + 0.55, y, tx, z1 + 0.65, ty, col, 0.22);
           this.spawnSparkBurst(tx, z1 + 0.55, ty, col, 3, 2.2, 10);
-        } else if (faction === 0) {
+        } else if (faction === Faction.Vanguard) {
           // Vanguard Scavenger Rig: mechanical drill / siphon bell / Faraday pincer
           if (resKind === ResourceKind.Alloy) {
             this.spawnSparkBurst(tx, z1 + 0.48, ty, 0xffa834, 7, 3.8, 12);
@@ -2029,7 +2031,7 @@ export class RtsRenderer {
             this.triggerLight(tx, z1 + 0.75, ty, 0x32e6ff, 2.0, 0.12);
             this.spawnSparkBurst(tx, z1 + 0.72, ty, 0xe04dff, 5, 2.6, 11);
           }
-        } else if (faction === 1) {
+        } else if (faction === Faction.Axiom) {
           // Axiom Fabricator Drone: laser lattice / induction vortex / harmonic resonance
           if (resKind === ResourceKind.Alloy) {
             this.spawnSparkBurst(tx, z1 + 0.48, ty, 0xffc44d, 4, 1.5, 9);
@@ -2042,7 +2044,7 @@ export class RtsRenderer {
             this.spawnSparkBurst(tx, z1 + 1.10, ty, 0xe04dff, 3, 1.4, 8);
             this.spawnSparkBurst(tx, z1 + 0.85, ty, 0x42ecff, 2, 1.2, 8);
           }
-        } else {
+        } else if (faction === Faction.Xenovir) {
           // Xenovir Spore Forager: corrosive acid / gill-vent siphon / bio-harmonic tendrils
           if (resKind === ResourceKind.Alloy) {
             this.spawnRing(tx, z1 + 0.18, ty, 0.62, 0x28f0c8, 0.40);
