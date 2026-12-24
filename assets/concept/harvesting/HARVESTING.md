@@ -34,7 +34,7 @@
 - **Lore Rationale:** You cannot shovel boiling geothermal plasma into an open dump bed. Vanguard crews swap the drill head for a bolted bell-shaped thermal capture shroud and run pressurized heat-shielded hoses over the roll cage into a field-mounted cryo-tank.
 - **Tool & Cargo Retrofit:** Bolted steel thermal-capture bell clamped directly over the cratered basalt geyser lip; thick corrugated insulated hoses routed over the cab roll cage; cylindrical frosted steel cryo-containment tank with brass valves, round analog pressure gauge, and reinforced electric-cyan sight-glass slits seated in the dump bed.
 - **Visual Breakdown:** Pale ice-cyan frost rimming the tank valves and geyser lip, wispy cyan plasma vapor leaking around the bell seal, glowing cyan hairline fractures radiating across the volcanic basalt.
-- **In-Game VFX / Attachment Spec:** Frosted steel cryo-cylinder (`0x8ea6b8`) with electric-cyan sight-glass strip (`0x30d8ff`) in the dump bed + dark arched siphon pipe over the cab + lowered bell shroud at the front boom while actively siphoning. `HarvestPulse` emits a soft cyan steam ring, rising vapor sparks, and a faint cyan pulse tracer from crater to tank.
+- **In-Game VFX / Attachment Spec:** Frosted steel cryo-cylinder (`0x8ea6b8`) with electric-cyan sight-glass strip (`0x30d8ff`) in the dump bed + dark arched siphon pipe over the cab + lowered bell shroud at the front boom while actively siphoning. `HarvestPulse` emits a soft cyan steam ring and rising vapor sparks.
 
 ### 1.3 Resonance Crystal — *Air-Gapped Faraday Containment & Harmonic Shearing*
 ![Vanguard Scavenger harvesting Resonance Crystal](vanguard_harvest_resonance.jpg)
@@ -42,7 +42,7 @@
 - **Lore Rationale:** Following *Era III*'s air-gapped survival doctrine, Vanguard handles levitating harmonic crystals inside raw **copper-mesh Faraday cages** to dampen electromagnetic arcs and prevent runaway interference with analog cab electronics.
 - **Tool & Cargo Retrofit:** Front hydraulic boom swapped to a rugged copper-coil Faraday grappling pincer paired with a cyan plasma-cutter tip shearing a floating shard free; bolted industrial copper-mesh Faraday containment cage mounted inside the dump bed holding hovering vivid-magenta crystal shards.
 - **Visual Breakdown:** Vivid magenta-amethyst glow reflecting across the scuffed white armor and hazard chevrons, crackling purple-violet arcs between the sheared shard and levitating central spire, crisp cyan pinpoint flash at the cutter tip.
-- **In-Game VFX / Attachment Spec:** Copper-bronze wireframe Faraday cage (`0xb86f3c`) enclosing floating vivid-magenta crystal prisms (`0xe04dff`) in the dump bed + copper-coil grapple ring at the front boom while actively shearing. `HarvestPulse` emits a crisp cyan cutter flash, crackling magenta grounding tracer, and violet sparks.
+- **In-Game VFX / Attachment Spec:** Copper-bronze wireframe Faraday cage (`0xb86f3c`) enclosing floating vivid-magenta crystal prisms (`0xe04dff`) in the dump bed + copper-coil grapple ring at the front boom while actively shearing. `HarvestPulse` emits a crisp cyan cutter flash and violet sparks.
 
 ---
 

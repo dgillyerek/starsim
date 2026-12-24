@@ -118,7 +118,6 @@ interface UnitVisual {
       resonanceCage: THREE.Object3D;
       resonanceShards: THREE.Object3D[];
       resonanceGrapple: THREE.Object3D;
-      resonanceBeam: THREE.Mesh;
     };
     axiom?: {
       ferriteHalo: THREE.Object3D;
@@ -635,6 +634,21 @@ export class RtsRenderer {
     if (mat instanceof THREE.MeshStandardMaterial) {
       // Keep GLTFLoader emissiveIntensity / normalScale; only tune IBL response.
       mat.envMapIntensity = envMapIntensity;
+    }
+  }
+
+  /** Lift resource-node albedo/emissive ~15% so dark rock bases read against terrain. */
+  private brightenResourceNodeMaterial(mat: THREE.Material): void {
+    const brightness = 1.15;
+    if (mat instanceof THREE.MeshStandardMaterial) {
+      mat.color.multiplyScalar(brightness);
+      if (mat.emissiveIntensity > 0 && mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.001) {
+        mat.emissiveIntensity *= brightness;
+      }
+      return;
+    }
+    if ('color' in mat && (mat as THREE.MeshBasicMaterial).color instanceof THREE.Color) {
+      (mat as THREE.MeshBasicMaterial).color.multiplyScalar(brightness);
     }
   }
 
@@ -1430,13 +1444,19 @@ export class RtsRenderer {
     await Promise.all(
       Object.entries(RESOURCE_MODEL_PATHS).map(async ([key, url]) => {
         const gltf = await this.loadGltf(url);
+        const seenMats = new Set<THREE.Material>();
         gltf.scene.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
             m.castShadow = true;
             m.receiveShadow = true;
             const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) this.calibrateLoadedPbrMaterial(mat, 1.28);
+            for (const mat of mats) {
+              if (seenMats.has(mat)) continue;
+              seenMats.add(mat);
+              this.calibrateLoadedPbrMaterial(mat, 1.28);
+              this.brightenResourceNodeMaterial(mat);
+            }
           }
         });
         this.resourcePrefabs.set(Number(key), gltf.scene);
@@ -1990,10 +2010,8 @@ export class RtsRenderer {
           } else if (resKind === ResourceKind.Flux) {
             this.spawnRing(tx, z1 + 0.28, ty, 0.85, 0x4ceeff, 0.42);
             this.spawnSparkBurst(tx, z1 + 0.55, ty, 0x32e6ff, 4, 1.8, 9);
-            this.spawnTracer(tx, z1 + 0.45, ty, x, z0 + 0.72, y, 0x30d8ff, 0.28);
           } else {
             this.triggerLight(tx, z1 + 0.75, ty, 0x32e6ff, 2.0, 0.12);
-            this.spawnTracer(x, z0 + 0.52, y, tx, z1 + 0.72, ty, 0xe04dff, 0.24);
             this.spawnSparkBurst(tx, z1 + 0.72, ty, 0xe04dff, 5, 2.6, 11);
           }
         } else if (faction === 1) {
@@ -2396,8 +2414,6 @@ export class RtsRenderer {
       resonanceGrapple.visible = false;
       model.add(rClone);
 
-      const resonanceBeam = mkLocalBeam(0xe04dff, 0.028, 0.9);
-
       harvesterRig = {
         vanguard: {
           ferriteCargo,
@@ -2409,7 +2425,6 @@ export class RtsRenderer {
           resonanceCage,
           resonanceShards,
           resonanceGrapple,
-          resonanceBeam,
         },
       };
     } else if (kind === UnitKind.FabricatorDrone) {
@@ -3029,21 +3044,6 @@ export class RtsRenderer {
           }
           if (isActive && resCode === 3) {
             harvPitchZ = 0.03 + Math.sin(elapsedSec * 4 + id) * 0.02;
-            const rail = anchor(1.36, 0.44, 0);
-            const target = foundNode
-              ? worldToModelLocal(
-                  foundNode.x,
-                  foundNode.z + 0.85 * foundNode.radius,
-                  foundNode.y,
-                  harvOffsetX,
-                  harvOffsetY,
-                  harvPitchZ,
-                  harvYawExtra,
-                )
-              : new THREE.Vector3(1.2, 0.72, 0);
-            placeBeam(v.resonanceBeam, rail.x, rail.y, rail.z, target.x, target.y, target.z);
-          } else {
-            v.resonanceBeam.visible = false;
           }
         } else if (vis.harvesterRig.axiom) {
           const a = vis.harvesterRig.axiom;
@@ -3650,6 +3650,8 @@ export class RtsRenderer {
         roughness: 0.28,
         metalness: 0.65,
       });
+      this.brightenResourceNodeMaterial(matRock);
+      this.brightenResourceNodeMaterial(matGold);
       const plinth = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.05, 0.24, 7), matRock);
       plinth.position.y = 0.12;
       plinth.receiveShadow = true;
@@ -3674,6 +3676,8 @@ export class RtsRenderer {
         roughness: 0.15,
         metalness: 0.1,
       });
+      this.brightenResourceNodeMaterial(matRim);
+      this.brightenResourceNodeMaterial(matGlow);
       const crater = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.78, radius * 1.02, 0.36, 8), matRim);
       crater.position.y = 0.18;
       crater.castShadow = true;
@@ -3698,6 +3702,9 @@ export class RtsRenderer {
         metalness: 0.45,
       });
       const matHalo = new THREE.MeshBasicMaterial({ color: 0xffd269, transparent: true, opacity: 0.85 });
+      this.brightenResourceNodeMaterial(matBase);
+      this.brightenResourceNodeMaterial(matCrys);
+      this.brightenResourceNodeMaterial(matHalo);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.86, radius * 1.04, 0.28, 6), matBase);
       base.position.y = 0.14;
       base.receiveShadow = true;
