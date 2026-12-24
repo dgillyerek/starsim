@@ -101,26 +101,12 @@ pub fn find_nearest_non_depleted_node(
 pub const HARVEST_CLUSTER_RADIUS: Fx = Fx::from_int(12);
 
 /// Distance at which a harvester of `kind` counts as attached to `node`.
+/// Live nodes are solid at `node.radius` (matching the rendered mound), so
+/// harvesters mine from the outer rim: node radius + hull + a small slack.
 pub fn attach_radius(kind: UnitKind, node: &ResourceNode) -> Fx {
-    let nr = node.radius;
-    match kind {
-        UnitKind::ScavengerRig => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(65, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(36, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(55, 100)),
-        },
-        UnitKind::FabricatorDrone => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(33, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(94, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(107, 100)),
-        },
-        UnitKind::SporeForager => match node.kind {
-            ResourceKind::Flux => Fx::from_ratio(26, 100),
-            ResourceKind::Alloy => nr.add(Fx::from_ratio(31, 100)),
-            ResourceKind::Resonance => nr.add(Fx::from_ratio(39, 100)),
-        },
-        _ => nr.add(kind.stats().radius),
-    }
+    node.radius
+        .add(kind.stats().radius)
+        .add(Fx::from_ratio(22, 100))
 }
 
 pub fn release_harvester_claim(nodes: &mut [ResourceNode], unit_id: u32) {

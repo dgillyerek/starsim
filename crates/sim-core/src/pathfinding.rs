@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use crate::fixed::Fx;
 use crate::map::MapData;
 use crate::terrain::{diag_v, in_diagonal_bridge};
-use crate::types::Unit;
+use crate::types::{ResourceNode, Unit};
 
 const MAX_CACHED_FIELDS: usize = 24;
 const INF_DIST: u32 = u32::MAX / 4;
@@ -21,6 +21,70 @@ const DIAG_COST: u32 = 14;
 const DESIRED_CLEARANCE: u16 = 4;
 const CLEARANCE_PENALTY: u32 = 7;
 const DENSITY_WEIGHT: i32 = 180;
+
+/// Slack so a harvester parked on the rim still occupies a walkable nav cell.
+const RESOURCE_NAV_PAD: Fx = Fx::from_ratio(8, 100);
+
+#[derive(Copy, Clone)]
+struct ResourceBlock {
+    x: Fx,
+    y: Fx,
+    radius: Fx,
+}
+
+fn live_resource_blocks(resources: &[ResourceNode]) -> Vec<ResourceBlock> {
+    let mut blocks = Vec::with_capacity(resources.len());
+    for n in resources {
+        if n.amount > 0 {
+            blocks.push(ResourceBlock {
+                x: n.x,
+                y: n.y,
+                radius: n.radius,
+            });
+        }
+    }
+    blocks
+}
+
+fn resource_signature(blocks: &[ResourceBlock]) -> u64 {
+    let mut sig = 0xcbf29ce484222325u64;
+    for b in blocks {
+        sig ^= b.x.0 as u32 as u64;
+        sig = sig.wrapping_mul(0x100000001b3);
+        sig ^= b.y.0 as u32 as u64;
+        sig = sig.wrapping_mul(0x100000001b3);
+        sig ^= b.radius.0 as u32 as u64;
+        sig = sig.wrapping_mul(0x100000001b3);
+    }
+    sig ^ (blocks.len() as u64)
+}
+
+fn nav_cell_overlaps_circle(map: &MapData, nx: usize, ny: usize, block: &ResourceBlock) -> bool {
+    // Block by cell center so rim lanes beside a tight mineral arc stay open
+    // for harvesters, while PBD still enforces the true circular footprint.
+    let (wx, wy) = map.nav_cell_center(nx, ny);
+    Fx::within_dist(
+        wx.sub(block.x),
+        wy.sub(block.y),
+        block.radius.add(RESOURCE_NAV_PAD),
+    )
+}
+
+fn segment_hits_circle(x0: Fx, y0: Fx, x1: Fx, y1: Fx, block: &ResourceBlock) -> bool {
+    let dx = x1.sub(x0);
+    let dy = y1.sub(y0);
+    let fx = x0.sub(block.x);
+    let fy = y0.sub(block.y);
+    let a = dx.mul(dx).add(dy.mul(dy));
+    if a.0 <= 0 {
+        return Fx::within_dist(fx, fy, block.radius);
+    }
+    let fd = fx.mul(dx).add(fy.mul(dy));
+    let t = fd.neg().div(a).clamp(Fx::ZERO, Fx::ONE);
+    let px = x0.add(dx.mul(t));
+    let py = y0.add(dy.mul(t));
+    Fx::within_dist(px.sub(block.x), py.sub(block.y), block.radius)
+}
 
 const DIRS_8: [(i32, i32, u32); 8] = [
     (1, 0, ORTHO_COST),
@@ -67,7 +131,7 @@ impl NavLayer {
         self.in_bounds(nx, ny) && self.walkable[self.idx(nx as usize, ny as usize)] != 0
     }
 
-    fn rebuild(&mut self, map: &MapData) {
+    fn rebuild(&mut self, map: &MapData, resources: &[ResourceBlock]) {
         let w = map.nav_width();
         let h = map.nav_height();
         let total = w * h;
@@ -87,7 +151,23 @@ impl NavLayer {
                 };
             }
         }
+        // Clearance stays terrain/building based so mineral rims do not look
+        // like cliff lips and pull harvesters onto long detours.
         self.recompute_clearance();
+        for ny in 0..h {
+            for nx in 0..w {
+                let i = self.idx(nx, ny);
+                if self.walkable[i] == 0 {
+                    continue;
+                }
+                for block in resources {
+                    if nav_cell_overlaps_circle(map, nx, ny, block) {
+                        self.walkable[i] = 0;
+                        break;
+                    }
+                }
+            }
+        }
         self.version = map.version;
     }
 
@@ -301,6 +381,8 @@ pub struct FlowFieldCache {
     fields: Vec<FlowField>,
     clock: u64,
     nav: NavLayer,
+    resource_blocks: Vec<ResourceBlock>,
+    resource_sig: u64,
 }
 
 impl Default for FlowFieldCache {
@@ -315,17 +397,34 @@ impl FlowFieldCache {
             fields: Vec::with_capacity(MAX_CACHED_FIELDS),
             clock: 0,
             nav: NavLayer::new(),
+            resource_blocks: Vec::new(),
+            resource_sig: 0,
         }
     }
 
     pub fn clear(&mut self) {
         self.fields.clear();
         self.nav.version = 0;
+        self.resource_blocks.clear();
+        self.resource_sig = 0;
     }
 
-    pub fn begin_tick(&mut self, map: &MapData, units: &[Unit]) {
+    pub fn begin_tick(&mut self, map: &MapData, units: &[Unit], resources: &[ResourceNode]) {
+        self.sync_resource_blocks(resources);
         self.ensure_nav(map);
         self.nav.splat_density(map, units);
+    }
+
+    /// Refresh live mineral footprints after harvest depletion this tick.
+    pub fn sync_resource_blocks(&mut self, resources: &[ResourceNode]) {
+        let blocks = live_resource_blocks(resources);
+        let sig = resource_signature(&blocks);
+        if sig != self.resource_sig {
+            self.resource_blocks = blocks;
+            self.resource_sig = sig;
+            self.nav.version = 0;
+            self.fields.clear();
+        }
     }
 
     fn ensure_nav(&mut self, map: &MapData) {
@@ -333,9 +432,35 @@ impl FlowFieldCache {
             || self.nav.width != map.nav_width()
             || self.nav.height != map.nav_height()
         {
-            self.nav.rebuild(map);
+            self.nav.rebuild(map, &self.resource_blocks);
             self.fields.clear();
         }
+    }
+
+    fn segment_hits_foreign_resource(
+        &self,
+        x0: Fx,
+        y0: Fx,
+        x1: Fx,
+        y1: Fx,
+        tx: Fx,
+        ty: Fx,
+    ) -> bool {
+        for block in &self.resource_blocks {
+            // Approaching a node's own rim is allowed; other patches stay solid.
+            if Fx::within_dist(tx.sub(block.x), ty.sub(block.y), block.radius.add(Fx::ONE)) {
+                continue;
+            }
+            let inflated = ResourceBlock {
+                x: block.x,
+                y: block.y,
+                radius: block.radius.add(Fx::from_ratio(6, 10)),
+            };
+            if segment_hits_circle(x0, y0, x1, y1, &inflated) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn resolve_world_collision(&mut self, map: &MapData, x: Fx, y: Fx, radius: Fx) -> (Fx, Fx) {
@@ -373,7 +498,10 @@ impl FlowFieldCache {
         // Local seek: harvest, deposit, and construction all finish inside a
         // few units of a node or building whose center cell is blocked.
         let dist = Fx::len(tx.sub(ux), ty.sub(uy));
-        if dist <= Fx::from_int(7) && map.terrain_segment_clear(ux, uy, tx, ty) {
+        if dist <= Fx::from_int(7)
+            && map.terrain_segment_clear(ux, uy, tx, ty)
+            && !self.segment_hits_foreign_resource(ux, uy, tx, ty, tx, ty)
+        {
             return self.finish_dir(map, ux, uy, tx.sub(ux), ty.sub(uy), unit_id, stuck_ticks);
         }
 
@@ -385,7 +513,7 @@ impl FlowFieldCache {
             return self.finish_dir(map, ux, uy, tx.sub(ux), ty.sub(uy), unit_id, stuck_ticks);
         }
 
-        let (goal_nx, goal_ny) = find_nearest_walkable(&self.nav, tnx, tny);
+        let (goal_nx, goal_ny) = find_approach_walkable(&self.nav, tnx, tny, unx, uny);
         self.clock = self.clock.wrapping_add(1);
         let clock = self.clock;
 
@@ -514,6 +642,42 @@ impl FlowFieldCache {
         let (nx, ny) = map.world_to_nav(x, y);
         self.nav.clearance_at(nx, ny)
     }
+}
+
+fn find_approach_walkable(
+    nav: &NavLayer,
+    gx: i32,
+    gy: i32,
+    from_nx: i32,
+    from_ny: i32,
+) -> (i32, i32) {
+    if nav.is_walkable(gx, gy) {
+        return (gx, gy);
+    }
+    for radius in 1..=12i32 {
+        let mut best: Option<(i32, i32, i32)> = None;
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                if dx.abs() != radius && dy.abs() != radius {
+                    continue;
+                }
+                let nx = gx + dx;
+                let ny = gy + dy;
+                if !nav.is_walkable(nx, ny) {
+                    continue;
+                }
+                let d = (nx - from_nx).abs() + (ny - from_ny).abs();
+                match best {
+                    Some((_, _, best_d)) if d >= best_d => {}
+                    _ => best = Some((nx, ny, d)),
+                }
+            }
+        }
+        if let Some((nx, ny, _)) = best {
+            return (nx, ny);
+        }
+    }
+    find_nearest_walkable(nav, gx, gy)
 }
 
 fn find_nearest_walkable(nav: &NavLayer, gx: i32, gy: i32) -> (i32, i32) {
