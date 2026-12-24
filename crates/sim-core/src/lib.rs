@@ -318,7 +318,12 @@ impl Simulation {
                 continue;
             }
             let u = &self.units[i];
-            if u.kind.hovers() || u.pounce_ticks > 0 {
+            if u.pounce_ticks > 0 {
+                continue;
+            }
+            // Hover combat units still fly cliffs, but hover harvesters must
+            // route around solid mineral footprints like ground workers.
+            if u.kind.hovers() && !u.kind.is_harvester() {
                 continue;
             }
             let (dx, dy) = self.pathfinder.flow_direction_for_unit(
@@ -384,7 +389,8 @@ impl Simulation {
         }
 
         self.grid.rebuild(&self.units);
-        self.pathfinder.begin_tick(&self.map, &self.units);
+        self.pathfinder
+            .begin_tick(&self.map, &self.units, &self.resources);
 
         step_combat_and_orders(
             self.tick,
@@ -418,6 +424,7 @@ impl Simulation {
             &mut self.events,
         );
 
+        self.pathfinder.sync_resource_blocks(&self.resources);
         self.apply_flow_steering();
 
         step_movement(
@@ -426,6 +433,7 @@ impl Simulation {
             &mut self.grid,
             &self.obstacles,
             &self.buildings,
+            &self.resources,
             &self.economies,
             &self.tuning,
             &mut self.scratch_neighbors,
@@ -2498,8 +2506,10 @@ mod tests {
         sim.units.clear();
         sim.obstacles.clear();
         sim.buildings.clear();
+        sim.resources.clear();
         sim.projectiles.clear();
         sim.intents.clear();
+        sim.pathfinder.clear();
         sim
     }
 
@@ -4349,5 +4359,247 @@ mod tests {
                 id
             );
         }
+    }
+
+    fn assert_units_clear_of_live_resources(sim: &Simulation) {
+        for u in &sim.units {
+            if !u.alive {
+                continue;
+            }
+            let ur = u.kind.stats().radius;
+            for n in &sim.resources {
+                if n.amount <= 0 {
+                    continue;
+                }
+                let min_r = n.radius.add(ur).sub(Fx::from_ratio(4, 100));
+                assert!(
+                    !Fx::within_dist(u.x.sub(n.x), u.y.sub(n.y), min_r),
+                    "unit {} {:?} overlapped live resource {} at tick {} (dist {:.3} < {:.3})",
+                    u.id,
+                    u.kind,
+                    n.id,
+                    sim.tick,
+                    Fx::len(u.x.sub(n.x), u.y.sub(n.y)).to_f32(),
+                    n.radius.add(ur).to_f32()
+                );
+            }
+        }
+    }
+
+    fn push_resource_node(sim: &mut Simulation, x: Fx, y: Fx, radius: Fx) -> u32 {
+        let id = 9000 + sim.resources.len() as u32;
+        sim.resources.push(ResourceNode {
+            id,
+            kind: types::ResourceKind::Alloy,
+            x,
+            y,
+            z: terrain_height(x, y),
+            radius,
+            amount: 1500,
+            max_amount: 1500,
+            claimed_by_building: None,
+            occupied_by: None,
+        });
+        id
+    }
+
+    #[test]
+    fn test_unit_routes_around_resource_node_without_overlap() {
+        let mut sim = isolate_path_sim();
+        let nx = Fx::from_int(-40);
+        let ny = Fx::from_int(12);
+        let radius = Fx::from_ratio(78, 100);
+        push_resource_node(&mut sim, nx, ny, radius);
+
+        let start_x = Fx::from_int(-36);
+        let goal_x = Fx::from_int(-44);
+        let id = 70;
+        sim.units.push(Unit::new(
+            id,
+            0,
+            UnitKind::Ranger,
+            start_x,
+            ny,
+            terrain_height(start_x, ny),
+            0,
+        ));
+        sim.intents.resize(sim.units.len(), empty_intent());
+        sim.cmd_move(0, &[id], goal_x, ny);
+
+        let ur = UnitKind::Ranger.stats().radius;
+        let mut arrived = false;
+        for _ in 0..900 {
+            sim.step();
+            assert_units_clear_of_live_resources(&sim);
+            let u = sim.units.iter().find(|u| u.id == id).unwrap();
+            if Fx::within_dist(u.x.sub(goal_x), u.y.sub(ny), Fx::from_ratio(8, 10)) {
+                arrived = true;
+                break;
+            }
+        }
+        assert!(arrived, "ranger should route around the mineral mound");
+        let u = sim.units.iter().find(|u| u.id == id).unwrap();
+        assert!(
+            !Fx::within_dist(u.x.sub(nx), u.y.sub(ny), radius.add(ur)),
+            "ranger finished inside the resource footprint"
+        );
+    }
+
+    #[test]
+    fn test_cargo_harvester_routes_around_resource_node() {
+        let mut sim = Simulation::new(0, 2, 31);
+        clear_units_and_occupancy(&mut sim);
+        let node = sim
+            .resources
+            .iter()
+            .find(|n| n.kind == types::ResourceKind::Alloy && n.x.0 < 0)
+            .unwrap()
+            .clone();
+        // Park the loaded harvester on the far side of the alloy crescent so the
+        // HQ return lane runs through the mineral mound.
+        let hx = node.x.sub(Fx::from_int(3));
+        let hy = node.y;
+        push_harvester(&mut sim, 80, UnitKind::ScavengerRig, hx, hy);
+        {
+            let u = sim.units.iter_mut().find(|u| u.id == 80).unwrap();
+            u.order = Order::Gather { node_id: node.id };
+            u.harvest_node_id = Some(node.id);
+            u.carry_kind = Some(types::ResourceKind::Alloy);
+            u.carry_amount = 14;
+        }
+        sim.cmd_gather(0, &[80], node.id);
+        {
+            let u = sim.units.iter_mut().find(|u| u.id == 80).unwrap();
+            u.carry_kind = Some(types::ResourceKind::Alloy);
+            u.carry_amount = 14;
+        }
+
+        let start_alloy = sim.economies[0].alloy;
+        let mut delivered = false;
+        for _ in 0..900 {
+            sim.step();
+            assert_units_clear_of_live_resources(&sim);
+            if sim.economies[0].alloy > start_alloy {
+                delivered = true;
+                break;
+            }
+        }
+        assert!(
+            delivered,
+            "cargo harvester should route around minerals and deposit at the HQ"
+        );
+    }
+
+    #[test]
+    fn test_harvesters_work_tight_resource_arcs_all_factions() {
+        let matchups = [(0u32, 2u32), (1, 0), (2, 1)];
+        for (pf, ef) in matchups {
+            let mut sim = Simulation::new(pf, ef, 41 + pf);
+            let start_alloy = sim.economies[0].alloy;
+            let mut mined = false;
+            let mut returned = false;
+            for _ in 0..1200 {
+                sim.step();
+                assert_units_clear_of_live_resources(&sim);
+                if sim
+                    .units
+                    .iter()
+                    .any(|u| u.alive && u.team == 0 && u.kind.is_harvester() && u.harvest_ticks > 0)
+                {
+                    mined = true;
+                }
+                if sim.economies[0].alloy > start_alloy {
+                    returned = true;
+                }
+                if mined && returned {
+                    break;
+                }
+            }
+            assert!(
+                mined,
+                "faction {pf} harvesters should attach and mine a node in the arc"
+            );
+            assert!(
+                returned,
+                "faction {pf} harvesters should return cargo without getting stuck"
+            );
+
+            // Every live node in the west arc must remain reachable.
+            clear_units_and_occupancy(&mut sim);
+            let harvester = UnitKind::harvester_for(sim.player_faction);
+            let west_ids: Vec<u32> = sim
+                .resources
+                .iter()
+                .filter(|n| {
+                    n.amount > 0 && n.x.0 < Fx::from_int(-35).0 && n.x.0 > Fx::from_int(-58).0
+                })
+                .map(|n| n.id)
+                .collect();
+            assert!(
+                west_ids.len() >= 4,
+                "west base should keep a packed resource arc"
+            );
+            for (i, nid) in west_ids.iter().enumerate() {
+                let uid = 200 + i as u32;
+                // Start on the basin side of the HQ so the worker paths around the packed arc.
+                push_harvester(&mut sim, uid, harvester, Fx::from_int(-40), Fx::ZERO);
+                sim.cmd_gather(0, &[uid], *nid);
+                let mut attached = false;
+                for _ in 0..900 {
+                    sim.step();
+                    assert_units_clear_of_live_resources(&sim);
+                    if sim.units.iter().any(|u| {
+                        u.id == uid && u.harvest_ticks > 0 && u.harvest_node_id == Some(*nid)
+                    }) {
+                        attached = true;
+                        break;
+                    }
+                }
+                assert!(
+                    attached,
+                    "faction {pf} harvester could not reach west node {nid}"
+                );
+                clear_units_and_occupancy(&mut sim);
+            }
+        }
+    }
+
+    #[test]
+    fn test_depleted_resource_node_stops_blocking_movement() {
+        let mut sim = isolate_path_sim();
+        let nx = Fx::from_int(-40);
+        let ny = Fx::from_int(12);
+        let radius = Fx::from_ratio(78, 100);
+        let nid = push_resource_node(&mut sim, nx, ny, radius);
+        if let Some(node) = sim.resources.iter_mut().find(|n| n.id == nid) {
+            node.amount = 0;
+        }
+
+        let id = 90;
+        sim.units.push(Unit::new(
+            id,
+            0,
+            UnitKind::Ranger,
+            nx.sub(Fx::from_int(3)),
+            ny,
+            terrain_height(nx.sub(Fx::from_int(3)), ny),
+            0,
+        ));
+        sim.intents.resize(sim.units.len(), empty_intent());
+        sim.cmd_move(0, &[id], nx, ny);
+
+        let mut crossed = false;
+        for _ in 0..600 {
+            sim.step();
+            let u = sim.units.iter().find(|u| u.id == id).unwrap();
+            if Fx::within_dist(u.x.sub(nx), u.y.sub(ny), Fx::from_ratio(50, 100)) {
+                crossed = true;
+                break;
+            }
+        }
+        assert!(
+            crossed,
+            "units should walk through a depleted resource node's former footprint"
+        );
     }
 }

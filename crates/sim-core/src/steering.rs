@@ -4,8 +4,8 @@ use crate::pathfinding::FlowFieldCache;
 use crate::spatial::SpatialGrid;
 use crate::terrain::{resolve_cliff_collision, slide_tangential, terrain_height};
 use crate::types::{
-    AttackPhase, Building, Obstacle, Order, TeamEconomy, TuningParams, Unit, ARENA_HALF_H,
-    ARENA_HALF_W, DT,
+    AttackPhase, Building, Obstacle, Order, ResourceNode, TeamEconomy, TuningParams, Unit,
+    ARENA_HALF_H, ARENA_HALF_W, DT,
 };
 
 #[derive(Copy, Clone)]
@@ -31,6 +31,30 @@ fn inv_mass(unit: &Unit, intent: &MoveIntent) -> Fx {
     }
 }
 
+fn push_out_of_circle(
+    nx: Fx,
+    ny: Fx,
+    prev_x: Fx,
+    prev_y: Fx,
+    cx: Fx,
+    cy: Fx,
+    min_r: Fx,
+) -> (Fx, Fx) {
+    let dx = nx.sub(cx);
+    let dy = ny.sub(cy);
+    if !Fx::within_dist(dx, dy, min_r) {
+        return (nx, ny);
+    }
+    let d = Fx::len(dx, dy);
+    let (rx, ry) = if d.0 <= 2 {
+        (cx.add(min_r), cy)
+    } else {
+        let push = min_r.sub(d);
+        (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
+    };
+    slide_tangential(prev_x, prev_y, nx, ny, rx, ry)
+}
+
 fn resolve_static_contacts(
     x: Fx,
     y: Fx,
@@ -43,46 +67,42 @@ fn resolve_static_contacts(
     pathfinder: &mut FlowFieldCache,
     obstacles: &[Obstacle],
     buildings: &[Building],
+    resources: &[ResourceNode],
 ) -> (Fx, Fx) {
     let mut nx = x;
     let mut ny = y;
 
     for obs in obstacles {
-        let dx = nx.sub(obs.x);
-        let dy = ny.sub(obs.y);
-        let min_r = obs.radius.add(radius);
-        if Fx::within_dist(dx, dy, min_r) {
-            let d = Fx::len(dx, dy);
-            let (rx, ry) = if d.0 <= 2 {
-                (obs.x.add(min_r), obs.y)
-            } else {
-                let push = min_r.sub(d);
-                (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
-            };
-            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
-            nx = sx;
-            ny = sy;
-        }
+        let (sx, sy) =
+            push_out_of_circle(nx, ny, prev_x, prev_y, obs.x, obs.y, obs.radius.add(radius));
+        nx = sx;
+        ny = sy;
     }
     for b in buildings {
         if !b.alive {
             continue;
         }
-        let dx = nx.sub(b.x);
-        let dy = ny.sub(b.y);
-        let min_r = b.radius.add(radius);
-        if Fx::within_dist(dx, dy, min_r) {
-            let d = Fx::len(dx, dy);
-            let (rx, ry) = if d.0 <= 2 {
-                (b.x.add(min_r), b.y)
-            } else {
-                let push = min_r.sub(d);
-                (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
-            };
-            let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
-            nx = sx;
-            ny = sy;
+        let (sx, sy) = push_out_of_circle(nx, ny, prev_x, prev_y, b.x, b.y, b.radius.add(radius));
+        nx = sx;
+        ny = sy;
+    }
+    // Live mineral / gas / crystal footprints are hard solids at the rendered
+    // mound radius. Depleted nodes drop out so units can cross the cleared pad.
+    for node in resources {
+        if node.amount <= 0 {
+            continue;
         }
+        let (sx, sy) = push_out_of_circle(
+            nx,
+            ny,
+            prev_x,
+            prev_y,
+            node.x,
+            node.y,
+            node.radius.add(radius),
+        );
+        nx = sx;
+        ny = sy;
     }
 
     if !hovers && !pouncing {
@@ -101,11 +121,47 @@ fn resolve_static_contacts(
         }
     }
 
+    // Sequential slides can shove a unit from one solid into another. Finish
+    // with hard radial push-outs so the resolved pose sits outside every live
+    // resource, building, and obstacle.
+    for _ in 0..4 {
+        for obs in obstacles {
+            (nx, ny) = push_out_of_circle_hard(nx, ny, obs.x, obs.y, obs.radius.add(radius));
+        }
+        for b in buildings {
+            if !b.alive {
+                continue;
+            }
+            (nx, ny) = push_out_of_circle_hard(nx, ny, b.x, b.y, b.radius.add(radius));
+        }
+        for node in resources {
+            if node.amount <= 0 {
+                continue;
+            }
+            (nx, ny) = push_out_of_circle_hard(nx, ny, node.x, node.y, node.radius.add(radius));
+        }
+    }
+
     let lim_x = ARENA_HALF_W.sub(radius);
     let lim_y = ARENA_HALF_H.sub(radius);
     nx = nx.clamp(lim_x.neg(), lim_x);
     ny = ny.clamp(lim_y.neg(), lim_y);
     (nx, ny)
+}
+
+fn push_out_of_circle_hard(nx: Fx, ny: Fx, cx: Fx, cy: Fx, min_r: Fx) -> (Fx, Fx) {
+    let dx = nx.sub(cx);
+    let dy = ny.sub(cy);
+    if !Fx::within_dist(dx, dy, min_r) {
+        return (nx, ny);
+    }
+    let d = Fx::len(dx, dy);
+    if d.0 <= 2 {
+        (cx.add(min_r), cy)
+    } else {
+        let push = min_r.sub(d);
+        (nx.add(dx.mul(push).div(d)), ny.add(dy.mul(push).div(d)))
+    }
 }
 
 /// Integrate desired velocity, then run a deterministic PBD crowd solve with
@@ -116,6 +172,7 @@ pub fn step_movement(
     grid: &mut SpatialGrid,
     obstacles: &[Obstacle],
     buildings: &[Building],
+    resources: &[ResourceNode],
     economies: &[TeamEconomy],
     tuning: &TuningParams,
     scratch_neighbors: &mut Vec<usize>,
@@ -183,6 +240,30 @@ pub fn step_movement(
                 let dx = u.x.sub(obs.x);
                 let dy = u.y.sub(obs.y);
                 let avoid_r = obs.radius.add(stats.radius).add(Fx::from_ratio(9, 10));
+                if Fx::within_dist(dx, dy, avoid_r) {
+                    let dist = Fx::len(dx, dy).max(Fx::from_ratio(1, 10));
+                    let nx = dx.div(dist);
+                    let ny = dy.div(dist);
+                    let t1x = ny.neg();
+                    let t1y = nx;
+                    let dot = t1x.mul(intents[i].dir_x).add(t1y.mul(intents[i].dir_y));
+                    let (tx, ty) = if dot.0 >= 0 {
+                        (t1x, t1y)
+                    } else {
+                        (ny, nx.neg())
+                    };
+                    let slide = scaled_speed.mul(Fx::from_ratio(45, 100));
+                    total_vx = total_vx.add(tx.mul(slide));
+                    total_vy = total_vy.add(ty.mul(slide));
+                }
+            }
+            for node in resources {
+                if node.amount <= 0 {
+                    continue;
+                }
+                let dx = u.x.sub(node.x);
+                let dy = u.y.sub(node.y);
+                let avoid_r = node.radius.add(stats.radius).add(Fx::from_ratio(9, 10));
                 if Fx::within_dist(dx, dy, avoid_r) {
                     let dist = Fx::len(dx, dy).max(Fx::from_ratio(1, 10));
                     let nx = dx.div(dist);
@@ -280,6 +361,7 @@ pub fn step_movement(
                 pathfinder,
                 obstacles,
                 buildings,
+                resources,
             );
             units[i].x = nx;
             units[i].y = ny;
@@ -320,6 +402,41 @@ pub fn step_movement(
                 u.stuck_ticks = u.stuck_ticks.saturating_add(1);
             }
             if u.stuck_ticks > 48 {
+                // Orbit the nearest live mineral so a worker wedged on a
+                // neighbor's rim can slide around to its assigned node.
+                let mut nearest: Option<(Fx, Fx, Fx)> = None;
+                let mut nearest_d2 = i64::MAX;
+                for node in resources {
+                    if node.amount <= 0 {
+                        continue;
+                    }
+                    let dx = u.x.sub(node.x);
+                    let dy = u.y.sub(node.y);
+                    let reach = node.radius.add(stats.radius).add(Fx::from_ratio(55, 100));
+                    if !Fx::within_dist(dx, dy, reach) {
+                        continue;
+                    }
+                    let d2 = Fx::dist_sq_i64(dx, dy);
+                    if d2 < nearest_d2 {
+                        nearest_d2 = d2;
+                        nearest = Some((node.x, node.y, node.radius));
+                    }
+                }
+                if let Some((nx0, ny0, _)) = nearest {
+                    let rx = u.x.sub(nx0);
+                    let ry = u.y.sub(ny0);
+                    let (tx, ty) = Fx::normalize(ry.neg(), rx);
+                    let to_tx = intents[i].target_x.sub(u.x);
+                    let to_ty = intents[i].target_y.sub(u.y);
+                    let (ox, oy) = if tx.mul(to_tx).add(ty.mul(to_ty)).0 >= 0 {
+                        (tx, ty)
+                    } else {
+                        (tx.neg(), ty.neg())
+                    };
+                    let orbit = Fx::from_ratio(38, 100);
+                    u.x = u.x.add(ox.mul(orbit));
+                    u.y = u.y.add(oy.mul(orbit));
+                }
                 // Deterministic unstick: keep the commanded heading and add a
                 // small clearance / side step so packed ramp mouths drain.
                 let (cx, cy) = pathfinder.clearance_dir(map, u.x, u.y);
@@ -352,6 +469,7 @@ pub fn step_movement(
                     pathfinder,
                     obstacles,
                     buildings,
+                    resources,
                 );
                 u.x = rx;
                 u.y = ry;
