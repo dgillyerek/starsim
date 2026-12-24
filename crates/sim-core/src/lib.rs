@@ -1822,6 +1822,7 @@ impl Simulation {
                     hit_indices.push(ei);
                 }
             }
+            let attacker_id = self.units[src_idx].id;
             for ei in hit_indices {
                 combat::apply_damage(
                     ei,
@@ -1830,6 +1831,7 @@ impl Simulation {
                     &self.economies,
                     &mut self.events,
                     &mut self.kill_counts,
+                    attacker_id,
                 );
             }
         }
@@ -2491,68 +2493,260 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_units_do_not_auto_attack_when_idle_or_hold() {
+    fn isolate_combat_sim() -> Simulation {
         let mut sim = Simulation::new(0, 2, 1);
         sim.units.clear();
         sim.obstacles.clear();
         sim.buildings.clear();
+        sim.projectiles.clear();
+        sim.intents.clear();
+        sim
+    }
 
-        let p_idle = Unit::new(1, 0, UnitKind::Ranger, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
-        let mut p_hold = Unit::new(
-            2,
-            0,
-            UnitKind::Ranger,
-            Fx::ZERO,
-            Fx::from_int(2),
-            Fx::ZERO,
-            0,
-        );
+    #[test]
+    fn test_units_do_not_auto_attack_when_idle_or_hold() {
+        // HoldPosition remains passive. Idle combat units now auto-attack, which is
+        // covered by the dedicated idle acquisition / retaliation tests below.
+        let mut sim = isolate_combat_sim();
+
+        let mut p_hold = Unit::new(1, 0, UnitKind::Ranger, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
         p_hold.order = Order::HoldPosition;
-        let e_idle = Unit::new(
-            3,
-            1,
-            UnitKind::NyxLasher,
-            Fx::from_int(3),
-            Fx::ZERO,
-            Fx::ZERO,
-            2048,
-        );
         let mut e_hold = Unit::new(
-            4,
+            2,
             1,
             UnitKind::NyxLasher,
             Fx::from_int(3),
-            Fx::from_int(2),
+            Fx::ZERO,
             Fx::ZERO,
             2048,
         );
         e_hold.order = Order::HoldPosition;
 
-        sim.units.push(p_idle);
         sim.units.push(p_hold);
-        sim.units.push(e_idle);
         sim.units.push(e_hold);
+        sim.intents.resize(sim.units.len(), empty_intent());
 
         for _ in 0..60 {
             sim.step();
         }
         assert!(
             sim.projectiles.is_empty(),
-            "Idle/Hold units should not fire projectiles"
+            "HoldPosition units should not fire projectiles"
         );
         assert_eq!(sim.units[0].hp, UnitKind::Ranger.stats().max_hp);
-        assert_eq!(sim.units[1].hp, UnitKind::Ranger.stats().max_hp);
-        assert_eq!(sim.units[2].hp, UnitKind::NyxLasher.stats().max_hp);
-        assert_eq!(sim.units[3].hp, UnitKind::NyxLasher.stats().max_hp);
+        assert_eq!(sim.units[1].hp, UnitKind::NyxLasher.stats().max_hp);
+        assert_eq!(sim.units[0].x, Fx::ZERO);
+        assert_eq!(sim.units[1].x, Fx::from_int(3));
 
-        sim.cmd_attack_target(0, &[1], 3);
+        sim.cmd_attack_target(0, &[1], 2);
         for _ in 0..30 {
             sim.step();
         }
         assert!(
-            sim.units[2].hp < UnitKind::NyxLasher.stats().max_hp,
+            sim.units[1].hp < UnitKind::NyxLasher.stats().max_hp,
             "Explicit attack target command should still deal damage"
+        );
+    }
+
+    #[test]
+    fn test_idle_units_auto_attack_enemy_in_range() {
+        let mut sim = isolate_combat_sim();
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Ranger,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            1,
+            UnitKind::NyxLasher,
+            Fx::from_int(3),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        for _ in 0..60 {
+            sim.step();
+        }
+        assert!(
+            sim.units[1].hp < UnitKind::NyxLasher.stats().max_hp,
+            "Idle Ranger should auto-attack an enemy that is already in range"
+        );
+        assert!(
+            sim.units[0].hp < UnitKind::Ranger.stats().max_hp,
+            "Idle Nyx Lasher should auto-attack the opposing Ranger in range"
+        );
+    }
+
+    #[test]
+    fn test_idle_units_retaliate_when_attacked_including_longer_range() {
+        let mut sim = isolate_combat_sim();
+        // Valkyrie range (~10.5) exceeds Nyx acquisition (~10), so the idle Nyx
+        // should not open fire until the longer-range shot actually lands.
+        let mut nyx = Unit::new(1, 0, UnitKind::NyxLasher, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
+        nyx.order = Order::Idle;
+        let mut valk = Unit::new(
+            2,
+            1,
+            UnitKind::Valkyrie,
+            Fx::from_ratio(111, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
+        valk.order = Order::HoldPosition;
+        sim.units.push(nyx);
+        sim.units.push(valk);
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        sim.cmd_attack_target(1, &[2], 1);
+
+        let mut nyx_took_damage = false;
+        for _ in 0..90 {
+            sim.step();
+            if sim.units[0].hp < UnitKind::NyxLasher.stats().max_hp {
+                nyx_took_damage = true;
+                break;
+            }
+        }
+        assert!(
+            nyx_took_damage,
+            "Longer-range Valkyrie should be able to hit the idle Nyx"
+        );
+
+        let nyx_x_when_hit = sim.units[0].x;
+        for _ in 0..120 {
+            sim.step();
+        }
+        assert!(
+            sim.units[0].x > nyx_x_when_hit,
+            "Idle Nyx should close on the longer-range attacker after being hit"
+        );
+        assert!(
+            sim.units[1].hp < UnitKind::Valkyrie.stats().max_hp || sim.units[0].x > Fx::from_int(6),
+            "Idle Nyx should retaliate by engaging the Valkyrie"
+        );
+    }
+
+    #[test]
+    fn test_hold_position_units_do_not_auto_attack_or_retaliate() {
+        let mut sim = isolate_combat_sim();
+        let mut nyx = Unit::new(1, 0, UnitKind::NyxLasher, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
+        nyx.order = Order::HoldPosition;
+        let mut ranger_in_range = Unit::new(
+            2,
+            1,
+            UnitKind::Ranger,
+            Fx::from_int(3),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
+        ranger_in_range.order = Order::HoldPosition;
+        sim.units.push(nyx);
+        sim.units.push(ranger_in_range);
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        for _ in 0..60 {
+            sim.step();
+        }
+        assert_eq!(
+            sim.units[0].hp,
+            UnitKind::NyxLasher.stats().max_hp,
+            "HoldPosition Nyx should not be auto-attacked by a HoldPosition Ranger"
+        );
+        assert_eq!(sim.units[1].hp, UnitKind::Ranger.stats().max_hp);
+        assert_eq!(sim.units[0].x, Fx::ZERO);
+        assert_eq!(sim.units[1].x, Fx::from_int(3));
+
+        // Longer-range attacker shoots the holding unit; it still must not chase or fire.
+        let mut hold_sim = isolate_combat_sim();
+        let mut holding_nyx = Unit::new(1, 0, UnitKind::NyxLasher, Fx::ZERO, Fx::ZERO, Fx::ZERO, 0);
+        holding_nyx.order = Order::HoldPosition;
+        let mut valk = Unit::new(
+            2,
+            1,
+            UnitKind::Valkyrie,
+            Fx::from_ratio(111, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
+        valk.order = Order::HoldPosition;
+        hold_sim.units.push(holding_nyx);
+        hold_sim.units.push(valk);
+        hold_sim
+            .intents
+            .resize(hold_sim.units.len(), empty_intent());
+        hold_sim.cmd_attack_target(1, &[2], 1);
+
+        for _ in 0..90 {
+            hold_sim.step();
+        }
+        assert!(
+            hold_sim.units[0].hp < UnitKind::NyxLasher.stats().max_hp,
+            "Valkyrie should still be able to damage a HoldPosition target"
+        );
+        assert_eq!(
+            hold_sim.units[0].x,
+            Fx::ZERO,
+            "HoldPosition units must not move to retaliate"
+        );
+        assert_eq!(
+            hold_sim.units[1].hp,
+            UnitKind::Valkyrie.stats().max_hp,
+            "HoldPosition units must not retaliate after being attacked"
+        );
+    }
+
+    #[test]
+    fn test_explicit_move_order_is_not_hijacked_by_nearby_enemy() {
+        let mut sim = isolate_combat_sim();
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Ranger,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        let mut enemy = Unit::new(
+            2,
+            1,
+            UnitKind::NyxLasher,
+            Fx::from_int(2),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        );
+        enemy.order = Order::HoldPosition;
+        sim.units.push(enemy);
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        sim.cmd_move(0, &[1], Fx::from_int(-12), Fx::ZERO);
+        for _ in 0..90 {
+            sim.step();
+        }
+        assert!(
+            sim.units[0].x < Fx::from_int(-3),
+            "Ranger with an explicit Move order should keep moving, got x={}",
+            sim.units[0].x.to_f32()
+        );
+        assert_eq!(
+            sim.units[1].hp,
+            UnitKind::NyxLasher.stats().max_hp,
+            "Move-ordered units should not stop to auto-attack a nearby enemy"
+        );
+        assert!(
+            matches!(sim.units[0].order, Order::Move { .. }),
+            "Move order should remain active while the destination is still ahead"
         );
     }
 

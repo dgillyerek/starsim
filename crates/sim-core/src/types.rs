@@ -1002,6 +1002,8 @@ pub struct Unit {
     pub progress_dist: Fx,
     /// Data-driven active behaviors (buffs/debuffs/auras applied by EffectDef).
     pub active_behaviors: Vec<ActiveBehavior>,
+    /// Last enemy unit that damaged this unit (`0` if none). Used for idle retaliation.
+    pub last_attacker_id: u32,
 }
 
 impl Unit {
@@ -1056,6 +1058,7 @@ impl Unit {
             stuck_ticks: 0,
             progress_dist: Fx::from_int(9999),
             active_behaviors: Vec::new(),
+            last_attacker_id: 0,
         }
     }
 
@@ -1142,6 +1145,8 @@ pub struct Projectile {
     pub spawn_bloom: bool,
     pub bloom_radius: Fx,
     pub alive: bool,
+    /// Unit id of the shooter, used so idle victims can retaliate.
+    pub attacker_id: u32,
 }
 
 #[derive(Copy, Clone, Debug)]

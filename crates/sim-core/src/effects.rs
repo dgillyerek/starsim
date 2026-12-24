@@ -391,7 +391,16 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
                     });
                 }
             } else {
-                apply_damage(ti, *amount, ctx.units, ctx.economies, ctx.events, ctx.kill_counts);
+                let attacker_id = ctx.units[ctx.caster_idx].id;
+                apply_damage(
+                    ti,
+                    *amount,
+                    ctx.units,
+                    ctx.economies,
+                    ctx.events,
+                    ctx.kill_counts,
+                    attacker_id,
+                );
             }
         }
         EffectDef::AreaSearch {
