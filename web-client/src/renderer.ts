@@ -220,7 +220,7 @@ interface HpBarDom {
   hpFill: HTMLDivElement;
 }
 
-/** Horizontal extent, in world units, so units read at SC2 scale next to a 6.4-wide HQ. */
+/** Horizontal extent, in world units, so units read at SC2 scale next to a 5.24-wide HQ. */
 const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.Ranger]: 0.7,
   [UnitKind.Aegis]: 1.05,
@@ -232,9 +232,9 @@ const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.NyxLasher]: 0.74,
   [UnitKind.VesperSlinger]: 1.0,
   [UnitKind.MawLeviathan]: 1.62,
-  [UnitKind.ScavengerRig]: 0.9,
-  [UnitKind.FabricatorDrone]: 0.88,
-  [UnitKind.SporeForager]: 0.9,
+  [UnitKind.ScavengerRig]: 1.17,
+  [UnitKind.FabricatorDrone]: 1.14,
+  [UnitKind.SporeForager]: 1.17,
 };
 
 const MODEL_PATHS: Record<number, string> = {

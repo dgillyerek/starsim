@@ -196,7 +196,7 @@ impl UnitKind {
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
                 speed: Fx::from_ratio(325, 100), // 3.25 u/s
-                radius: Fx::from_ratio(32, 100), // 0.32 — T1 footprint ~11% of HQ width
+                radius: Fx::from_ratio(32, 100), // 0.32 — T1 footprint ~12% of HQ width
                 range: Fx::from_ratio(56, 10),   // 5.6
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_ratio(88, 10),
@@ -215,7 +215,7 @@ impl UnitKind {
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(2),
                 speed: Fx::from_ratio(265, 100), // 2.65 u/s
-                radius: Fx::from_ratio(48, 100), // 0.48 — T2 footprint ~16% of HQ width
+                radius: Fx::from_ratio(48, 100), // 0.48 — T2 footprint ~18% of HQ width
                 range: Fx::from_ratio(35, 10),   // 3.5 heavy scattergun
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_ratio(80, 10),
@@ -234,7 +234,7 @@ impl UnitKind {
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(1),
                 speed: Fx::from_ratio(225, 100), // 2.25 u/s
-                radius: Fx::from_ratio(71, 100), // 0.71 — T3 footprint ~24% of HQ width
+                radius: Fx::from_ratio(71, 100), // 0.71 — T3 footprint ~27% of HQ width
                 range: Fx::from_ratio(105, 10),  // 10.5 piercing line rail
                 min_range: Fx::from_int(2),
                 aggro_range: Fx::from_int(12),
@@ -392,7 +392,7 @@ impl UnitKind {
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(1),
                 speed: Fx::from_ratio(315, 100), // 3.15 u/s
-                radius: Fx::from_ratio(41, 100), // 0.41 — ~14% of HQ width
+                radius: Fx::from_ratio(53, 100), // 0.53 — ~20% of HQ width
                 range: Fx::from_ratio(18, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -411,7 +411,7 @@ impl UnitKind {
                 max_shield: Fx::from_int(40),
                 armor: Fx::ZERO,
                 speed: Fx::from_ratio(355, 100), // 3.55 u/s
-                radius: Fx::from_ratio(40, 100), // 0.40
+                radius: Fx::from_ratio(52, 100), // 0.52 — ~20% of HQ width
                 range: Fx::from_ratio(25, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -430,7 +430,7 @@ impl UnitKind {
                 max_shield: Fx::ZERO,
                 armor: Fx::ZERO,
                 speed: Fx::from_ratio(375, 100), // 3.75 u/s
-                radius: Fx::from_ratio(41, 100), // 0.41 — ~14% of HQ width
+                radius: Fx::from_ratio(53, 100), // 0.53 — ~20% of HQ width
                 range: Fx::from_ratio(15, 10),
                 min_range: Fx::ZERO,
                 aggro_range: Fx::from_int(4),
@@ -703,7 +703,7 @@ impl BuildingKind {
     pub const fn stats(self, faction: Faction) -> BuildingStats {
         match self {
             Self::CommandHQ => BuildingStats {
-                radius: Fx::from_ratio(32, 10),
+                radius: Fx::from_ratio(262, 100),
                 max_hp: Fx::from_int(1800),
                 max_shield: if matches!(faction, Faction::Axiom) {
                     Fx::from_int(500)
@@ -722,17 +722,17 @@ impl BuildingKind {
                 max_shield: Fx::ZERO,
             },
             Self::DropArmory => BuildingStats {
-                radius: Fx::from_ratio(186, 100),
+                radius: Fx::from_ratio(152, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
             },
             Self::StriderGantry => BuildingStats {
-                radius: Fx::from_ratio(205, 100),
+                radius: Fx::from_ratio(168, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },
             Self::ChassisCompiler => BuildingStats {
-                radius: Fx::from_ratio(186, 100),
+                radius: Fx::from_ratio(152, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: if matches!(faction, Faction::Axiom) {
                     Fx::from_int(280)
@@ -741,7 +741,7 @@ impl BuildingKind {
                 },
             },
             Self::SingularityForge => BuildingStats {
-                radius: Fx::from_ratio(205, 100),
+                radius: Fx::from_ratio(168, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: if matches!(faction, Faction::Axiom) {
                     Fx::from_int(320)
@@ -750,12 +750,12 @@ impl BuildingKind {
                 },
             },
             Self::GestationPolyp => BuildingStats {
-                radius: Fx::from_ratio(186, 100),
+                radius: Fx::from_ratio(152, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
             },
             Self::ChrysalisPit => BuildingStats {
-                radius: Fx::from_ratio(205, 100),
+                radius: Fx::from_ratio(168, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },
