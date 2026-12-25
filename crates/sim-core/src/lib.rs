@@ -19,7 +19,7 @@ use catalog::DataCatalog;
 use combat::{empty_intent, find_unit_idx_by_id, step_combat_and_orders};
 use commands::{CommandLog, SimCommand, TickCommand};
 use economy::{
-    assign_harvester_node, find_building_idx_by_id, find_node_idx_by_id, release_harvester_claim,
+    assign_harvester_at, find_building_idx_by_id, find_node_idx_by_id, release_harvester_claim,
     step_building_exits, step_economy,
 };
 use effects::{execute_effect, EffectContext};
@@ -806,7 +806,7 @@ impl Simulation {
         match order {
             Order::Gather { node_id } => {
                 if self.units[idx].kind.is_harvester() {
-                    assign_harvester_node(&mut self.resources, &mut self.units[idx], node_id);
+                    assign_harvester_at(&mut self.units, idx, &mut self.resources, node_id);
                 } else {
                     self.units[idx].order = order;
                 }
@@ -1077,7 +1077,7 @@ impl Simulation {
         for idx in harvesters {
             self.release_builder_if(idx);
             self.units[idx].order_queue.clear();
-            assign_harvester_node(&mut self.resources, &mut self.units[idx], node_id);
+            assign_harvester_at(&mut self.units, idx, &mut self.resources, node_id);
             self.units[idx].attack_phase = AttackPhase::Ready;
         }
     }
@@ -3397,23 +3397,18 @@ mod tests {
         }
         assert!(occupant_attached, "first harvester should attach");
 
-        let a = sim.units.iter().find(|u| u.id == 30).unwrap();
         let b = sim.units.iter().find(|u| u.id == 31).unwrap();
         let dx = b.x.sub(node.x);
         let dy = b.y.sub(node.y);
+        let queue_reach = attach.add(Fx::from_ratio(45, 100));
         assert!(
-            !Fx::within_dist(dx, dy, attach),
-            "waiting harvester should sit outside the attach radius"
+            Fx::within_dist(dx, dy, queue_reach),
+            "queued harvester should wait at the node rim for an immediate handoff"
         );
-        let sep = Fx::len(a.x.sub(b.x), a.y.sub(b.y));
-        let min_sep = UnitKind::ScavengerRig
-            .stats()
-            .radius
-            .add(UnitKind::ScavengerRig.stats().radius)
-            .sub(Fx::from_ratio(8, 100));
+        assert_eq!(b.harvest_ticks, 0, "queued harvester must not extract");
         assert!(
-            sep >= min_sep,
-            "waiting harvester overlapped the attached harvester"
+            UnitKind::ScavengerRig.can_stack(),
+            "harvesters use the reusable stacking property"
         );
 
         sim.cmd_move(0, &[30], Fx::from_int(-40), Fx::ZERO);
@@ -3652,6 +3647,484 @@ mod tests {
         assert_eq!(cat.unit(0).unwrap().stats.damage, Fx::from_int(14));
         assert_eq!(cat.unit(13).unwrap().name, "Orbital Sniper");
         assert_eq!(cat.unit(13).unwrap().stats.range, Fx::from_ratio(125, 10));
+        assert!(
+            cat.unit(UnitKind::ScavengerRig as u16)
+                .unwrap()
+                .stats
+                .can_stack
+        );
+        assert!(
+            cat.unit(UnitKind::FabricatorDrone as u16)
+                .unwrap()
+                .stats
+                .can_stack
+        );
+        assert!(
+            cat.unit(UnitKind::SporeForager as u16)
+                .unwrap()
+                .stats
+                .can_stack
+        );
+        assert!(!cat.unit(UnitKind::Ranger as u16).unwrap().stats.can_stack);
+        assert!(exported.contains("\"can_stack\":true"));
+    }
+
+    fn gather_target(sim: &Simulation, unit_id: u32) -> Option<u32> {
+        sim.units
+            .iter()
+            .find(|u| u.id == unit_id)
+            .and_then(|u| match u.order {
+                Order::Gather { node_id } => Some(node_id),
+                _ => None,
+            })
+    }
+
+    fn count_gather_targets(sim: &Simulation, node_id: u32) -> usize {
+        sim.units
+            .iter()
+            .filter(|u| {
+                u.alive && matches!(u.order, Order::Gather { node_id: nid } if nid == node_id)
+            })
+            .count()
+    }
+
+    fn west_nodes_of_kind(sim: &Simulation, kind: crate::types::ResourceKind) -> Vec<u32> {
+        sim.resources
+            .iter()
+            .filter(|n| {
+                n.kind == kind
+                    && n.amount > 0
+                    && n.x.0 < Fx::from_int(-48).0
+                    && n.x.0 > Fx::from_int(-58).0
+            })
+            .map(|n| n.id)
+            .collect()
+    }
+
+    #[test]
+    fn test_harvest_queue_two_targets_and_immediate_handoff() {
+        let mut sim = Simulation::new(0, 2, 51);
+        clear_units_and_occupancy(&mut sim);
+        let only = west_node(&sim, crate::types::ResourceKind::Alloy);
+        for node in &mut sim.resources {
+            if node.kind == crate::types::ResourceKind::Alloy && node.id != only {
+                node.amount = 0;
+            }
+        }
+        let node = sim.resources.iter().find(|n| n.id == only).unwrap().clone();
+        push_harvester(
+            &mut sim,
+            70,
+            UnitKind::ScavengerRig,
+            node.x.sub(Fx::from_int(3)),
+            node.y,
+        );
+        push_harvester(
+            &mut sim,
+            71,
+            UnitKind::ScavengerRig,
+            node.x.sub(Fx::from_int(3)),
+            node.y.add(Fx::from_ratio(8, 10)),
+        );
+        sim.cmd_gather(0, &[70, 71], only);
+        assert_eq!(count_gather_targets(&sim, only), 2);
+        assert_eq!(gather_target(&sim, 70), Some(only));
+        assert_eq!(gather_target(&sim, 71), Some(only));
+
+        let attach = crate::economy::attach_radius(UnitKind::ScavengerRig, &node);
+        let mut waiter_ready = false;
+        for _ in 0..240 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            let miner = sim.units.iter().find(|u| u.id == 70).unwrap();
+            let waiter = sim.units.iter().find(|u| u.id == 71).unwrap();
+            if miner.harvest_ticks > 0 {
+                assert_eq!(waiter.harvest_ticks, 0);
+                if Fx::within_dist(
+                    waiter.x.sub(node.x),
+                    waiter.y.sub(node.y),
+                    attach.add(Fx::from_ratio(45, 100)),
+                ) {
+                    waiter_ready = true;
+                    break;
+                }
+            }
+        }
+        assert!(waiter_ready, "queued harvester should wait at the node rim");
+
+        let mut released = false;
+        for _ in 0..240 {
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            if sim.units.iter().any(|u| u.id == 70 && u.carry_amount > 0) {
+                released = true;
+                break;
+            }
+        }
+        assert!(released, "miner should finish a cargo cycle");
+
+        let mut handoff_ticks = 0u32;
+        let mut handed_off = false;
+        for _ in 0..12 {
+            sim.step();
+            handoff_ticks += 1;
+            assert_one_harvester_per_node(&sim);
+            if sim
+                .units
+                .iter()
+                .any(|u| u.id == 71 && u.harvest_ticks > 0 && u.harvest_node_id == Some(only))
+            {
+                handed_off = true;
+                break;
+            }
+        }
+        assert!(
+            handed_off,
+            "queued harvester should begin mining within {handoff_ticks} ticks of the occupant leaving"
+        );
+    }
+
+    #[test]
+    fn test_third_harvester_redirects_when_node_queue_is_full() {
+        let mut sim = Simulation::new(0, 2, 53);
+        clear_units_and_occupancy(&mut sim);
+        let alloys = west_nodes_of_kind(&sim, crate::types::ResourceKind::Alloy);
+        assert!(alloys.len() >= 2, "west base needs two alloy nodes");
+        let first = alloys[0];
+        let second = alloys[1];
+        for node in &mut sim.resources {
+            if node.kind == crate::types::ResourceKind::Alloy
+                && node.id != first
+                && node.id != second
+            {
+                node.amount = 0;
+            }
+        }
+        let n0 = sim
+            .resources
+            .iter()
+            .find(|n| n.id == first)
+            .unwrap()
+            .clone();
+        push_harvester(
+            &mut sim,
+            80,
+            UnitKind::ScavengerRig,
+            n0.x.sub(Fx::from_int(3)),
+            n0.y,
+        );
+        push_harvester(
+            &mut sim,
+            81,
+            UnitKind::ScavengerRig,
+            n0.x.sub(Fx::from_int(3)),
+            n0.y.add(Fx::from_ratio(6, 10)),
+        );
+        push_harvester(
+            &mut sim,
+            82,
+            UnitKind::ScavengerRig,
+            n0.x.sub(Fx::from_int(3)),
+            n0.y.sub(Fx::from_ratio(6, 10)),
+        );
+        sim.cmd_gather(0, &[82, 81, 80], first);
+        assert_eq!(gather_target(&sim, 80), Some(first));
+        assert_eq!(
+            gather_target(&sim, 81),
+            Some(second),
+            "second harvester should take the free nearby node"
+        );
+        assert_eq!(
+            gather_target(&sim, 82),
+            Some(first),
+            "third harvester should queue on the preferred node once every nearby node has a miner"
+        );
+        assert_eq!(count_gather_targets(&sim, first), 2);
+        assert_eq!(count_gather_targets(&sim, second), 1);
+        assert!(count_gather_targets(&sim, first) <= 2);
+        assert!(count_gather_targets(&sim, second) <= 2);
+    }
+
+    #[test]
+    fn test_timed_bounce_to_unmined_nearby_node() {
+        let mut sim = Simulation::new(0, 2, 57);
+        clear_units_and_occupancy(&mut sim);
+        let alloys = west_nodes_of_kind(&sim, crate::types::ResourceKind::Alloy);
+        assert!(alloys.len() >= 2);
+        let node_a = alloys[0];
+        let node_b = alloys[1];
+        for node in &mut sim.resources {
+            if node.kind == crate::types::ResourceKind::Alloy
+                && node.id != node_a
+                && node.id != node_b
+            {
+                node.amount = 0;
+            }
+        }
+        let a = sim
+            .resources
+            .iter()
+            .find(|n| n.id == node_a)
+            .unwrap()
+            .clone();
+        let b = sim
+            .resources
+            .iter()
+            .find(|n| n.id == node_b)
+            .unwrap()
+            .clone();
+        push_harvester(
+            &mut sim,
+            90,
+            UnitKind::ScavengerRig,
+            a.x.sub(Fx::from_int(3)),
+            a.y,
+        );
+        push_harvester(
+            &mut sim,
+            91,
+            UnitKind::ScavengerRig,
+            b.x.sub(Fx::from_int(3)),
+            b.y,
+        );
+        push_harvester(
+            &mut sim,
+            92,
+            UnitKind::ScavengerRig,
+            a.x.sub(Fx::from_int(3)),
+            a.y.add(Fx::from_ratio(7, 10)),
+        );
+        sim.cmd_gather(0, &[90], node_a);
+        sim.cmd_gather(0, &[91], node_b);
+        sim.cmd_gather(0, &[92], node_a);
+        assert_eq!(gather_target(&sim, 92), Some(node_a));
+        assert_eq!(count_gather_targets(&sim, node_a), 2);
+        assert_eq!(count_gather_targets(&sim, node_b), 1);
+
+        sim.cmd_move(0, &[91], Fx::from_int(-40), Fx::ZERO);
+        assert_eq!(
+            gather_target(&sim, 92),
+            Some(node_a),
+            "waiter should keep its node until the bounce cadence fires"
+        );
+
+        let mut bounced = false;
+        let mut saw_hold = false;
+        for _ in 0..(crate::economy::HARVEST_BOUNCE_INTERVAL_TICKS + 4) {
+            let before = gather_target(&sim, 92);
+            sim.step();
+            assert_one_harvester_per_node(&sim);
+            let after = gather_target(&sim, 92);
+            if before == Some(node_a) && after == Some(node_a) {
+                saw_hold = true;
+            }
+            if after == Some(node_b) {
+                bounced = true;
+                break;
+            }
+        }
+        assert!(saw_hold, "bounce must not retarget on every tick");
+        assert!(
+            bounced,
+            "queued harvester should bounce to the freed nearby node within the bounce interval"
+        );
+        assert_eq!(count_gather_targets(&sim, node_b), 1);
+    }
+
+    #[test]
+    fn test_harvesters_spread_across_arc_with_two_per_node() {
+        let mut sim = Simulation::new(0, 2, 59);
+        clear_units_and_occupancy(&mut sim);
+        let alloys = west_nodes_of_kind(&sim, crate::types::ResourceKind::Alloy);
+        assert_eq!(alloys.len(), 4, "main base keeps a 4-node alloy crescent");
+        let clicked = alloys[0];
+        for i in 0..8u32 {
+            push_harvester(
+                &mut sim,
+                100 + i,
+                UnitKind::ScavengerRig,
+                Fx::from_int(-48),
+                Fx::from_ratio((i as i32) - 4, 2),
+            );
+        }
+        let ids: Vec<u32> = (100..108).collect();
+        sim.cmd_gather(0, &ids, clicked);
+        for nid in &alloys {
+            let n = count_gather_targets(&sim, *nid);
+            assert!(
+                n <= 2,
+                "node {nid} has {n} targeting harvesters; cap is 2 while nodes remain"
+            );
+        }
+        let assigned: usize = alloys
+            .iter()
+            .map(|nid| count_gather_targets(&sim, *nid))
+            .sum();
+        assert_eq!(
+            assigned, 8,
+            "every harvester should target a west alloy node"
+        );
+        let used = alloys
+            .iter()
+            .filter(|nid| count_gather_targets(&sim, **nid) > 0)
+            .count();
+        assert_eq!(used, 4, "harvesters should fan out across the alloy arc");
+    }
+
+    #[test]
+    fn test_can_stack_property_allows_overlap_and_preserves_separation() {
+        assert!(UnitKind::ScavengerRig.stats().can_stack);
+        assert!(UnitKind::FabricatorDrone.stats().can_stack);
+        assert!(UnitKind::SporeForager.stats().can_stack);
+        assert!(!UnitKind::Ranger.stats().can_stack);
+        assert!(!UnitKind::NyxLasher.stats().can_stack);
+
+        let mut stacked = isolate_combat_sim();
+        stacked.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::ScavengerRig,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        stacked.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::ScavengerRig,
+            Fx::from_ratio(4, 100),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        stacked.intents.resize(stacked.units.len(), empty_intent());
+        for _ in 0..20 {
+            stacked.step();
+        }
+        let h0 = stacked.units.iter().find(|u| u.id == 1).unwrap();
+        let h1 = stacked.units.iter().find(|u| u.id == 2).unwrap();
+        let stacked_sep = Fx::len(h0.x.sub(h1.x), h0.y.sub(h1.y));
+        let hull = UnitKind::ScavengerRig
+            .stats()
+            .radius
+            .add(UnitKind::ScavengerRig.stats().radius);
+        assert!(
+            stacked_sep < hull.sub(Fx::from_ratio(20, 100)),
+            "stackable harvesters should be allowed to overlap, sep={:?}",
+            stacked_sep.to_f32()
+        );
+
+        let mut separated = isolate_combat_sim();
+        separated.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Ranger,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        separated.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::Ranger,
+            Fx::from_ratio(4, 100),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        separated
+            .intents
+            .resize(separated.units.len(), empty_intent());
+        for _ in 0..30 {
+            separated.step();
+        }
+        let r0 = separated.units.iter().find(|u| u.id == 1).unwrap();
+        let r1 = separated.units.iter().find(|u| u.id == 2).unwrap();
+        let ranger_sep = Fx::len(r0.x.sub(r1.x), r0.y.sub(r1.y));
+        let ranger_hull = UnitKind::Ranger
+            .stats()
+            .radius
+            .add(UnitKind::Ranger.stats().radius)
+            .sub(Fx::from_ratio(6, 100));
+        assert!(
+            ranger_sep >= ranger_hull,
+            "non-stacking units must still separate, sep={:?}",
+            ranger_sep.to_f32()
+        );
+
+        let mut mixed = isolate_combat_sim();
+        mixed.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::ScavengerRig,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        mixed.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::Ranger,
+            Fx::from_ratio(4, 100),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        mixed.intents.resize(mixed.units.len(), empty_intent());
+        for _ in 0..30 {
+            mixed.step();
+        }
+        let mh = mixed.units.iter().find(|u| u.id == 1).unwrap();
+        let mr = mixed.units.iter().find(|u| u.id == 2).unwrap();
+        let mixed_sep = Fx::len(mh.x.sub(mr.x), mh.y.sub(mr.y));
+        let mixed_hull = UnitKind::ScavengerRig
+            .stats()
+            .radius
+            .add(UnitKind::Ranger.stats().radius)
+            .sub(Fx::from_ratio(6, 100));
+        assert!(
+            mixed_sep >= mixed_hull,
+            "stackable units still separate from non-stacking units"
+        );
+
+        let mut solid = isolate_combat_sim();
+        let node_r = Fx::from_ratio(78, 100);
+        solid.resources.push(crate::types::ResourceNode {
+            id: 1,
+            kind: crate::types::ResourceKind::Alloy,
+            x: Fx::ZERO,
+            y: Fx::ZERO,
+            z: Fx::ZERO,
+            radius: node_r,
+            amount: 100,
+            max_amount: 100,
+            claimed_by_building: None,
+            occupied_by: None,
+        });
+        solid.units.push(Unit::new(
+            3,
+            0,
+            UnitKind::ScavengerRig,
+            Fx::from_ratio(10, 100),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        solid.intents.resize(solid.units.len(), empty_intent());
+        for _ in 0..12 {
+            solid.step();
+        }
+        let hu = solid.units.iter().find(|u| u.id == 3).unwrap();
+        let clear = node_r
+            .add(UnitKind::ScavengerRig.stats().radius)
+            .sub(Fx::from_ratio(4, 100));
+        assert!(
+            !Fx::within_dist(hu.x, hu.y, clear),
+            "stackable harvesters must still collide with resource nodes"
+        );
     }
 
     #[test]

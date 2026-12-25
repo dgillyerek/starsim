@@ -335,6 +335,11 @@ pub fn step_movement(
                 if j <= i || !units[j].alive {
                     continue;
                 }
+                // Stackable units (harvesters by default) may overlap each other so
+                // mining queues and drop-off traffic never jam. Mixed pairs still separate.
+                if units[i].kind.can_stack() && units[j].kind.can_stack() {
+                    continue;
+                }
                 let dx = units[i].x.sub(units[j].x);
                 let dy = units[i].y.sub(units[j].y);
                 let min_dist = ur.add(units[j].kind.stats().radius);

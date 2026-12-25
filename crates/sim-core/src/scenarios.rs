@@ -1,4 +1,7 @@
-use crate::economy::{assign_harvester_node, find_nearest_non_depleted_node};
+use crate::economy::{
+    assign_harvester_at, assign_harvester_node, find_nearest_node_by_targets,
+    find_nearest_non_depleted_node,
+};
 use crate::fixed::{Fx, Rng32};
 use crate::terrain::terrain_height;
 use crate::types::{
@@ -333,7 +336,7 @@ fn spawn_faction_force(
             Fx::from_int(12),
             false,
         ) {
-            assign_harvester_node(resources, &mut u, resources[ni].id);
+            assign_harvester_node(units, resources, &mut u, resources[ni].id);
         }
         units.push(u);
     }
@@ -512,23 +515,52 @@ pub fn step_ai_director(
             .count();
 
         // Keep idle Team 1 harvesters working
-        for u in units.iter_mut() {
-            if u.alive && u.team == 1 && u.kind.is_harvester() && matches!(u.order, Order::Idle) {
-                let pref_unclaimed =
-                    u.kind == UnitKind::FabricatorDrone || u.kind == UnitKind::SporeForager;
-                if let Some(ni) = find_nearest_non_depleted_node(
-                    resources,
-                    u.x,
-                    u.y,
-                    None,
-                    Fx::ZERO,
-                    pref_unclaimed,
-                )
-                .or_else(|| {
-                    find_nearest_non_depleted_node(resources, u.x, u.y, None, Fx::ZERO, false)
-                }) {
-                    assign_harvester_node(resources, u, resources[ni].id);
-                }
+        let mut idle_harvesters: Vec<usize> = units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| {
+                u.alive && u.team == 1 && u.kind.is_harvester() && matches!(u.order, Order::Idle)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        idle_harvesters.sort_by_key(|&i| units[i].id);
+        for idx in idle_harvesters {
+            let pref_unclaimed = units[idx].kind == UnitKind::FabricatorDrone
+                || units[idx].kind == UnitKind::SporeForager;
+            let ux = units[idx].x;
+            let uy = units[idx].y;
+            let uid = units[idx].id;
+            if let Some(ni) =
+                find_nearest_node_by_targets(units, resources, ux, uy, None, Fx::ZERO, 0, uid, None)
+                    .or_else(|| {
+                        find_nearest_node_by_targets(
+                            units,
+                            resources,
+                            ux,
+                            uy,
+                            None,
+                            Fx::ZERO,
+                            1,
+                            uid,
+                            None,
+                        )
+                    })
+                    .or_else(|| {
+                        find_nearest_non_depleted_node(
+                            resources,
+                            ux,
+                            uy,
+                            None,
+                            Fx::ZERO,
+                            pref_unclaimed,
+                        )
+                    })
+                    .or_else(|| {
+                        find_nearest_non_depleted_node(resources, ux, uy, None, Fx::ZERO, false)
+                    })
+            {
+                let nid = resources[ni].id;
+                assign_harvester_at(units, idx, resources, nid);
             }
         }
 
@@ -551,7 +583,14 @@ pub fn step_ai_director(
                 roster[1] // T1 core
             };
             if combat_count < 28 || desired.is_harvester() {
-                try_queue_ai_unit(units, buildings, economies, enemy_faction, desired, roster[1]);
+                try_queue_ai_unit(
+                    units,
+                    buildings,
+                    economies,
+                    enemy_faction,
+                    desired,
+                    roster[1],
+                );
             }
 
             if buildings
