@@ -149,6 +149,9 @@ interface UnitVisual {
     };
   };
   harvestFill: number;
+  /** 0..1 blend for Axiom/Xenovir sliding onto a Flux vent while harvesting. */
+  harvestPose: number;
+  harvestAnchor?: { x: number; y: number; z: number; radius: number; amountRatio: number };
   selRing: THREE.Mesh;
   holdRing: THREE.Mesh;
   buffHalo: THREE.Mesh;
@@ -3982,7 +3985,7 @@ export class RtsRenderer {
           } else if (resKind === ResourceKind.Flux) {
             this.spawnRing(tx, z1 + 0.22, ty, 0.75, 0x32e6ff, 0.38);
             this.spawnRing(tx, z1 + 0.55, ty, 0.52, 0x72f2ff, 0.34);
-            this.spawnTracer(tx, z1 + 0.25, ty, x, z0 + 0.65, y, 0x32e6ff, 0.32);
+            this.spawnTracer(tx, z1 + 0.22, ty, tx, z1 + 1.42, ty, 0x32e6ff, 0.32);
           } else {
             this.spawnSparkBurst(tx, z1 + 1.10, ty, 0xe04dff, 3, 1.4, 8);
             this.spawnSparkBurst(tx, z1 + 0.85, ty, 0x42ecff, 2, 1.2, 8);
@@ -3993,9 +3996,9 @@ export class RtsRenderer {
             this.spawnRing(tx, z1 + 0.18, ty, 0.62, 0x28f0c8, 0.40);
             this.spawnSparkBurst(tx, z1 + 0.42, ty, 0xffaa2b, 5, 2.1, 11);
           } else if (resKind === ResourceKind.Flux) {
-            this.spawnTracer(tx, z1 + 0.40, ty, x, z0 + 0.52, y, 0x30e8ff, 0.30);
-            this.spawnSparkBurst(x, z0 + 0.78, y, 0xd85eff, 3, 1.8, 10);
-            this.spawnSparkBurst(x, z0 + 0.72, y, 0x32e6ff, 3, 1.8, 9);
+            this.spawnTracer(tx, z1 + 0.22, ty, tx, z1 + 0.92, ty, 0x30e8ff, 0.30);
+            this.spawnSparkBurst(tx, z1 + 0.88, ty, 0xd85eff, 3, 1.8, 10);
+            this.spawnSparkBurst(tx, z1 + 0.80, ty, 0x32e6ff, 3, 1.8, 9);
           } else {
             this.spawnTracer(x, z0 + 0.52, y + 0.12, tx, z1 + 0.85, ty, 0xe04dff, 0.32);
             this.spawnTracer(x, z0 + 0.52, y - 0.12, tx, z1 + 0.68, ty, 0xaa44ff, 0.28);
@@ -5015,6 +5018,7 @@ export class RtsRenderer {
       cargoMesh,
       harvesterRig,
       harvestFill: 0,
+      harvestPose: 0,
       selRing,
       holdRing,
       buffHalo,
@@ -5335,6 +5339,9 @@ export class RtsRenderer {
       let harvOffsetY = 0;
       let harvPitchZ = 0;
       let harvYawExtra = 0;
+      let harvWorldX = 0;
+      let harvWorldZ = 0;
+      const rampLift = this.buildingExitRampLift(ix, iy, team);
 
       if (vis.harvesterRig && isHarvesterKind(kind)) {
         const claimedActive = formMode >= 11 && formMode <= 13;
@@ -5366,6 +5373,43 @@ export class RtsRenderer {
           }
         }
 
+        // Axiom and Xenovir harvest Flux from above the vent. The sim still parks
+        // them on the solid rim, so the renderer slides the mesh onto the crater.
+        const overFluxHarvester =
+          kind === UnitKind.FabricatorDrone || kind === UnitKind.SporeForager;
+        const wantOverFlux = overFluxHarvester && isActive && resCode === 2 && !!foundNode;
+        if (foundNode && wantOverFlux) {
+          vis.harvestAnchor = {
+            x: foundNode.x,
+            y: foundNode.y,
+            z: foundNode.z,
+            radius: foundNode.radius,
+            amountRatio: foundNode.amountRatio,
+          };
+        }
+        vis.harvestPose = THREE.MathUtils.damp(vis.harvestPose ?? 0, wantOverFlux ? 1 : 0, 11, dt);
+        if (vis.harvestPose < 0.01 && !wantOverFlux) {
+          vis.harvestPose = 0;
+          vis.harvestAnchor = undefined;
+        }
+        const fluxAnchor = vis.harvestAnchor;
+        const fluxPose = overFluxHarvester ? vis.harvestPose : 0;
+        const craterScale = fluxAnchor ? 0.45 + 0.55 * fluxAnchor.amountRatio : 1;
+        const craterH = fluxAnchor ? 1.03 * fluxAnchor.radius * craterScale : 0.9;
+        if (fluxPose > 0 && fluxAnchor) {
+          harvWorldX = (fluxAnchor.x - ix) * fluxPose;
+          harvWorldZ = (fluxAnchor.y - iy) * fluxPose;
+          if (kind === UnitKind.FabricatorDrone) {
+            harvOffsetY = Math.max(1.25 * vis.bodyFit, craterH + 0.42) * fluxPose;
+          } else {
+            harvOffsetY = Math.max(0.58, craterH * 0.78) * fluxPose;
+            harvPitchZ = (-0.22 + Math.sin(elapsedSec * 5 + id) * 0.05) * fluxPose;
+          }
+        }
+
+        const visOriginX = ix + harvWorldX;
+        const visOriginZ = iy + harvWorldZ;
+
         const worldToModelLocal = (
           wx: number,
           wy: number,
@@ -5376,9 +5420,9 @@ export class RtsRenderer {
           yawExtra: number,
         ): THREE.Vector3 => {
           const v = new THREE.Vector3(
-            wx - ix - offX,
+            wx - visOriginX - offX,
             wy - iz - hoverBob - offY,
-            wz - iy,
+            wz - visOriginZ,
           );
           const invQ = new THREE.Quaternion()
             .setFromEuler(new THREE.Euler(0, -facing + yawExtra, pitchZ, 'XYZ'))
@@ -5406,6 +5450,20 @@ export class RtsRenderer {
           mesh.position.copy(from).lerp(to, 0.5);
           mesh.scale.set(1, len, 1);
           mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        };
+        const placeModelSiphon = (
+          mesh: THREE.Mesh,
+          authoredHeight: number,
+          topModelY: number,
+          craterWorldY: number,
+        ) => {
+          const botRootY = craterWorldY - iz - rampLift - hoverBob - harvOffsetY;
+          const botModelY = (botRootY - vis.bodyOffset.y) / Math.max(0.001, vis.bodyFit);
+          const topY = topModelY;
+          const len = Math.max(0.18, topY - botModelY);
+          mesh.position.set(0, (topY + botModelY) * 0.5, 0);
+          mesh.scale.set(1, len / authoredHeight, 1);
+          mesh.quaternion.identity();
         };
 
         if (vis.harvesterRig.vanguard) {
@@ -5532,12 +5590,17 @@ export class RtsRenderer {
           a.plasmaRings.visible = isActive && resCode === 2;
           a.plasmaVortex.visible = isActive && resCode === 2;
           if (isActive && resCode === 2) {
-            harvOffsetY = 1.25 * vis.bodyFit;
+            const craterY = (foundNode?.z ?? fluxAnchor?.z ?? iz) + craterH * 0.28;
+            placeModelSiphon(a.plasmaVortex, 1.25, 0.10, craterY);
             a.plasmaVortex.rotation.y += dt * 5.5;
             for (let k = 0; k < a.plasmaRings.children.length; k++) {
               const rp = 1.0 + Math.sin(elapsedSec * 6.5 - k * 1.4 + id) * 0.16;
               a.plasmaRings.children[k].scale.set(rp, rp, 1);
             }
+          } else {
+            a.plasmaVortex.position.set(0, -0.52, 0);
+            a.plasmaVortex.scale.set(1, 1, 1);
+            a.plasmaVortex.quaternion.identity();
           }
 
           a.resonancePrism.visible = resCode === 3;
@@ -5705,11 +5768,15 @@ export class RtsRenderer {
             x.tendrilL.visible = false;
             x.tendrilR.visible = false;
             if (isActive) {
-              harvOffsetY = 0.34 * vis.bodyFit;
-              harvPitchZ = -0.26 + Math.sin(elapsedSec * 5 + id) * 0.05;
+              const craterY = (foundNode?.z ?? fluxAnchor?.z ?? iz) + craterH * 0.22;
+              placeModelSiphon(x.plasmaColumn, 0.78, 0.18, craterY);
               x.plasmaColumn.rotation.y += dt * 4.2;
               const gp = 1.0 + Math.sin(elapsedSec * 8 + id) * 0.25;
               x.gillGlow.scale.set(1, gp, 1);
+            } else {
+              x.plasmaColumn.position.set(0.24, -0.10, 0);
+              x.plasmaColumn.scale.set(1, 1, 1);
+              x.plasmaColumn.quaternion.identity();
             }
           } else if (resCode === 3) {
             applyAbdomenFill(0xc83ee8, 0x8e1ec4);
@@ -5808,10 +5875,17 @@ export class RtsRenderer {
       const attackPose = isHarvesterKind(kind)
         ? { x: 0, y: 0, pitch: 0, roll: 0 }
         : sampleAttackPose(kind, vis.brace, vis.shotAge);
+      vis.root.position.set(ix + harvWorldX, iz + rampLift, iy + harvWorldZ);
       vis.modelRoot.position.set(harvOffsetX + attackPose.x, hoverBob + harvOffsetY + attackPose.y, 0);
       vis.modelRoot.rotation.x = attackPose.roll;
       vis.modelRoot.rotation.z = harvPitchZ + attackPose.pitch;
       vis.modelRoot.rotation.y = -vis.visualFacing + harvYawExtra;
+      const rendered = this.lastRenderedUnits.get(id);
+      if (rendered) {
+        rendered.x = ix + harvWorldX;
+        rendered.y = iy + harvWorldZ;
+        rendered.z = iz + harvOffsetY;
+      }
 
       if (vis.muzzleFlash) {
         const flashLife = attackStyleForKind(kind) === 'melee' ? 0.05 : 0.075;
@@ -5841,8 +5915,8 @@ export class RtsRenderer {
       const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99);
       const hpDom = this.getOrCreateHpBar(id, team, hasShield);
       if (showHp) {
-        const hOffset = vis.visualHeight + 0.14;
-        const scr = this.worldToScreen(ix, iz + hOffset, iy);
+        const hOffset = vis.visualHeight + 0.14 + harvOffsetY;
+        const scr = this.worldToScreen(ix + harvWorldX, iz + hOffset, iy + harvWorldZ);
         if (scr.visible) {
           hpDom.root.style.display = 'block';
           const barW = Math.round(THREE.MathUtils.clamp(16 + radius * 28, 16, 40));
