@@ -426,10 +426,11 @@ interface BuildingTrainPreview {
   style: TrainBayStyle;
   root: THREE.Group;
   solidModel: THREE.Object3D;
-  holoModel: THREE.Object3D;
+  upperModel?: THREE.Object3D;
   scanRing: THREE.Mesh;
   cocoon?: THREE.Mesh;
   clipPlane: THREE.Plane;
+  upperClipPlane: THREE.Plane;
   modelHeight: number;
   sparkTimer: number;
 }
@@ -441,6 +442,8 @@ const BUILDING_MODEL_PATHS: Record<string, string> = {
   axiom_hq: '/assets/models/axiom_hq_consensus_spire.glb',
   axiom_compiler: '/assets/models/axiom_t12_chassis_compiler.glb',
   axiom_forge: '/assets/models/axiom_t3_singularity_forge.glb',
+  axiom_pylon: '/assets/models/axiom_siphon_pylon.glb',
+  xenovir_tendril: '/assets/models/xenovir_bloom_tendril.glb',
   xenovir_hq: '/assets/models/xenovir_hq_brood_ark.glb',
   xenovir_polyp: '/assets/models/xenovir_t12_gestation_polyp.glb',
   xenovir_pit: '/assets/models/xenovir_t3_chrysalis_pit.glb',
@@ -455,10 +458,12 @@ function buildingModelKey(faction: number, kind: number): string | null {
     if (kind === BuildingKind.CommandHQ) return 'axiom_hq';
     if (kind === BuildingKind.ChassisCompiler) return 'axiom_compiler';
     if (kind === BuildingKind.SingularityForge) return 'axiom_forge';
+    if (kind === BuildingKind.SiphonPylon) return 'axiom_pylon';
   } else if (faction === Faction.Xenovir) {
     if (kind === BuildingKind.CommandHQ) return 'xenovir_hq';
     if (kind === BuildingKind.GestationPolyp) return 'xenovir_polyp';
     if (kind === BuildingKind.ChrysalisPit) return 'xenovir_pit';
+    if (kind === BuildingKind.BloomTendril) return 'xenovir_tendril';
   }
   return null;
 }
@@ -468,9 +473,11 @@ const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_hq: 1.42,
   vanguard_armory: 0.927,
   vanguard_gantry: 1.374,
-  axiom_hq: 1.461,
+  axiom_hq: 1.586,
   axiom_compiler: 1.402,
   axiom_forge: 1.487,
+  axiom_pylon: 2.3,
+  xenovir_tendril: 2.0,
   xenovir_hq: 1.084,
   xenovir_polyp: 1.493,
   xenovir_pit: 0.732,
@@ -522,8 +529,8 @@ const FACTION_UNIT_KINDS: Record<number, number[]> = {
 
 const FACTION_BUILDING_KEYS: Record<number, string[]> = {
   [Faction.Vanguard]: ['vanguard_hq', 'vanguard_armory', 'vanguard_gantry'],
-  [Faction.Axiom]: ['axiom_hq', 'axiom_compiler', 'axiom_forge'],
-  [Faction.Xenovir]: ['xenovir_hq', 'xenovir_polyp', 'xenovir_pit'],
+  [Faction.Axiom]: ['axiom_hq', 'axiom_compiler', 'axiom_forge', 'axiom_pylon'],
+  [Faction.Xenovir]: ['xenovir_hq', 'xenovir_polyp', 'xenovir_pit', 'xenovir_tendril'],
 };
 
 const FACTION_HARVEST_KEYS: Record<number, string[]> = {
@@ -615,6 +622,9 @@ export class RtsRenderer {
       root: THREE.Group;
       spin?: THREE.Object3D;
       orb?: THREE.Object3D;
+      orbBaseY?: number;
+      gimbalOuter?: THREE.Object3D;
+      gimbalInner?: THREE.Object3D;
       baseRing: THREE.Mesh;
       scaffold: THREE.Mesh;
       team: number;
@@ -890,8 +900,10 @@ export class RtsRenderer {
       kind === BuildingKind.StriderGantry ||
       kind === BuildingKind.SingularityForge ||
       kind === BuildingKind.ChrysalisPit;
-    const height = radius * (isHq ? 0.92 : isT3 ? 0.78 : 0.64);
-    const intensity = isHq ? 3.6 : isT3 ? 2.9 : 2.5;
+    const isAxiomHq = faction === Faction.Axiom && kind === BuildingKind.CommandHQ;
+    const height = radius * (isAxiomHq ? 0.80 : isHq ? 0.92 : isT3 ? 0.78 : 0.64);
+    const intensity = isAxiomHq ? 3.4 : isHq ? 3.6 : isT3 ? 2.9 : 2.5;
+    if (isAxiomHq) color = 0x26dcff;
     const distance = Math.max(6.5, radius * 2.55);
     const light = new THREE.PointLight(color, intensity, distance, 2);
     light.position.set(0, height, 0);
@@ -936,6 +948,7 @@ export class RtsRenderer {
 
     const bay = this.getTrainBayConfig(faction, bldgKind);
     const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+    const upperClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const root = new THREE.Group();
     const targetW = (UNIT_TARGET_WIDTH[unitKind] ?? 0.9) * bay.scaleMul;
 
@@ -966,58 +979,77 @@ export class RtsRenderer {
     });
     root.add(solidModel);
 
-    const holoCol =
-      bay.style === 'gantry' ? 0xffb84a : bay.style === 'hologram' ? 0x46eeff : 0x3ef5c8;
-    const holoMat = new THREE.MeshBasicMaterial({
-      color: holoCol,
-      wireframe: true,
-      transparent: true,
-      opacity: bay.style === 'hologram' ? 0.42 : 0.28,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const holoModel = SkeletonUtils.clone(prefab);
-    holoModel.scale.setScalar(s * 1.015);
-    holoModel.position.y = -rawBox.min.y * s;
-    holoModel.rotation.y = team === 0 ? 0 : Math.PI;
-    holoModel.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.material = holoMat;
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-      }
-    });
-    root.add(holoModel);
+    // Non-wireframe upper half: primer steel for Vanguard, translucent cyan glass for Axiom.
+    let upperModel: THREE.Object3D | undefined;
+    if (bay.style === 'gantry' || bay.style === 'hologram') {
+      const upperMat =
+        bay.style === 'gantry'
+          ? new THREE.MeshStandardMaterial({
+              color: 0x2b333e,
+              roughness: 0.72,
+              metalness: 0.68,
+              clippingPlanes: [upperClipPlane],
+              clipShadows: true,
+            })
+          : new THREE.MeshStandardMaterial({
+              color: 0x26d8ff,
+              emissive: 0x1298cc,
+              emissiveIntensity: 0.55,
+              roughness: 0.18,
+              metalness: 0.2,
+              transparent: true,
+              opacity: 0.26,
+              depthWrite: false,
+              clippingPlanes: [upperClipPlane],
+            });
+      upperModel = SkeletonUtils.clone(prefab);
+      upperModel.scale.setScalar(s);
+      upperModel.position.y = -rawBox.min.y * s;
+      upperModel.rotation.y = team === 0 ? 0 : Math.PI;
+      upperModel.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.material = upperMat;
+          mesh.castShadow = bay.style === 'gantry';
+          mesh.receiveShadow = bay.style === 'gantry';
+        }
+      });
+      root.add(upperModel);
+    }
 
     const modelHeight = Math.max(0.65, rawSize.y * s);
+    // Restrained scan ring ONLY for Axiom hard-light printing (hidden for Vanguard & Xenovir).
     const ringMat = new THREE.MeshBasicMaterial({
-      color: holoCol,
+      color: 0x46eeff,
       map: this.getVfxRingTex(),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.55,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     const scanRing = new THREE.Mesh(this.quadGeo, ringMat);
     scanRing.rotation.x = -Math.PI / 2;
-    scanRing.scale.setScalar(Math.max(0.45, targetW * 0.72));
+    scanRing.scale.setScalar(Math.max(0.36, targetW * 0.54));
+    scanRing.visible = bay.style === 'hologram';
     root.add(scanRing);
 
     let cocoon: THREE.Mesh | undefined;
     if (bay.style === 'cocoon') {
-      const sacMat = new THREE.MeshBasicMaterial({
-        color: 0x2df5c8,
+      const sacMat = new THREE.MeshStandardMaterial({
+        color: 0x2a143e,
+        emissive: 0x16b88e,
+        emissiveIntensity: 0.48,
+        roughness: 0.25,
+        metalness: 0.08,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.68,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
       });
       cocoon = new THREE.Mesh(this.domeGeo, sacMat);
       cocoon.position.y = modelHeight * 0.48;
-      cocoon.scale.set(targetW * 0.62, modelHeight * 0.62, targetW * 0.62);
+      cocoon.scale.set(targetW * 0.58, modelHeight * 0.58, targetW * 0.58);
       root.add(cocoon);
     }
 
@@ -1026,10 +1058,11 @@ export class RtsRenderer {
       style: bay.style,
       root,
       solidModel,
-      holoModel,
+      upperModel,
       scanRing,
       cocoon,
       clipPlane,
+      upperClipPlane,
       modelHeight,
       sparkTimer: 0,
     };
@@ -1082,38 +1115,43 @@ export class RtsRenderer {
     const seamWorldY = bldgZ + oy + seamLocalY;
     preview.clipPlane.normal.set(0, -1, 0);
     preview.clipPlane.constant = seamWorldY;
+    preview.upperClipPlane.normal.set(0, 1, 0);
+    preview.upperClipPlane.constant = -seamWorldY;
 
-    preview.scanRing.position.y = seamLocalY;
-    const baseRingScale = Math.max(0.45, (UNIT_TARGET_WIDTH[trainKind] ?? 0.9) * bay.scaleMul * 0.72);
-    const pulse = 0.95 + Math.sin(elapsedSec * 9.0) * 0.08;
-    preview.scanRing.scale.setScalar(baseRingScale * pulse);
+    const targetW = (UNIT_TARGET_WIDTH[trainKind] ?? 0.9) * bay.scaleMul;
     if (preview.style === 'hologram') {
-      preview.scanRing.rotation.z += dt * 2.4;
+      preview.scanRing.visible = true;
+      preview.scanRing.position.y = seamLocalY;
+      const pulse = 0.96 + Math.sin(elapsedSec * 7.5) * 0.05;
+      preview.scanRing.scale.setScalar(Math.max(0.36, targetW * 0.54) * pulse);
+      preview.scanRing.rotation.z += dt * 1.8;
+    } else {
+      preview.scanRing.visible = false;
     }
 
     if (preview.cocoon) {
-      const throb = 0.92 + Math.sin(elapsedSec * 5.2) * 0.08;
-      const targetW = (UNIT_TARGET_WIDTH[trainKind] ?? 0.9) * bay.scaleMul;
-      preview.cocoon.scale.set(targetW * 0.62 * throb, preview.modelHeight * 0.62 * throb, targetW * 0.62 * throb);
-      (preview.cocoon.material as THREE.MeshBasicMaterial).opacity = 0.14 + (1 - p) * 0.20;
+      const throb = 0.94 + Math.sin(elapsedSec * 4.4) * 0.06;
+      preview.cocoon.scale.set(
+        targetW * 0.58 * throb,
+        preview.modelHeight * 0.58 * throb,
+        targetW * 0.58 * throb,
+      );
+      (preview.cocoon.material as THREE.MeshStandardMaterial).opacity = 0.16 + (1 - p) * 0.56;
     }
 
     if (preview.style === 'gantry') {
       preview.sparkTimer -= dt;
       if (preview.sparkTimer <= 0) {
         preview.sparkTimer = 0.16 + Math.random() * 0.12;
-        const ang = Math.random() * Math.PI * 2;
-        const sr = baseRingScale * 0.55;
-        this.spawnSparkBurst(
-          bldgX + ox + Math.cos(ang) * sr,
-          seamWorldY,
-          bldgY + oz + Math.sin(ang) * sr,
-          0xffc24a,
-          2,
-          2.6,
-          11,
-          0.72,
-        );
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const weldX = bldgX + ox + (Math.random() - 0.5) * targetW * 0.5;
+        const weldZ = bldgY + oz + side * targetW * 0.28;
+        const armX = bldgX + ox + side * targetW * 0.62;
+        const armY = bldgZ + oy + preview.modelHeight * 0.95;
+        const armZ = bldgY + oz + side * targetW * 0.58;
+        this.spawnTracer(armX, armY, armZ, weldX, seamWorldY, weldZ, 0x9ceaff, 0.08, 0.45);
+        this.spawnFlashSprite(weldX, seamWorldY, weldZ, 0xccf4ff, 0.1, 0.34, 0.07);
+        this.spawnSparkBurst(weldX, seamWorldY, weldZ, 0xffb84a, 2, 2.2, 12, 0.55);
       }
     }
   }
@@ -4836,12 +4874,15 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; baseRing: THREE.Mesh; scaffold: THREE.Mesh; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; baseRing: THREE.Mesh; scaffold: THREE.Mesh; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
     let spin: THREE.Object3D | undefined;
     let orb: THREE.Object3D | undefined;
+    let orbBaseY: number | undefined;
+    let gimbalOuter: THREE.Object3D | undefined;
+    let gimbalInner: THREE.Object3D | undefined;
 
     const modelKey = buildingModelKey(faction, kind);
     const buildingPrefab = modelKey ? this.buildingPrefabs.get(modelKey) : undefined;
@@ -4857,6 +4898,55 @@ export class RtsRenderer {
           m.receiveShadow = true;
         }
       });
+      if (modelKey === 'axiom_hq') {
+        const crystalNode = model.getObjectByName('AxiomHQ_Crystal');
+        if (crystalNode) {
+          const crystalMat = new THREE.MeshPhysicalMaterial({
+            color: 0x1cb8eb,
+            emissive: 0x068cd4,
+            emissiveIntensity: 0.72,
+            roughness: 0.06,
+            metalness: 0.06,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.06,
+            transparent: true,
+            opacity: 0.8,
+            flatShading: true,
+          });
+          const crystalMeshes: THREE.Mesh[] = [];
+          crystalNode.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              crystalMeshes.push(child as THREE.Mesh);
+            }
+          });
+          for (const cm of crystalMeshes) {
+            cm.material = crystalMat;
+            cm.castShadow = false;
+            cm.receiveShadow = false;
+            const innerCore = new THREE.Mesh(
+              cm.geometry,
+              new THREE.MeshStandardMaterial({
+                color: 0x8ef8ff,
+                emissive: 0x2cd8ff,
+                emissiveIntensity: 1.5,
+                roughness: 0.1,
+                metalness: 0.0,
+                transparent: true,
+                opacity: 0.76,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                flatShading: true,
+              }),
+            );
+            innerCore.scale.setScalar(0.54);
+            cm.add(innerCore);
+          }
+          orb = crystalNode;
+          orbBaseY = crystalNode.position.y;
+        }
+        gimbalOuter = model.getObjectByName('AxiomHQ_GimbalOuter') ?? undefined;
+        gimbalInner = model.getObjectByName('AxiomHQ_GimbalInner') ?? undefined;
+      }
       root.add(model);
     } else if (kind === BuildingKind.CommandHQ) {
       if (faction === Faction.Vanguard) {
@@ -5083,7 +5173,7 @@ export class RtsRenderer {
     root.add(scaffold);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, baseRing, scaffold, team, kind, faction };
+    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, baseRing, scaffold, team, kind, faction };
   }
 
   private syncCommandOverlays(
@@ -5296,9 +5386,15 @@ export class RtsRenderer {
         elapsedSec,
         dt,
       );
+      if (vis.gimbalOuter) {
+        vis.gimbalOuter.rotation.y += dt * 0.55;
+      }
+      if (vis.gimbalInner) {
+        vis.gimbalInner.rotation.y -= dt * 0.72;
+      }
       if (vis.spin) {
         vis.spin.rotation.y += dt * 1.4;
-        if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ) {
+        if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && !vis.gimbalOuter) {
           vis.spin.rotation.x += dt * 0.9;
         }
       }
@@ -5306,6 +5402,9 @@ export class RtsRenderer {
         if (kind === BuildingKind.BloomTendril || faction === Faction.Xenovir) {
           const p = 1.0 + Math.sin(elapsedSec * 4.5 + id) * 0.10;
           vis.orb.scale.setScalar(p);
+        } else if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && vis.orbBaseY !== undefined) {
+          vis.orb.position.y = vis.orbBaseY + Math.sin(elapsedSec * 2.2 + id) * 0.035;
+          vis.orb.rotation.y -= dt * 0.65;
         } else {
           vis.orb.rotation.y -= dt * 2.0;
         }

@@ -509,17 +509,22 @@ body,
   transition: background 100ms, border-color 100ms;
 }
 
-.train-btn:hover:not(:disabled),
-.build-btn:hover:not(:disabled),
-.upg-btn:hover:not(:disabled) {
+.train-btn:hover:not(:disabled):not(.is-disabled),
+.build-btn:hover:not(:disabled):not(.is-disabled),
+.upg-btn:hover:not(:disabled):not(.is-disabled) {
   background: rgba(42, 62, 96, 0.95);
   border-color: rgba(125, 175, 255, 0.65);
 }
 
 .train-btn:disabled,
 .build-btn:disabled,
-.upg-btn:disabled {
-  opacity: 0.42;
+.upg-btn:disabled,
+.train-btn.is-disabled,
+.build-btn.is-disabled,
+.upg-btn.is-disabled {
+  opacity: 0.72;
+  background: rgba(20, 26, 40, 0.85);
+  border-color: rgba(255, 118, 132, 0.32);
   cursor: not-allowed;
 }
 
@@ -548,6 +553,22 @@ body,
 .c-a { color: #ffca69; }
 .c-f { color: #5ceaff; }
 .c-r { color: #e28fff; }
+.c-a.short,
+.c-f.short,
+.c-r.short {
+  color: #ff6b7a;
+  font-weight: 700;
+}
+.btn-reason {
+  font-size: 9px;
+  font-weight: 700;
+  color: #ff8b96;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.btn-reason:empty {
+  display: none;
+}
 .u-lvl { color: #52ff9c; margin-left: 2px; }
 
 .hud-bottom {
@@ -879,6 +900,48 @@ body,
 
 .sim-toast.show {
   opacity: 1;
+}
+
+/* Sliced RTS Command & Upgrade Icons */
+.cmd-btn {
+  gap: 2px;
+}
+
+.cmd-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  object-fit: cover;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  pointer-events: none;
+}
+
+.command-card .cmd-btn {
+  height: 60px;
+}
+
+.upg-btn.with-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.upg-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  pointer-events: none;
+}
+
+.upg-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 /* ============================================================================

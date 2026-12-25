@@ -1,9 +1,10 @@
-"""Generate a high-detail PBR building GLB from a concept PNG using
+"""Generate a high-detail PBR building GLB from a concept image using
 Tencent Hunyuan3D-2.1 (fallback: Hunyuan3D-2) via Hugging Face Spaces.
 
 Uses HF_TOKEN from env, huggingface_hub.get_token(), or ~/.cache/huggingface/token.
 """
 
+import argparse
 import os
 import shutil
 import sys
@@ -16,8 +17,8 @@ except Exception:
     pass
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONCEPT_PNG = os.path.join(REPO_ROOT, "assets", "concept", "buildings", "vanguard_hq_ares_lander.png")
-OUT_GLB = os.path.join(REPO_ROOT, "assets", "models", "highpoly", "vanguard_hq_ares_lander_hunyuan.glb")
+DEFAULT_PNG = os.path.join(REPO_ROOT, "assets", "concept", "buildings", "vanguard_hq_ares_lander.png")
+DEFAULT_GLB = os.path.join(REPO_ROOT, "assets", "models", "highpoly", "vanguard_hq_ares_lander_hunyuan.glb")
 
 
 def resolve_token():
@@ -101,8 +102,13 @@ def try_space(space_id, token, img_path, out_glb):
 
 
 def main():
-    if not os.path.isfile(CONCEPT_PNG):
-        print(f"ERROR: Concept PNG not found: {CONCEPT_PNG}")
+    parser = argparse.ArgumentParser(description="Generate building GLB via Hunyuan3D-2.1")
+    parser.add_argument("--input", default=DEFAULT_PNG, help="Input concept image path")
+    parser.add_argument("--output", default=DEFAULT_GLB, help="Output GLB path")
+    args = parser.parse_args()
+
+    if not os.path.isfile(args.input):
+        print(f"ERROR: Concept image not found: {args.input}")
         return 1
 
     token = resolve_token()
@@ -115,7 +121,7 @@ def main():
     last_err = None
     for space_id in ("tencent/Hunyuan3D-2.1", "tencent/Hunyuan3D-2"):
         try:
-            if try_space(space_id, token, CONCEPT_PNG, OUT_GLB):
+            if try_space(space_id, token, args.input, args.output):
                 return 0
         except Exception as exc:
             last_err = exc

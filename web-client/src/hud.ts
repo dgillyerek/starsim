@@ -76,10 +76,22 @@ function unitSupplyCost(kind: number): number {
 }
 
 const UPGRADE_META = [
-  { id: 0, name: 'Weapons', bonus: '+15% DMG' },
-  { id: 1, name: 'Armor', bonus: '+1 Armor' },
-  { id: 2, name: 'Overdrive', bonus: '+10% Spd' },
+  { id: 0, name: 'Weapons', bonus: '+15% DMG', icon: '/assets/icons/upg_weapons.png' },
+  { id: 1, name: 'Armor', bonus: '+1 Armor', icon: '/assets/icons/upg_armor.png' },
+  { id: 2, name: 'Overdrive', bonus: '+10% Spd', icon: '/assets/icons/upg_overdrive.png' },
 ];
+
+const ABILITY_ICON_BY_KIND: Record<number, string> = {
+  [UnitKind.Ranger]: '/assets/icons/ab_ranger.png',
+  [UnitKind.Aegis]: '/assets/icons/ab_aegis.png',
+  [UnitKind.Valkyrie]: '/assets/icons/ab_valkyrie.png',
+  [UnitKind.VectorDrone]: '/assets/icons/ab_vector.png',
+  [UnitKind.Tessera]: '/assets/icons/ab_tessera.png',
+  [UnitKind.NaniteWeaver]: '/assets/icons/ab_weaver.png',
+  [UnitKind.NyxLasher]: '/assets/icons/ab_nyx.png',
+  [UnitKind.VesperSlinger]: '/assets/icons/ab_vesper.png',
+  [UnitKind.MawLeviathan]: '/assets/icons/ab_maw.png',
+};
 
 export class HudController {
   private playerFactionSel!: HTMLSelectElement;
@@ -264,22 +276,27 @@ export class HudController {
 
         <div class="command-card">
           <button id="cmd-attack" class="cmd-btn" title="Attack-Move [A]">
+            <img class="cmd-icon" src="/assets/icons/cmd_attack.png" alt="" />
             <span class="cmd-name">Attack</span>
             <span class="cmd-key">A</span>
           </button>
           <button id="cmd-stop" class="cmd-btn" title="Stop [S]">
+            <img class="cmd-icon" src="/assets/icons/cmd_stop.png" alt="" />
             <span class="cmd-name">Stop</span>
             <span class="cmd-key">S</span>
           </button>
           <button id="cmd-hold" class="cmd-btn" title="Hold Position [H]">
+            <img class="cmd-icon" src="/assets/icons/upg_armor.png" alt="" />
             <span class="cmd-name">Hold</span>
             <span class="cmd-key">H</span>
           </button>
           <button id="cmd-patrol" class="cmd-btn" title="Patrol [P]">
+            <img class="cmd-icon" src="/assets/icons/cmd_patrol.png" alt="" />
             <span class="cmd-name">Patrol</span>
             <span class="cmd-key">P</span>
           </button>
           <button id="ability-btn" class="cmd-btn ability" title="Trigger Race Ability [E]" style="display:none">
+            <img id="ability-icon" class="cmd-icon" src="/assets/icons/ab_ranger.png" alt="" />
             <span class="cmd-name">Ability</span>
             <span class="cmd-key">E</span>
           </button>
@@ -344,11 +361,11 @@ export class HudController {
 
     this.trainGridEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-train-kind]') as HTMLButtonElement | null;
-      if (btn) this.cb.onTrainUnit(Number(btn.dataset.trainKind));
+      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onTrainUnit(Number(btn.dataset.trainKind));
     });
     this.upgradeGridEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-upgrade-id]') as HTMLButtonElement | null;
-      if (btn) this.cb.onBuyUpgrade(Number(btn.dataset.upgradeId));
+      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onBuyUpgrade(Number(btn.dataset.upgradeId));
     });
     this.buildingChipsEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-building-id]') as HTMLButtonElement | null;
@@ -356,7 +373,7 @@ export class HudController {
     });
     this.buildGridEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-build-kind]') as HTMLButtonElement | null;
-      if (btn) this.cb.onBeginBuild(Number(btn.dataset.buildKind));
+      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onBeginBuild(Number(btn.dataset.buildKind));
     });
     this.queueBadgesEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-queue-slot]') as HTMLButtonElement | null;
@@ -440,6 +457,7 @@ export class HudController {
           <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
             <span class="t-name">${opt.name}</span>
             <span class="t-cost">${costs}</span>
+            <span class="btn-reason"></span>
           </button>
         `;
       })
@@ -447,9 +465,13 @@ export class HudController {
 
     this.upgradeGridEl.innerHTML = UPGRADE_META.map(
       (u) => `
-        <button class="upg-btn" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
-          <span class="u-name">${u.name} <b class="u-lvl" id="upg-lvl-${u.id}">Lv0</b></span>
-          <span class="u-cost" id="upg-cost-${u.id}">70A 45F 35R</span>
+        <button class="upg-btn with-icon" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
+          <img class="upg-icon" src="${u.icon}" alt="" />
+          <span class="upg-copy">
+            <span class="u-name">${u.name} <b class="u-lvl" id="upg-lvl-${u.id}">Lv0</b></span>
+            <span class="u-cost" id="upg-cost-${u.id}">70A 45F 35R</span>
+            <span class="btn-reason"></span>
+          </span>
         </button>
       `,
     ).join('');
@@ -576,6 +598,27 @@ export class HudController {
       }
     }
 
+    const formatShortfall = (alloy: number, flux: number, resonance: number) => {
+      const shortList: string[] = [];
+      const fullList: string[] = [];
+      const shortAlloy = Math.max(0, alloy - eco.alloy);
+      const shortFlux = Math.max(0, flux - eco.flux);
+      const shortRes = Math.max(0, resonance - eco.resonance);
+      if (shortAlloy > 0) {
+        shortList.push(`${shortAlloy}A`);
+        fullList.push(`${shortAlloy} Alloy`);
+      }
+      if (shortFlux > 0) {
+        shortList.push(`${shortFlux}F`);
+        fullList.push(`${shortFlux} Flux`);
+      }
+      if (shortRes > 0) {
+        shortList.push(`${shortRes}R`);
+        fullList.push(`${shortRes} Resonance`);
+      }
+      return { shortAlloy, shortFlux, shortRes, shortList, fullList };
+    };
+
     const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];
     const visibleRoster = focusBldg
       ? roster.filter((opt) => buildingTrainsUnit(focusBldg.kind, this.currentFaction, opt.kind, producerAlive(opt.kind)))
@@ -596,6 +639,7 @@ export class HudController {
           <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
             <span class="t-name">${opt.name}</span>
             <span class="t-cost">${costs}</span>
+            <span class="btn-reason"></span>
             <span class="t-key">${idx + 1}</span>
           </button>
         `;
@@ -612,20 +656,51 @@ export class HudController {
       const supplyCost = unitSupplyCost(opt.kind);
       const supplyBlocked = eco.supplyUsed + supplyCost > eco.supplyCap;
       const constructingSelected = Boolean(focusBldg && focusBldg.constructProgress < 0.999);
-      const canAfford =
-        !constructingSelected &&
-        Boolean(producer) &&
-        producer!.queueLen < 6 &&
-        eco.alloy >= opt.alloy &&
-        eco.flux >= opt.flux &&
-        eco.resonance >= opt.resonance &&
-        !supplyBlocked;
-      btn.disabled = !canAfford;
+      const queueFull = Boolean(producer && producer.queueLen >= 6);
+      const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(
+        opt.alloy,
+        opt.flux,
+        opt.resonance,
+      );
+
+      const shortReasons: string[] = [];
+      const fullReasons: string[] = [];
+      if (constructingSelected) {
+        shortReasons.push('Constructing');
+        fullReasons.push('Building still under construction');
+      }
+      if (!producer) {
+        const want = producerKindForUnit(this.currentFaction, opt.kind);
+        const wantName = buildingDisplayName(want, this.currentFaction);
+        shortReasons.push(!playerHq && want === BuildingKind.CommandHQ ? 'No HQ' : `No ${wantName}`);
+        fullReasons.push(`Requires ${wantName}`);
+      }
+      if (queueFull) {
+        shortReasons.push('Queue 6/6');
+        fullReasons.push('Production queue full (6/6)');
+      }
+      if (supplyBlocked) {
+        shortReasons.push(`Supply ${eco.supplyUsed}/${eco.supplyCap}`);
+        fullReasons.push(`Supply cap reached (${eco.supplyUsed}/${eco.supplyCap}, needs +${supplyCost})`);
+      }
+      if (shortList.length > 0) {
+        shortReasons.push(`Need ${shortList.join(' ')}`);
+        fullReasons.push(`Need ${fullList.join(', ')}`);
+      }
+
+      const blocked = fullReasons.length > 0;
+      btn.classList.toggle('is-disabled', blocked);
+      btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
       const queued = producer?.queue.filter((k) => k === opt.kind).length ?? 0;
       btn.classList.toggle('queued', queued > 0);
       btn.classList.toggle('supply-blocked', supplyBlocked);
-      btn.title = supplyBlocked
-        ? `Supply blocked (${eco.supplyUsed}/${eco.supplyCap})`
+      btn.querySelector('.c-a')?.classList.toggle('short', shortAlloy > 0);
+      btn.querySelector('.c-f')?.classList.toggle('short', shortFlux > 0);
+      btn.querySelector('.c-r')?.classList.toggle('short', shortRes > 0);
+      const reasonEl = btn.querySelector('.btn-reason');
+      if (reasonEl) reasonEl.textContent = shortReasons[0] ?? '';
+      btn.title = blocked
+        ? `Cannot train ${opt.name}: ${fullReasons.join(' · ')}`
         : queued > 0
           ? `Train ${opt.name} · ${queued} queued`
           : `Train ${opt.name}`;
@@ -654,15 +729,33 @@ export class HudController {
     this.buildGridEl.style.display = showBuild ? 'grid' : 'none';
     const buildHtml = builds
       .map((b) => {
+        const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(
+          b.alloy,
+          b.flux,
+          b.resonance,
+        );
         const costs = [
-          `<span class="c-a">${b.alloy}A</span>`,
-          b.flux > 0 ? `<span class="c-f">${b.flux}F</span>` : '',
-          b.resonance > 0 ? `<span class="c-r">${b.resonance}R</span>` : '',
+          `<span class="c-a${shortAlloy > 0 ? ' short' : ''}">${b.alloy}A</span>`,
+          b.flux > 0 ? `<span class="c-f${shortFlux > 0 ? ' short' : ''}">${b.flux}F</span>` : '',
+          b.resonance > 0 ? `<span class="c-r${shortRes > 0 ? ' short' : ''}">${b.resonance}R</span>` : '',
         ]
           .filter(Boolean)
           .join(' ');
-        const afford = Boolean(playerHq) && eco.alloy >= b.alloy && eco.flux >= b.flux && eco.resonance >= b.resonance;
-        return `<button class="build-btn" data-build-kind="${b.kind}" ${afford ? '' : 'disabled'} title="Build extra ${b.name}"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span></button>`;
+        const shortReasons: string[] = [];
+        const fullReasons: string[] = [];
+        if (!playerHq) {
+          shortReasons.push('No HQ');
+          fullReasons.push('Requires Command HQ');
+        }
+        if (shortList.length > 0) {
+          shortReasons.push(`Need ${shortList.join(' ')}`);
+          fullReasons.push(`Need ${fullList.join(', ')}`);
+        }
+        const blocked = fullReasons.length > 0;
+        const tooltip = blocked
+          ? `Cannot build ${b.name}: ${fullReasons.join(' · ')}`
+          : `Build extra ${b.name}`;
+        return `<button class="build-btn${blocked ? ' is-disabled' : ''}" data-build-kind="${b.kind}" aria-disabled="${blocked ? 'true' : 'false'}" title="${tooltip}"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span><span class="btn-reason">${shortReasons[0] ?? ''}</span></button>`;
       })
       .join('');
     if (buildHtml !== this.lastBuildHtml) {
@@ -673,20 +766,52 @@ export class HudController {
     const levels = [eco.weaponLevel, eco.armorLevel, eco.overdriveLevel];
     const upgBtns = this.upgradeGridEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-id]');
     upgBtns.forEach((btn, idx) => {
+      const meta = UPGRADE_META[idx];
       const lvl = levels[idx] ?? 0;
       const lvlEl = btn.querySelector('.u-lvl');
       const costEl = btn.querySelector('.u-cost');
+      const reasonEl = btn.querySelector('.btn-reason');
       if (lvlEl) lvlEl.textContent = `Lv${lvl}/3`;
       if (lvl >= 3) {
-        if (costEl) costEl.textContent = 'MAXED';
-        btn.disabled = true;
+        if (costEl && costEl.textContent !== 'MAXED') {
+          costEl.textContent = 'MAXED';
+          costEl.removeAttribute('data-cost-key');
+        }
+        if (reasonEl) reasonEl.textContent = '';
+        btn.classList.add('is-disabled');
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = meta ? `${meta.name}: Max level (3/3)` : 'Max level (3/3)';
       } else {
         const next = lvl + 1;
         const ca = 70 * next;
         const cf = 45 * next;
         const cr = 35 * next;
-        if (costEl) costEl.textContent = `${ca}A ${cf}F ${cr}R`;
-        btn.disabled = !playerHq || eco.alloy < ca || eco.flux < cf || eco.resonance < cr;
+        const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(ca, cf, cr);
+        const costKey = `${ca}:${shortAlloy > 0 ? 1 : 0}|${cf}:${shortFlux > 0 ? 1 : 0}|${cr}:${shortRes > 0 ? 1 : 0}`;
+        if (costEl && costEl.getAttribute('data-cost-key') !== costKey) {
+          costEl.setAttribute('data-cost-key', costKey);
+          costEl.innerHTML = `<span class="c-a${shortAlloy > 0 ? ' short' : ''}">${ca}A</span> <span class="c-f${shortFlux > 0 ? ' short' : ''}">${cf}F</span> <span class="c-r${shortRes > 0 ? ' short' : ''}">${cr}R</span>`;
+        }
+        const shortReasons: string[] = [];
+        const fullReasons: string[] = [];
+        if (!playerHq) {
+          shortReasons.push('No HQ');
+          fullReasons.push('Requires Command HQ');
+        }
+        if (shortList.length > 0) {
+          shortReasons.push(`Need ${shortList.join(' ')}`);
+          fullReasons.push(`Need ${fullList.join(', ')}`);
+        }
+        const blocked = fullReasons.length > 0;
+        if (reasonEl) reasonEl.textContent = shortReasons[0] ?? '';
+        btn.classList.toggle('is-disabled', blocked);
+        btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+        const label = meta ? meta.name : 'Upgrade';
+        btn.title = blocked
+          ? `Cannot research ${label}: ${fullReasons.join(' · ')}`
+          : meta
+            ? `${meta.name} (${meta.bonus})`
+            : label;
       }
     });
     this.telemetryEl.innerHTML = `
@@ -731,6 +856,14 @@ export class HudController {
         this.abilityBtn.style.display = 'flex';
         const nameEl = this.abilityBtn.querySelector('.cmd-name')!;
         nameEl.textContent = sel.abilityLabel;
+        const iconEl = this.abilityBtn.querySelector('#ability-icon') as HTMLImageElement | null;
+        if (iconEl) {
+          const primaryKind = Object.keys(sel.counts).map(Number).find((k) => ABILITY_ICON_BY_KIND[k]);
+          if (primaryKind !== undefined) {
+            const src = ABILITY_ICON_BY_KIND[primaryKind];
+            if (iconEl.getAttribute('src') !== src) iconEl.src = src;
+          }
+        }
         this.abilityBtn.classList.toggle('active-buff', sel.buffActive || sel.abilityReady);
       } else {
         this.abilityBtn.style.display = 'none';
