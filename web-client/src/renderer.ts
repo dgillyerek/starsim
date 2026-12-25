@@ -500,7 +500,7 @@ const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_gantry: 1.374,
   axiom_hq: 1.586,
   axiom_compiler: 1.398,
-  axiom_forge: 1.487,
+  axiom_forge: 1.744,
   axiom_pylon: 2.3,
   xenovir_tendril: 2.0,
   xenovir_hq: 1.084,
@@ -515,6 +515,17 @@ function buildingHpOffset(kind: number, faction: number, radius: number): number
   if (kind === BuildingKind.SiphonPylon) return 2.15;
   if (kind === BuildingKind.BloomTendril) return 1.85;
   return radius * 0.9 + 0.4;
+}
+
+/** Cyan inlays and lightning arcs are emissive FX; they should not cast or receive shadows. */
+function isAxiomForgeFxMesh(mesh: THREE.Mesh): boolean {
+  let node: THREE.Object3D | null = mesh;
+  while (node) {
+    if (/^AxiomForge_(?:.+Cyan|Lightning)$/.test(node.name)) return true;
+    node = node.parent;
+  }
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.some((mat) => typeof mat?.name === 'string' && mat.name.startsWith('Axiom_Cyan'));
 }
 
 function buildingHpBarWidth(kind: number): number {
@@ -2813,8 +2824,9 @@ export class RtsRenderer {
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.castShadow = true;
-        m.receiveShadow = true;
+        const forgeFx = key === 'axiom_forge' && isAxiomForgeFxMesh(m);
+        m.castShadow = !forgeFx;
+        m.receiveShadow = !forgeFx;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
           this.calibrateLoadedPbrMaterial(mat, 1.38);
@@ -6140,8 +6152,9 @@ export class RtsRenderer {
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
+          const forgeFx = modelKey === 'axiom_forge' && isAxiomForgeFxMesh(m);
+          m.castShadow = !forgeFx;
+          m.receiveShadow = !forgeFx;
         }
       });
       if (modelKey === 'axiom_hq') {
