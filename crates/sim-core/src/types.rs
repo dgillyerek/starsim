@@ -112,6 +112,10 @@ impl UnitKind {
         )
     }
 
+    pub const fn can_stack(self) -> bool {
+        self.stats().can_stack
+    }
+
     pub const fn harvester_for(faction: Faction) -> Self {
         match faction {
             Faction::Vanguard => Self::ScavengerRig,
@@ -209,6 +213,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1200,
                 ability_cooldown_ticks: 360, // 6s Thruster Dash
+                can_stack: false,
             },
             UnitKind::Aegis => UnitStats {
                 max_hp: Fx::from_int(155),
@@ -228,6 +233,7 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 950,
                 ability_cooldown_ticks: 600, // 10s Lock Phalanx
+                can_stack: false,
             },
             UnitKind::Valkyrie => UnitStats {
                 max_hp: Fx::from_int(190),
@@ -247,6 +253,7 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 620,
                 ability_cooldown_ticks: 480, // 8s Overcharge Rail
+                can_stack: false,
             },
 
             // --- THE AXIOM COLLECTIVE ---
@@ -268,6 +275,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1200,
                 ability_cooldown_ticks: 480, // 8s Overclock Sync
+                can_stack: false,
             },
             UnitKind::Tessera => UnitStats {
                 max_hp: Fx::from_int(100),
@@ -287,6 +295,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1050,
                 ability_cooldown_ticks: 180, // 3s Form Shift toggle
+                can_stack: false,
             },
             UnitKind::NaniteWeaver => UnitStats {
                 max_hp: Fx::from_int(110),
@@ -306,6 +315,7 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 820,
                 ability_cooldown_ticks: 540, // 9s EMP Pulse
+                can_stack: false,
             },
             UnitKind::RazorMite => UnitStats {
                 max_hp: Fx::from_int(22),
@@ -325,6 +335,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1400,
                 ability_cooldown_ticks: 0,
+                can_stack: false,
             },
 
             // --- THE XENOVIR ---
@@ -346,6 +357,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1400,
                 ability_cooldown_ticks: 360, // 6s Shadow Pounce
+                can_stack: false,
             },
             UnitKind::VesperSlinger => UnitStats {
                 max_hp: Fx::from_int(78),
@@ -365,6 +377,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 950,
                 ability_cooldown_ticks: 480, // 8s Spore Surge
+                can_stack: false,
             },
             UnitKind::MawLeviathan => UnitStats {
                 max_hp: Fx::from_int(285),
@@ -384,6 +397,7 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 780,
                 ability_cooldown_ticks: 540, // 9s Bio-Nova
+                can_stack: false,
             },
 
             // --- HARVESTERS ---
@@ -405,6 +419,7 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 950,
                 ability_cooldown_ticks: 0,
+                can_stack: true,
             },
             UnitKind::FabricatorDrone => UnitStats {
                 max_hp: Fx::from_int(50),
@@ -424,6 +439,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1150,
                 ability_cooldown_ticks: 0,
+                can_stack: true,
             },
             UnitKind::SporeForager => UnitStats {
                 max_hp: Fx::from_int(75),
@@ -443,6 +459,7 @@ impl UnitKind {
                 accel_ticks: 1,
                 turn_per_tick: 1250,
                 ability_cooldown_ticks: 0,
+                can_stack: true,
             },
         }
     }
@@ -467,6 +484,9 @@ pub struct UnitStats {
     pub accel_ticks: i32,
     pub turn_per_tick: i32,
     pub ability_cooldown_ticks: u16,
+    /// When true, this unit ignores same-property unit-unit separation and may overlap allies.
+    /// Buildings, resource nodes, and map obstacles still collide normally.
+    pub can_stack: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

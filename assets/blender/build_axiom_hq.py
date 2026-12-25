@@ -74,6 +74,8 @@ def make_weathered_mat(
     metallic=0.32,
     rough_bias=0.0,
     rough_mult=0.85,
+    grain_factor=0.52,
+    dirt_factor=0.36,
     grime_strength=0.68,
     edge_wear=0.22,
     edge_color=(0.38, 0.42, 0.47, 1.0),
@@ -109,7 +111,7 @@ def make_weathered_mat(
     tint = nt.nodes.new("ShaderNodeMix")
     tint.data_type = "RGBA"
     tint.blend_type = "MULTIPLY"
-    tint.inputs["Factor"].default_value = 0.52
+    tint.inputs["Factor"].default_value = grain_factor
     tint.inputs[6].default_value = (*base_color, 1.0)
     nt.links.new(hsv.outputs["Color"], tint.inputs[7])
 
@@ -148,7 +150,7 @@ def make_weathered_mat(
     dirt_mix = nt.nodes.new("ShaderNodeMix")
     dirt_mix.data_type = "RGBA"
     dirt_mix.blend_type = "MULTIPLY"
-    dirt_mix.inputs["Factor"].default_value = 0.36
+    dirt_mix.inputs["Factor"].default_value = dirt_factor
     nt.links.new(grime_mix.outputs[2], dirt_mix.inputs[6])
     nt.links.new(dirt_ramp.outputs["Color"], dirt_mix.inputs[7])
 
@@ -265,15 +267,17 @@ def create_materials():
         ),
         "gold": make_weathered_mat(
             "BrushedGold",
-            base_color=(0.62, 0.46, 0.19),
+            base_color=(0.86, 0.70, 0.36),
             tex_scale=4.2,
-            metallic=0.84,
-            rough_bias=-0.06,
-            rough_mult=0.58,
-            grime_strength=0.58,
-            edge_wear=0.24,
-            edge_color=(0.86, 0.72, 0.38, 1.0),
-            bump_strength=0.14,
+            metallic=0.70,
+            rough_bias=-0.04,
+            rough_mult=0.52,
+            grain_factor=0.25,
+            dirt_factor=0.14,
+            grime_strength=0.28,
+            edge_wear=0.32,
+            edge_color=(0.98, 0.86, 0.56, 1.0),
+            bump_strength=0.12,
         ),
         "cyan": make_pbr_mat(
             "CyanEmissive",
@@ -497,9 +501,9 @@ def build_hex_plinth(mats):
             nm = rot_m @ Matrix.Translation((1.010, ny, 0.072)) @ Matrix.Rotation(math.radians(8.0), 4, "Y")
             add_box_transformed(bm_but, (0.010, 0.008, 0.056), nm)
 
-        # Single crisp flush antique bronze-gold rectangular cap plate above nose
-        cap_m = rot_m @ Matrix.Translation((0.835, 0.0, 0.194)) @ Matrix.Rotation(math.radians(23.5), 4, "Y")
-        add_box_transformed(bm_but_gold, (0.092, 0.066, 0.010), cap_m)
+        # Prominent crisp champagne-gold rectangular shoulder cap plate above nose
+        cap_m = rot_m @ Matrix.Translation((0.835, 0.0, 0.196)) @ Matrix.Rotation(math.radians(23.5), 4, "Y")
+        add_box_transformed(bm_but_gold, (0.115, 0.074, 0.013), cap_m)
 
         # Sleek flat recessed dark slate-teal top channel on buttress
         tm = rot_m @ Matrix.Translation((0.608, 0.0, 0.244)) @ Matrix.Rotation(math.radians(6.0), 4, "Y")
@@ -507,20 +511,20 @@ def build_hex_plinth(mats):
 
         # Crisp gold border trim framing teal channel & forking around pedestal collar
         for sy in (-0.058, 0.058):
-            sm = rot_m @ Matrix.Translation((0.618, sy, 0.240)) @ Matrix.Rotation(math.radians(6.5), 4, "Y")
-            add_box_transformed(bm_but_gold, (0.262, 0.011, 0.007), sm)
+            sm = rot_m @ Matrix.Translation((0.618, sy, 0.241)) @ Matrix.Rotation(math.radians(6.5), 4, "Y")
+            add_box_transformed(bm_but_gold, (0.268, 0.014, 0.009), sm)
             fk_ang = math.radians(38.0 if sy > 0 else -38.0)
-            fm = rot_m @ Matrix.Translation((0.455, sy * 1.44, 0.240)) @ Matrix.Rotation(fk_ang, 4, "Z")
-            add_box_transformed(bm_but_gold, (0.102, 0.011, 0.007), fm)
+            fm = rot_m @ Matrix.Translation((0.455, sy * 1.44, 0.241)) @ Matrix.Rotation(fk_ang, 4, "Z")
+            add_box_transformed(bm_but_gold, (0.106, 0.014, 0.009), fm)
 
-        # Flush inlaid gold stair trim bands (only 0.0015 proud so they read inlaid, not chunky!)
+        # Crisp flush inlaid gold stair trim bands (0.0025 proud, beveled)
         face_ang = ang + math.pi / 6.0
         frot = Matrix.Rotation(face_ang, 4, "Z")
         band_specs = [
-            (-0.185, 0.052),  # wide outer band
-            (-0.114, 0.020),  # narrow inner stripe
-            (+0.114, 0.020),  # narrow inner stripe
-            (+0.185, 0.052),  # wide outer band
+            (-0.185, 0.056),  # wide outer band
+            (-0.114, 0.022),  # narrow inner stripe
+            (+0.114, 0.022),  # narrow inner stripe
+            (+0.185, 0.056),  # wide outer band
         ]
         for t_idx in range(4):
             r_outer = tier_specs[t_idx][0] * apothem_scale
@@ -528,20 +532,20 @@ def build_hex_plinth(mats):
             z_bot = tier_specs[t_idx][1]
             z_mid = 0.5 * (z_top + z_bot)
             for sy, bw in band_specs:
-                tr_m = frot @ Matrix.Translation((r_outer - 0.036, sy, z_top + 0.0015))
-                add_box_transformed(bm_but_gold, (0.072, bw, 0.004), tr_m)
-                rs_m = frot @ Matrix.Translation((r_outer + 0.0015, sy, z_mid))
-                add_box_transformed(bm_but_gold, (0.004, bw, (z_top - z_bot)), rs_m)
+                tr_m = frot @ Matrix.Translation((r_outer - 0.036, sy, z_top + 0.0025))
+                add_box_transformed(bm_but_gold, (0.072, bw, 0.005), tr_m)
+                rs_m = frot @ Matrix.Translation((r_outer + 0.0022, sy, z_mid))
+                add_box_transformed(bm_but_gold, (0.005, bw, (z_top - z_bot)), rs_m)
 
         # Geometric gold deck inlay lines leading toward pedestal collar
         for sy in (-0.185, +0.185):
-            in_m = frot @ Matrix.Translation((0.505, sy * 0.85, 0.239)) @ Matrix.Rotation(math.radians(-16.0 if sy > 0 else 16.0), 4, "Z")
-            add_box_transformed(bm_but_gold, (0.14, 0.012, 0.005), in_m)
+            in_m = frot @ Matrix.Translation((0.505, sy * 0.85, 0.240)) @ Matrix.Rotation(math.radians(-16.0 if sy > 0 else 16.0), 4, "Z")
+            add_box_transformed(bm_but_gold, (0.148, 0.015, 0.006), in_m)
 
         # Top hex deck gold border bar
         deck_r = 0.655 * apothem_scale
-        dm = frot @ Matrix.Translation((deck_r, 0.0, 0.239))
-        add_box_transformed(bm_but_gold, (0.013, 0.54, 0.005), dm)
+        dm = frot @ Matrix.Translation((deck_r, 0.0, 0.240))
+        add_box_transformed(bm_but_gold, (0.016, 0.54, 0.006), dm)
 
     bevel_bm(bm_but, width=0.005, segments=1)
     bevel_bm(bm_but_gold, width=0.0015, segments=1)
@@ -668,23 +672,35 @@ def build_curved_pylons(mats):
             rot_m, cap_top=True, top_vx=top_vx, top_outer_drop=0.052,
         )
 
-        # Raised beveled antique bronze-gold OUTER spine tapering cleanly into unified blade cut
+        # Bolder beveled champagne-gold OUTER spine tapering cleanly into unified blade cut
         append_loft_xz(
             bm_gold, pts_base, normals_out,
-            [d - 0.004 for d in d_out_obs],
-            [d + 0.016 * (1.0 - 0.22 * ts[i]) for i, d in enumerate(d_out_obs)],
-            [-w * 1.06 for w in hw_obs],
-            [+w * 1.06 for w in hw_obs],
-            rot_m, cap_top=True, top_vx=top_vx + 0.022, top_outer_drop=0.058,
+            [d - 0.005 for d in d_out_obs],
+            [d + 0.020 * (1.0 - 0.18 * ts[i]) for i, d in enumerate(d_out_obs)],
+            [-w * 1.10 for w in hw_obs],
+            [+w * 1.10 for w in hw_obs],
+            rot_m, cap_top=True, top_vx=top_vx + 0.024, top_outer_drop=0.058,
         )
 
-        # Beveled antique bronze-gold INNER rim tapering cleanly into unified blade cut
+        # Parallel thin flush champagne-gold accent rib along the arch blade face
+        rib_in = [0.5 * (d_in_obs[i] + d_out_obs[i]) + 0.008 for i in range(len(ts))]
+        rib_out = [0.5 * (d_in_obs[i] + d_out_obs[i]) + 0.020 for i in range(len(ts))]
+        for side_s in (-1.0, 1.0):
+            append_loft_xz(
+                bm_gold, pts_base, normals_out,
+                rib_in, rib_out,
+                [min(side_s * (hw_obs[i] - 0.002), side_s * (hw_obs[i] + 0.004)) for i in range(len(ts))],
+                [max(side_s * (hw_obs[i] - 0.002), side_s * (hw_obs[i] + 0.004)) for i in range(len(ts))],
+                rot_m, cap_top=True, top_vx=top_vx + 0.010, top_outer_drop=0.050,
+            )
+
+        # Bolder beveled champagne-gold INNER rim tapering cleanly into unified blade cut
         append_loft_xz(
             bm_gold, pts_base, normals_out,
-            [d - 0.014 * (1.0 - 0.22 * ts[i]) for i, d in enumerate(d_in_obs)],
-            [d + 0.004 for d in d_in_obs],
-            [-w * 0.96 for w in hw_obs],
-            [+w * 0.96 for w in hw_obs],
+            [d - 0.017 * (1.0 - 0.18 * ts[i]) for i, d in enumerate(d_in_obs)],
+            [d + 0.005 for d in d_in_obs],
+            [-w * 1.02 for w in hw_obs],
+            [+w * 1.02 for w in hw_obs],
             rot_m, cap_top=True, top_vx=top_vx - 0.008, top_outer_drop=0.044,
         )
 
@@ -699,12 +715,12 @@ def build_curved_pylons(mats):
                 rot_m, cap_top=True, top_vx=top_vx + 0.002, top_outer_drop=0.048,
             )
 
-        # Flush thin gold base collar hugging lower flare curve (replaces protruding Y-sticks)
-        base_idx = 2
-        bp = pts_base[base_idx]
-        bn = normals_out[base_idx]
-        col_m = rot_m @ Matrix.Translation(bp + bn * (d_out_obs[base_idx] * 0.5)) @ Matrix.Rotation(math.radians(8.0), 4, "Y")
-        add_box_transformed(bm_gold, (0.20, hw_obs[base_idx] * 2.18, 0.010), col_m)
+        # Flush inlaid gold geometric base-panel collar hugging lower concave flare
+        for b_idx in (2, 4):
+            bp = pts_base[b_idx]
+            bn = normals_out[b_idx]
+            col_m = rot_m @ Matrix.Translation(bp + bn * (d_out_obs[b_idx] * 0.45)) @ Matrix.Rotation(math.radians(8.0 + b_idx * 3.0), 4, "Y")
+            add_box_transformed(bm_gold, (0.205 if b_idx == 2 else 0.165, hw_obs[b_idx] * 2.18, 0.008), col_m)
 
     bevel_bm(bm_obs, width=0.003, segments=1)
     bevel_bm(bm_gold, width=0.002, segments=1)
@@ -1126,7 +1142,7 @@ def main():
 
     # Bake real 2K Armor & 1K Gold PBR maps directly into GLB textures!
     bake_object_pbr(armor_mesh, "AxiomHQ_Armor_BakedPBR", 2048, 0.32)
-    bake_object_pbr(gold_mesh, "AxiomHQ_Gold_BakedPBR", 1024, 0.84)
+    bake_object_pbr(gold_mesh, "AxiomHQ_Gold_BakedPBR", 1024, 0.70)
 
     # Join baked armor + baked gold + emissive deck cyan into AxiomHQ_Hull
     bpy.ops.object.select_all(action="DESELECT")
