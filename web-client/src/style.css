@@ -315,8 +315,17 @@ body,
 .res-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   color: var(--muted);
+}
+
+.res-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  pointer-events: none;
 }
 
 .res-item b {
@@ -418,6 +427,22 @@ body,
   gap: 8px;
 }
 
+.prod-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.prod-portrait {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  pointer-events: none;
+}
+
 .hq-queue-label {
   font-size: 11px;
   color: #63e6ff;
@@ -435,9 +460,24 @@ body,
   color: var(--text);
   border: 1px solid rgba(114, 152, 214, 0.3);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 8px 2px 3px;
   font-size: 10px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chip-icon,
+.queue-icon,
+.pill-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  border: 1px solid rgba(140, 190, 255, 0.24);
+  pointer-events: none;
+  flex-shrink: 0;
 }
 
 .bldg-chip.active {
@@ -471,9 +511,12 @@ body,
   color: #9dffc8;
   border: 1px solid rgba(62, 255, 139, 0.35);
   border-radius: 4px;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 3px;
   font-size: 10px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .train-grid,
@@ -654,9 +697,17 @@ body,
 .unit-pill {
   background: rgba(30, 44, 68, 0.9);
   border: 1px solid rgba(98, 152, 232, 0.36);
-  padding: 3px 8px;
+  padding: 3px 8px 3px 4px;
   border-radius: 5px;
   font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pill-icon {
+  width: 22px;
+  height: 22px;
 }
 
 .unit-pill.kind-1 {
@@ -938,10 +989,30 @@ body,
   pointer-events: none;
 }
 
-.upg-copy {
+.upg-copy,
+.train-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+.train-btn.with-icon,
+.build-btn.with-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.hud-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  pointer-events: none;
 }
 
 /* ============================================================================
