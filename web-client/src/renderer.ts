@@ -427,10 +427,19 @@ interface BuildingTrainPreview {
   root: THREE.Group;
   solidModel: THREE.Object3D;
   upperModel?: THREE.Object3D;
+  upperShaderMat?: THREE.ShaderMaterial;
   scanRing: THREE.Mesh;
+  scanFlare?: THREE.Sprite;
+  scanCoreDisc?: THREE.Mesh;
+  basePadRing?: THREE.Mesh;
+  baseGlowDisc?: THREE.Mesh;
+  projectionBeam?: THREE.Mesh;
+  motes?: THREE.Points;
+  moteSeeds?: Float32Array;
   cocoon?: THREE.Mesh;
   clipPlane: THREE.Plane;
   upperClipPlane: THREE.Plane;
+  baseModelY: number;
   modelHeight: number;
   sparkTimer: number;
 }
@@ -665,6 +674,7 @@ export class RtsRenderer {
 
   private vfxGlowTex?: THREE.CanvasTexture;
   private vfxRingTex?: THREE.CanvasTexture;
+  private vfxStreakTex?: THREE.CanvasTexture;
   private vfxScorchTex?: THREE.CanvasTexture;
   private vfxSlashTex?: THREE.CanvasTexture;
   private sparkGeo = new THREE.CylinderGeometry(0.012, 0.032, 1.0, 5);
@@ -915,13 +925,19 @@ export class RtsRenderer {
   private disposeTrainPreview(preview: BuildingTrainPreview): void {
     preview.root.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (m.isMesh) {
+      if (m.isMesh || (obj as THREE.Sprite).isSprite || (obj as THREE.Points).isPoints) {
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
           if (mat) mat.dispose();
         }
       }
     });
+    if (preview.projectionBeam) {
+      preview.projectionBeam.geometry.dispose();
+    }
+    if (preview.motes) {
+      preview.motes.geometry.dispose();
+    }
     if (preview.root.parent) {
       preview.root.parent.remove(preview.root);
     }
@@ -958,8 +974,9 @@ export class RtsRenderer {
     const rawSize = rawBox.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(0.01, rawSize.x, rawSize.z);
     const s = targetW / maxHoriz;
+    const baseModelY = -rawBox.min.y * s;
     solidModel.scale.setScalar(s);
-    solidModel.position.y = -rawBox.min.y * s;
+    solidModel.position.y = baseModelY;
     solidModel.rotation.y = team === 0 ? 0 : Math.PI;
     solidModel.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -979,32 +996,64 @@ export class RtsRenderer {
     });
     root.add(solidModel);
 
-    // Non-wireframe upper half: primer steel for Vanguard, translucent cyan glass for Axiom.
+    // Non-wireframe upper half: primer steel for Vanguard, Fresnel ice-cyan crystal glass for Axiom.
     let upperModel: THREE.Object3D | undefined;
+    let upperShaderMat: THREE.ShaderMaterial | undefined;
     if (bay.style === 'gantry' || bay.style === 'hologram') {
-      const upperMat =
-        bay.style === 'gantry'
-          ? new THREE.MeshStandardMaterial({
-              color: 0x2b333e,
-              roughness: 0.72,
-              metalness: 0.68,
-              clippingPlanes: [upperClipPlane],
-              clipShadows: true,
-            })
-          : new THREE.MeshStandardMaterial({
-              color: 0x26d8ff,
-              emissive: 0x1298cc,
-              emissiveIntensity: 0.55,
-              roughness: 0.18,
-              metalness: 0.2,
-              transparent: true,
-              opacity: 0.26,
-              depthWrite: false,
-              clippingPlanes: [upperClipPlane],
-            });
+      let upperMat: THREE.Material;
+      if (bay.style === 'gantry') {
+        upperMat = new THREE.MeshStandardMaterial({
+          color: 0x2b333e,
+          roughness: 0.72,
+          metalness: 0.68,
+          clippingPlanes: [upperClipPlane],
+          clipShadows: true,
+        });
+      } else {
+        upperShaderMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uSeamY: { value: 0 },
+            uTime: { value: 0 },
+          },
+          vertexShader: `
+            varying vec3 vWorldPos;
+            varying vec3 vWorldNormal;
+            void main() {
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vWorldPos = wp.xyz;
+              vWorldNormal = normalize(mat3(modelMatrix) * normal);
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform float uSeamY;
+            uniform float uTime;
+            varying vec3 vWorldPos;
+            varying vec3 vWorldNormal;
+            void main() {
+              if (vWorldPos.y < uSeamY) discard;
+              vec3 viewDir = normalize(cameraPosition - vWorldPos);
+              float fresnel = pow(1.0 - abs(dot(normalize(vWorldNormal), viewDir)), 2.1);
+              float distAbove = max(0.0, vWorldPos.y - uSeamY);
+              float seamBand = exp(-distAbove * 14.0);
+              float pulse = 0.92 + 0.08 * sin(uTime * 3.5 + vWorldPos.y * 8.0);
+              vec3 interior = vec3(0.16, 0.68, 0.92);
+              vec3 rim = vec3(0.84, 0.98, 1.0);
+              vec3 goldSeam = vec3(1.0, 0.90, 0.58) * seamBand * 0.75;
+              vec3 col = mix(interior, rim, fresnel) * pulse + goldSeam;
+              float alpha = clamp(0.16 + fresnel * 0.68 + seamBand * 0.45, 0.0, 0.95);
+              gl_FragColor = vec4(col, alpha);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.FrontSide,
+        });
+        upperMat = upperShaderMat;
+      }
       upperModel = SkeletonUtils.clone(prefab);
       upperModel.scale.setScalar(s);
-      upperModel.position.y = -rawBox.min.y * s;
+      upperModel.position.y = baseModelY;
       upperModel.rotation.y = team === 0 ? 0 : Math.PI;
       upperModel.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
@@ -1020,19 +1069,140 @@ export class RtsRenderer {
     const modelHeight = Math.max(0.65, rawSize.y * s);
     // Restrained scan ring ONLY for Axiom hard-light printing (hidden for Vanguard & Xenovir).
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x46eeff,
+      color: 0x62f2ff,
       map: this.getVfxRingTex(),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.72,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     const scanRing = new THREE.Mesh(this.quadGeo, ringMat);
     scanRing.rotation.x = -Math.PI / 2;
-    scanRing.scale.setScalar(Math.max(0.36, targetW * 0.54));
+    scanRing.scale.setScalar(Math.max(0.36, targetW * 0.58));
     scanRing.visible = bay.style === 'hologram';
     root.add(scanRing);
+
+    let scanFlare: THREE.Sprite | undefined;
+    let scanCoreDisc: THREE.Mesh | undefined;
+    let basePadRing: THREE.Mesh | undefined;
+    let baseGlowDisc: THREE.Mesh | undefined;
+    let projectionBeam: THREE.Mesh | undefined;
+    let motes: THREE.Points | undefined;
+    let moteSeeds: Float32Array | undefined;
+
+    if (bay.style === 'hologram') {
+      scanCoreDisc = new THREE.Mesh(
+        this.quadGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffe6a3,
+          map: this.getVfxGlowTex(),
+          transparent: true,
+          opacity: 0.36,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        }),
+      );
+      scanCoreDisc.rotation.x = -Math.PI / 2;
+      scanCoreDisc.scale.setScalar(targetW * 0.72);
+      root.add(scanCoreDisc);
+
+      scanFlare = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.getVfxStreakTex(),
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      scanFlare.scale.set(targetW * 2.35, targetW * 0.42, 1);
+      root.add(scanFlare);
+
+      basePadRing = new THREE.Mesh(
+        this.quadGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x46ecff,
+          map: this.getVfxRingTex(),
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        }),
+      );
+      basePadRing.rotation.x = -Math.PI / 2;
+      basePadRing.position.y = 0.03;
+      basePadRing.scale.setScalar(targetW * 0.85);
+      root.add(basePadRing);
+
+      baseGlowDisc = new THREE.Mesh(
+        this.quadGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x9cf7ff,
+          map: this.getVfxGlowTex(),
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        }),
+      );
+      baseGlowDisc.rotation.x = -Math.PI / 2;
+      baseGlowDisc.position.y = 0.02;
+      baseGlowDisc.scale.setScalar(targetW * 0.78);
+      root.add(baseGlowDisc);
+
+      projectionBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(targetW * 0.40, targetW * 0.24, 1, 20, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x3ce4ff,
+          transparent: true,
+          opacity: 0.13,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        }),
+      );
+      projectionBeam.position.y = 0.25;
+      root.add(projectionBeam);
+
+      const MOTE_COUNT = 28;
+      const motePositions = new Float32Array(MOTE_COUNT * 3);
+      const moteColors = new Float32Array(MOTE_COUNT * 3);
+      moteSeeds = new Float32Array(MOTE_COUNT * 4);
+      const goldColor = new THREE.Color(0xffd46a);
+      const cyanColor = new THREE.Color(0x7cf4ff);
+      for (let i = 0; i < MOTE_COUNT; i++) {
+        moteSeeds[i * 4 + 0] = Math.random() * Math.PI * 2;
+        moteSeeds[i * 4 + 1] = Math.random();
+        moteSeeds[i * 4 + 2] = Math.random();
+        moteSeeds[i * 4 + 3] = 0.28 + Math.random() * 0.36;
+        const c = Math.random() < 0.6 ? goldColor : cyanColor;
+        moteColors[i * 3 + 0] = c.r;
+        moteColors[i * 3 + 1] = c.g;
+        moteColors[i * 3 + 2] = c.b;
+      }
+      const moteGeo = new THREE.BufferGeometry();
+      moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+      moteGeo.setAttribute('color', new THREE.BufferAttribute(moteColors, 3));
+      motes = new THREE.Points(
+        moteGeo,
+        new THREE.PointsMaterial({
+          map: this.getVfxGlowTex(),
+          size: Math.max(0.08, targetW * 0.11),
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          sizeAttenuation: true,
+        }),
+      );
+      root.add(motes);
+    }
 
     let cocoon: THREE.Mesh | undefined;
     if (bay.style === 'cocoon') {
@@ -1059,10 +1229,19 @@ export class RtsRenderer {
       root,
       solidModel,
       upperModel,
+      upperShaderMat,
       scanRing,
+      scanFlare,
+      scanCoreDisc,
+      basePadRing,
+      baseGlowDisc,
+      projectionBeam,
+      motes,
+      moteSeeds,
       cocoon,
       clipPlane,
       upperClipPlane,
+      baseModelY,
       modelHeight,
       sparkTimer: 0,
     };
@@ -1111,21 +1290,75 @@ export class RtsRenderer {
     preview.root.position.set(ox, oy, oz);
 
     const p = Math.max(0.02, Math.min(1.0, trainProgress));
-    const seamLocalY = p * preview.modelHeight;
-    const seamWorldY = bldgZ + oy + seamLocalY;
-    preview.clipPlane.normal.set(0, -1, 0);
-    preview.clipPlane.constant = seamWorldY;
-    preview.upperClipPlane.normal.set(0, 1, 0);
-    preview.upperClipPlane.constant = -seamWorldY;
-
     const targetW = (UNIT_TARGET_WIDTH[trainKind] ?? 0.9) * bay.scaleMul;
+    let seamLocalY = p * preview.modelHeight;
+    let seamWorldY = bldgZ + oy + seamLocalY;
+
     if (preview.style === 'hologram') {
+      const hoverOffset = 0.09 + Math.sin(elapsedSec * 2.8) * 0.04;
+      preview.solidModel.position.y = preview.baseModelY + hoverOffset;
+      if (preview.upperModel) {
+        preview.upperModel.position.y = preview.baseModelY + hoverOffset;
+      }
+      seamLocalY = hoverOffset + p * preview.modelHeight;
+      seamWorldY = bldgZ + oy + seamLocalY;
+      preview.clipPlane.normal.set(0, -1, 0);
+      preview.clipPlane.constant = seamWorldY;
+      preview.upperClipPlane.normal.set(0, 1, 0);
+      preview.upperClipPlane.constant = -seamWorldY;
+      if (preview.upperShaderMat) {
+        preview.upperShaderMat.uniforms.uSeamY.value = seamWorldY;
+        preview.upperShaderMat.uniforms.uTime.value = elapsedSec;
+      }
+
       preview.scanRing.visible = true;
       preview.scanRing.position.y = seamLocalY;
       const pulse = 0.96 + Math.sin(elapsedSec * 7.5) * 0.05;
-      preview.scanRing.scale.setScalar(Math.max(0.36, targetW * 0.54) * pulse);
+      preview.scanRing.scale.setScalar(Math.max(0.36, targetW * 0.58) * pulse);
       preview.scanRing.rotation.z += dt * 1.8;
+
+      if (preview.scanCoreDisc) {
+        preview.scanCoreDisc.position.y = seamLocalY;
+        preview.scanCoreDisc.scale.setScalar(targetW * 0.72 * (0.95 + Math.sin(elapsedSec * 6.0) * 0.05));
+      }
+      if (preview.scanFlare) {
+        preview.scanFlare.position.y = seamLocalY;
+        const shimmer = 1.0 + Math.sin(elapsedSec * 9.0) * 0.06;
+        preview.scanFlare.scale.set(targetW * 2.35 * shimmer, targetW * 0.42, 1);
+      }
+      if (preview.basePadRing) {
+        preview.basePadRing.rotation.z -= dt * 0.55;
+        preview.basePadRing.scale.setScalar(targetW * 0.85 * (0.96 + Math.sin(elapsedSec * 3.2) * 0.04));
+      }
+      if (preview.projectionBeam) {
+        const beamH = Math.max(0.05, seamLocalY);
+        preview.projectionBeam.scale.y = beamH;
+        preview.projectionBeam.position.y = beamH * 0.5;
+      }
+      if (preview.motes && preview.moteSeeds) {
+        const posAttr = preview.motes.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const arr = posAttr.array as Float32Array;
+        const seeds = preview.moteSeeds;
+        const count = seeds.length / 4;
+        for (let i = 0; i < count; i++) {
+          const baseAngle = seeds[i * 4 + 0];
+          const radiusNorm = seeds[i * 4 + 1];
+          const phase = seeds[i * 4 + 2];
+          const speed = seeds[i * 4 + 3];
+          const t = (elapsedSec * speed + phase) % 1.0;
+          const ang = baseAngle + elapsedSec * (0.35 + speed * 0.5);
+          const rad = targetW * (0.28 + radiusNorm * 0.45);
+          arr[i * 3 + 0] = Math.cos(ang) * rad;
+          arr[i * 3 + 1] = seamLocalY - 0.10 + t * 0.52;
+          arr[i * 3 + 2] = Math.sin(ang) * rad;
+        }
+        posAttr.needsUpdate = true;
+      }
     } else {
+      preview.clipPlane.normal.set(0, -1, 0);
+      preview.clipPlane.constant = seamWorldY;
+      preview.upperClipPlane.normal.set(0, 1, 0);
+      preview.upperClipPlane.constant = -seamWorldY;
       preview.scanRing.visible = false;
     }
 
@@ -2486,6 +2719,43 @@ export class RtsRenderer {
       this.vfxRingTex = new THREE.CanvasTexture(c);
     }
     return this.vfxRingTex;
+  }
+
+  private getVfxStreakTex(): THREE.CanvasTexture {
+    if (!this.vfxStreakTex) {
+      const w = 256;
+      const h = 64;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d')!;
+      // Horizontal cyan-white anamorphic light blade
+      const hg = ctx.createLinearGradient(0, h / 2, w, h / 2);
+      hg.addColorStop(0.0, 'rgba(92,234,255,0.0)');
+      hg.addColorStop(0.2, 'rgba(92,234,255,0.45)');
+      hg.addColorStop(0.45, 'rgba(255,228,154,0.92)');
+      hg.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+      hg.addColorStop(0.55, 'rgba(255,228,154,0.92)');
+      hg.addColorStop(0.8, 'rgba(92,234,255,0.45)');
+      hg.addColorStop(1.0, 'rgba(92,234,255,0.0)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = hg;
+      ctx.fillRect(0, h / 2 - 2.5, w, 5);
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(0, h / 2 - 7, w, 14);
+      ctx.restore();
+      // Warm gold-white radial core flare
+      const rg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, h * 0.48);
+      rg.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      rg.addColorStop(0.28, 'rgba(255,228,154,0.85)');
+      rg.addColorStop(0.62, 'rgba(92,234,255,0.38)');
+      rg.addColorStop(1.0, 'rgba(92,234,255,0.0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+      this.vfxStreakTex = new THREE.CanvasTexture(c);
+    }
+    return this.vfxStreakTex;
   }
 
   private getVfxScorchTex(): THREE.CanvasTexture {
