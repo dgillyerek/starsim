@@ -93,6 +93,46 @@ const ABILITY_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.MawLeviathan]: '/assets/icons/ab_maw.png',
 };
 
+const UNIT_ICON_BY_KIND: Record<number, string> = {
+  [UnitKind.ScavengerRig]: '/assets/icons/unit_scavenger.png',
+  [UnitKind.Ranger]: '/assets/icons/unit_ranger.png',
+  [UnitKind.Aegis]: '/assets/icons/unit_aegis.png',
+  [UnitKind.Valkyrie]: '/assets/icons/unit_valkyrie.png',
+  [UnitKind.FabricatorDrone]: '/assets/icons/unit_fabricator.png',
+  [UnitKind.VectorDrone]: '/assets/icons/unit_vector.png',
+  [UnitKind.Tessera]: '/assets/icons/unit_tessera.png',
+  [UnitKind.NaniteWeaver]: '/assets/icons/unit_weaver.png',
+  [UnitKind.SporeForager]: '/assets/icons/unit_forager.png',
+  [UnitKind.NyxLasher]: '/assets/icons/unit_nyx.png',
+  [UnitKind.VesperSlinger]: '/assets/icons/unit_vesper.png',
+  [UnitKind.MawLeviathan]: '/assets/icons/unit_maw.png',
+};
+
+function unitIconSrc(kind: number): string | undefined {
+  return UNIT_ICON_BY_KIND[kind];
+}
+
+function buildingIconSrc(kind: number, faction: number): string {
+  if (kind === BuildingKind.CommandHQ) {
+    if (faction === Faction.Axiom) return '/assets/icons/bldg_axiom_hq.png';
+    if (faction === Faction.Xenovir) return '/assets/icons/bldg_xenovir_hq.png';
+    return '/assets/icons/bldg_vanguard_hq.png';
+  }
+  if (kind === BuildingKind.DropArmory) return '/assets/icons/bldg_drop_armory.png';
+  if (kind === BuildingKind.StriderGantry) return '/assets/icons/bldg_strider_gantry.png';
+  if (kind === BuildingKind.ChassisCompiler) return '/assets/icons/bldg_chassis_compiler.png';
+  if (kind === BuildingKind.SingularityForge) return '/assets/icons/bldg_singularity_forge.png';
+  if (kind === BuildingKind.SiphonPylon) return '/assets/icons/bldg_siphon_pylon.png';
+  if (kind === BuildingKind.GestationPolyp) return '/assets/icons/bldg_gestation_polyp.png';
+  if (kind === BuildingKind.ChrysalisPit) return '/assets/icons/bldg_chrysalis_pit.png';
+  if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_bloom_tendril.png';
+  return '/assets/icons/bldg_supply_depot.png';
+}
+
+function hudIconImg(src: string | undefined, className: string): string {
+  return src ? `<img class="${className}" src="${src}" alt="" />` : '';
+}
+
 export class HudController {
   private playerFactionSel!: HTMLSelectElement;
   private enemyFactionSel!: HTMLSelectElement;
@@ -169,9 +209,9 @@ export class HudController {
       </div>
 
       <div id="resource-strip" class="resource-strip">
-        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><i class="res-dot"></i>Ferrite Alloy <b id="res-alloy">200</b></span>
-        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><i class="res-dot"></i>Plasma Flux <b id="res-flux">80</b></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><i class="res-dot"></i>Resonance Crystal <b id="res-res">40</b></span>
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" />Ferrite Alloy <b id="res-alloy">200</b></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" />Plasma Flux <b id="res-flux">80</b></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" />Resonance Crystal <b id="res-res">40</b></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
         <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
         <span class="res-style" id="res-style">Shuttle Rigs</span>
@@ -258,7 +298,10 @@ export class HudController {
 
         <div class="hq-panel">
           <div class="hq-header">
-            <span class="squad-title" id="prod-title">PRODUCTION · TRAIN & UPGRADE</span>
+            <span class="prod-title-wrap">
+              <img id="prod-portrait" class="prod-portrait" alt="" hidden />
+              <span class="squad-title" id="prod-title">PRODUCTION · TRAIN & UPGRADE</span>
+            </span>
             <span id="hq-queue-label" class="hq-queue-label">Idle</span>
           </div>
           <div id="building-chips" class="building-chips"></div>
@@ -454,10 +497,13 @@ export class HudController {
           .filter(Boolean)
           .join(' ');
         return `
-          <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
-            <span class="t-name">${opt.name}</span>
-            <span class="t-cost">${costs}</span>
-            <span class="btn-reason"></span>
+          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+            ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
+            <span class="train-copy">
+              <span class="t-name">${opt.name}</span>
+              <span class="t-cost">${costs}</span>
+              <span class="btn-reason"></span>
+            </span>
           </button>
         `;
       })
@@ -543,10 +589,20 @@ export class HudController {
       selectedBuildingId !== null ? buildings.get(selectedBuildingId) : undefined;
     const focusBldg = selectedBldg && selectedBldg.team === 0 ? selectedBldg : undefined;
     const prodTitle = this.root.querySelector('#prod-title');
+    const prodPortrait = this.root.querySelector('#prod-portrait') as HTMLImageElement | null;
     if (prodTitle) {
       prodTitle.textContent = focusBldg
         ? buildingDisplayName(focusBldg.kind, focusBldg.faction).toUpperCase()
         : 'PRODUCTION · TRAIN & UPGRADE';
+    }
+    if (prodPortrait) {
+      if (focusBldg) {
+        const src = buildingIconSrc(focusBldg.kind, focusBldg.faction);
+        if (prodPortrait.getAttribute('src') !== src) prodPortrait.src = src;
+        prodPortrait.hidden = false;
+      } else {
+        prodPortrait.hidden = true;
+      }
     }
 
     const chipHtml = playerBuildings
@@ -559,7 +615,7 @@ export class HudController {
           : b.queueLen > 0
             ? ` · Q${b.queueLen}`
             : '';
-        return `<button class="bldg-chip${active}" data-building-id="${b.id}" title="Select ${buildingDisplayName(b.kind, b.faction)}">${buildingDisplayName(b.kind, b.faction)}${q}</button>`;
+        return `<button class="bldg-chip${active}" data-building-id="${b.id}" title="Select ${buildingDisplayName(b.kind, b.faction)}">${hudIconImg(buildingIconSrc(b.kind, b.faction), 'chip-icon')}${buildingDisplayName(b.kind, b.faction)}${q}</button>`;
       })
       .join('');
     if (chipHtml !== this.lastChipHtml) {
@@ -582,7 +638,7 @@ export class HudController {
       const queueHtml = queueSource.queue
         .map((kind, slot) => {
           const label = UNIT_NAMES[kind] ?? 'Unit';
-          return `<button class="queue-badge" data-building-id="${queueSource.id}" data-queue-slot="${slot}" title="Cancel ${label} (refund)">${slot + 1}. ${label}</button>`;
+          return `<button class="queue-badge" data-building-id="${queueSource.id}" data-queue-slot="${slot}" title="Cancel ${label} (refund)">${hudIconImg(unitIconSrc(kind), 'queue-icon')}${slot + 1}. ${label}</button>`;
         })
         .join('');
       if (queueHtml !== this.lastQueueHtml) {
@@ -636,11 +692,14 @@ export class HudController {
             .filter(Boolean)
             .join(' ');
           return `
-          <button class="train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
-            <span class="t-name">${opt.name}</span>
-            <span class="t-cost">${costs}</span>
-            <span class="btn-reason"></span>
-            <span class="t-key">${idx + 1}</span>
+          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+            ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
+            <span class="train-copy">
+              <span class="t-name">${opt.name}</span>
+              <span class="t-cost">${costs}</span>
+              <span class="btn-reason"></span>
+              <span class="t-key">${idx + 1}</span>
+            </span>
           </button>
         `;
         })
@@ -755,7 +814,7 @@ export class HudController {
         const tooltip = blocked
           ? `Cannot build ${b.name}: ${fullReasons.join(' · ')}`
           : `Build extra ${b.name}`;
-        return `<button class="build-btn${blocked ? ' is-disabled' : ''}" data-build-kind="${b.kind}" aria-disabled="${blocked ? 'true' : 'false'}" title="${tooltip}"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span><span class="btn-reason">${shortReasons[0] ?? ''}</span></button>`;
+        return `<button class="build-btn with-icon${blocked ? ' is-disabled' : ''}" data-build-kind="${b.kind}" aria-disabled="${blocked ? 'true' : 'false'}" title="${tooltip}">${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'hud-icon')}<span class="train-copy"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span><span class="btn-reason">${shortReasons[0] ?? ''}</span></span></button>`;
       })
       .join('');
     if (buildHtml !== this.lastBuildHtml) {
@@ -845,10 +904,10 @@ export class HudController {
       this.abilityBtn.style.display = 'none';
     } else {
       this.squadPillsEl.innerHTML = Object.entries(sel.counts)
-        .map(
-          ([k, c]) =>
-            `<span class="unit-pill kind-${k}"><b>${c}×</b> ${UNIT_NAMES[Number(k)] ?? 'Unit'}</span>`,
-        )
+        .map(([k, c]) => {
+          const kind = Number(k);
+          return `<span class="unit-pill kind-${k}">${hudIconImg(unitIconSrc(kind), 'pill-icon')}<b>${c}×</b> ${UNIT_NAMES[kind] ?? 'Unit'}</span>`;
+        })
         .join('');
       this.squadHpBarEl.style.width = `${Math.round(sel.avgHp * 100)}%`;
 

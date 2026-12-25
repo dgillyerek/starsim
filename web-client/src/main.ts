@@ -105,6 +105,7 @@ async function bootstrap(): Promise<void> {
     }
 
     sim.initMatchup(pf, ef, 1337);
+    renderer.setMatchupFactions(pf, ef);
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
     renderer.clearTransientState();

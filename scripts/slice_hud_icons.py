@@ -1,4 +1,4 @@
-"""Slice the two StarSim HUD icon concept sheets into clean 96x96 PNG icons
+"""Slice StarSim HUD icon concept sheets into clean 96x96 PNG icons
 under web-client/public/assets/icons/.
 """
 
@@ -74,6 +74,57 @@ def main():
             "ab_maw",
         ],
         inset_pct=0.055,
+    )
+    slice_grid(
+        "hud_units_sheet.jpg",
+        cols=4,
+        rows=3,
+        names=[
+            "unit_scavenger",
+            "unit_ranger",
+            "unit_aegis",
+            "unit_valkyrie",
+            "unit_fabricator",
+            "unit_vector",
+            "unit_weaver",
+            "unit_tessera",
+            "unit_forager",
+            "unit_nyx",
+            "unit_vesper",
+            "unit_maw",
+        ],
+        inset_pct=0.045,
+    )
+    slice_grid(
+        "hud_buildings_sheet.jpg",
+        cols=4,
+        rows=3,
+        names=[
+            "bldg_vanguard_hq",
+            "bldg_drop_armory",
+            "bldg_strider_gantry",
+            "bldg_supply_depot",
+            "bldg_axiom_hq",
+            "bldg_chassis_compiler",
+            "bldg_singularity_forge",
+            "bldg_siphon_pylon",
+            "bldg_xenovir_hq",
+            "bldg_gestation_polyp",
+            "bldg_chrysalis_pit",
+            "bldg_bloom_tendril",
+        ],
+        inset_pct=0.045,
+    )
+    slice_grid(
+        "hud_resources_sheet.jpg",
+        cols=3,
+        rows=1,
+        names=[
+            "res_alloy",
+            "res_flux",
+            "res_resonance",
+        ],
+        inset_pct=0.08,
     )
     print(f"[slice] Done! Saved icons to {OUT_DIR}")
 
