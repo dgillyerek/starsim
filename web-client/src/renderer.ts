@@ -499,7 +499,7 @@ const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_armory: 0.927,
   vanguard_gantry: 1.374,
   axiom_hq: 1.586,
-  axiom_compiler: 1.402,
+  axiom_compiler: 1.398,
   axiom_forge: 1.487,
   axiom_pylon: 2.3,
   xenovir_tendril: 2.0,
@@ -838,6 +838,234 @@ function createAxiomHqCrystalLayers(crystalNode: THREE.Object3D, auraTex: THREE.
   }
 }
 
+/** Isolated Chassis Compiler viewer crystal colors / blending. */
+const AXIOM_COMPILER_CRYSTAL = {
+  coreColor: '#9cfbff',
+  midColor: '#28c8f5',
+  edgeColor: '#0d6eb8',
+  ridgeColor: '#c8ffff',
+  frontRidgeColor: '#e2ffff',
+  coreBoost: 1.55,
+} as const;
+
+function createAxiomCompilerCrystalAuraTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const gradient = ctx.createRadialGradient(128, 128, 4, 128, 128, 124);
+  gradient.addColorStop(0.0, 'rgba(120, 250, 255, 0.36)');
+  gradient.addColorStop(0.35, 'rgba(36, 215, 255, 0.16)');
+  gradient.addColorStop(0.70, 'rgba(18, 165, 230, 0.05)');
+  gradient.addColorStop(1.0, 'rgba(0, 100, 180, 0.0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createAxiomCompilerCrystalLayers(crystalNode: THREE.Object3D, auraTex: THREE.CanvasTexture): void {
+  const backMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    side: THREE.BackSide,
+    uniforms: {
+      uDeepColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.edgeColor) },
+      uMidColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.midColor) },
+      uRidgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.ridgeColor) },
+    },
+    vertexShader: `
+      attribute vec3 aBary;
+      varying vec3 vBary;
+      varying vec3 vWorldPos;
+      void main() {
+        vBary = aBary;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uDeepColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uRidgeColor;
+      varying vec3 vBary;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        vec3 d = fwidth(vBary);
+        vec3 a3 = smoothstep(vec3(0.0), d * 1.4, vBary);
+        float edge = 1.0 - min(min(a3.x, a3.y), a3.z);
+        vec3 col = mix(uDeepColor, uMidColor, 0.30 + 0.55 * ndv);
+        col = mix(col, uRidgeColor, edge * 0.45);
+        gl_FragColor = vec4(col, 0.42);
+      }
+    `,
+  });
+
+  const frontMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    side: THREE.FrontSide,
+    uniforms: {
+      uCoreColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.coreColor) },
+      uMidColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.midColor) },
+      uEdgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.edgeColor) },
+      uRidgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.frontRidgeColor) },
+      uCoreBoost: { value: AXIOM_COMPILER_CRYSTAL.coreBoost },
+    },
+    vertexShader: `
+      attribute vec3 aBary;
+      varying vec3 vBary;
+      varying vec3 vWorldPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vBary = aBary;
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uCoreColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uEdgeColor;
+      uniform vec3 uRidgeColor;
+      uniform float uCoreBoost;
+      varying vec3 vBary;
+      varying vec3 vWorldPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 2.0);
+
+        vec3 d = fwidth(vBary);
+        vec3 a3 = smoothstep(vec3(0.0), d * 1.7, vBary);
+        float ridge = 1.0 - min(min(a3.x, a3.y), a3.z);
+
+        float rDist = length(vec3(vLocalPos.x * 1.15, vLocalPos.y * 0.72, vLocalPos.z * 1.15));
+        float core = exp(-rDist * rDist * 48.0);
+
+        float scan = 0.94 + 0.06 * sin(vLocalPos.y * 140.0);
+
+        vec3 col = mix(uEdgeColor, uMidColor, 0.35 + 0.65 * ndv);
+        col = mix(col, uCoreColor * uCoreBoost, core * 0.65);
+        col += uMidColor * fres * 0.42;
+        col = mix(col, uRidgeColor * 1.55, ridge * 0.82);
+        col *= scan;
+
+        float alpha = clamp(0.24 + 0.24 * fres + 0.26 * core + 0.38 * ridge, 0.0, 0.84);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const meshes: THREE.Mesh[] = [];
+  crystalNode.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) meshes.push(child as THREE.Mesh);
+  });
+  for (const cm of meshes) {
+    const baryGeom = addBarycentricCoords(cm.geometry);
+    cm.geometry = baryGeom;
+    cm.material = frontMat;
+    cm.castShadow = false;
+    cm.receiveShadow = false;
+    cm.renderOrder = 2;
+    cm.userData.axiomCompilerOwned = true;
+
+    const backMesh = new THREE.Mesh(baryGeom, backMat);
+    backMesh.renderOrder = 1;
+    backMesh.userData.axiomCompilerOwned = true;
+    cm.add(backMesh);
+
+    const auraSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: auraTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: true,
+        fog: false,
+      }),
+    );
+    auraSprite.scale.set(0.58, 0.72, 1.0);
+    auraSprite.renderOrder = 3;
+    auraSprite.userData.axiomCompilerOwned = true;
+    cm.add(auraSprite);
+  }
+}
+
+function createAxiomCompilerHoloRingMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uMidColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.midColor) },
+      uRidgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.frontRidgeColor) },
+      uCoreColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.coreColor) },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uMidColor;
+      uniform vec3 uRidgeColor;
+      uniform vec3 uCoreColor;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 1.65);
+        float scan = 0.92 + 0.08 * sin(vLocalPos.y * 140.0 + vLocalPos.x * 36.0);
+        vec3 col = mix(uMidColor, uRidgeColor, 0.28 + 0.72 * fres);
+        col = mix(col, uCoreColor, fres * 0.35);
+        col *= scan * 1.28;
+        float alpha = clamp(0.34 + 0.52 * fres, 0.0, 0.90);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+function applyAxiomCompilerHoloRings(ringsNode: THREE.Object3D): void {
+  const mat = createAxiomCompilerHoloRingMaterial();
+  const meshes: THREE.Mesh[] = [];
+  ringsNode.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) meshes.push(child as THREE.Mesh);
+  });
+  for (const mesh of meshes) {
+    mesh.geometry = mesh.geometry.clone();
+    mesh.material = mat;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 2;
+    mesh.userData.axiomCompilerOwned = true;
+  }
+}
+
 type ResourceVisual = {
   root: THREE.Group;
   core: THREE.Object3D;
@@ -860,6 +1088,7 @@ export class RtsRenderer {
   private modelAnimations = new Map<number, THREE.AnimationClip[]>();
   private buildingPrefabs = new Map<string, THREE.Group>();
   private axiomHqCrystalAuraTex?: THREE.CanvasTexture;
+  private axiomCompilerCrystalAuraTex?: THREE.CanvasTexture;
   private resourcePrefabs = new Map<number, THREE.Group>();
   private harvestPrefabs = new Map<string, THREE.Group>();
   private plasmaSwirlTex?: THREE.CanvasTexture;
@@ -1699,7 +1928,7 @@ export class RtsRenderer {
     vis.root.traverse((obj) => {
       const light = obj as THREE.PointLight;
       if (light.isPointLight) light.dispose();
-      if (!obj.userData?.axiomHqOwned) return;
+      if (!obj.userData?.axiomHqOwned && !obj.userData?.axiomCompilerOwned) return;
       const mesh = obj as THREE.Mesh;
       const sprite = obj as THREE.Sprite;
       if (mesh.isMesh && mesh.geometry && !disposedGeo.has(mesh.geometry)) {
@@ -1723,6 +1952,13 @@ export class RtsRenderer {
       this.axiomHqCrystalAuraTex = createAxiomHqCrystalAuraTexture();
     }
     return this.axiomHqCrystalAuraTex;
+  }
+
+  private getAxiomCompilerCrystalAuraTex(): THREE.CanvasTexture {
+    if (!this.axiomCompilerCrystalAuraTex) {
+      this.axiomCompilerCrystalAuraTex = createAxiomCompilerCrystalAuraTexture();
+    }
+    return this.axiomCompilerCrystalAuraTex;
   }
 
   private setupSkyDome(): void {
@@ -5922,6 +6158,32 @@ export class RtsRenderer {
         }
         gimbalOuter = model.getObjectByName('AxiomHQ_GimbalOuter') ?? undefined;
         gimbalInner = model.getObjectByName('AxiomHQ_GimbalInner') ?? undefined;
+      } else if (modelKey === 'axiom_compiler') {
+        model.updateMatrixWorld(true);
+        const compilerBox = new THREE.Box3().setFromObject(model);
+        if (Number.isFinite(compilerBox.min.y) && Math.abs(compilerBox.min.y) > 1e-5) {
+          model.position.y -= compilerBox.min.y;
+        }
+        model.traverse((obj) => {
+          if (!(obj as THREE.Mesh).isMesh) return;
+          const mesh = obj as THREE.Mesh;
+          const name = `${obj.name} ${obj.parent?.name ?? ''}`.toLowerCase();
+          if (name.includes('crystal') || name.includes('holo') || name.includes('cyan')) {
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+          }
+        });
+        const crystalNode = model.getObjectByName('AxiomCompiler_Crystal');
+        if (crystalNode) {
+          createAxiomCompilerCrystalLayers(crystalNode, this.getAxiomCompilerCrystalAuraTex());
+          orb = crystalNode;
+          orbBaseY = crystalNode.position.y;
+        }
+        const holoRings = model.getObjectByName('AxiomCompiler_HoloRings');
+        if (holoRings) {
+          applyAxiomCompilerHoloRings(holoRings);
+          spin = holoRings;
+        }
       }
       root.add(model);
     } else if (kind === BuildingKind.CommandHQ) {
@@ -6455,9 +6717,13 @@ export class RtsRenderer {
         vis.gimbalInner.rotation.y -= dt * 0.72;
       }
       if (vis.spin) {
-        vis.spin.rotation.y += dt * 1.4;
-        if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && !vis.gimbalOuter) {
-          vis.spin.rotation.x += dt * 0.9;
+        if (faction === Faction.Axiom && kind === BuildingKind.ChassisCompiler) {
+          vis.spin.rotateY(dt * 1.15);
+        } else {
+          vis.spin.rotation.y += dt * 1.4;
+          if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && !vis.gimbalOuter) {
+            vis.spin.rotation.x += dt * 0.9;
+          }
         }
       }
       if (vis.orb) {
@@ -6467,6 +6733,9 @@ export class RtsRenderer {
         } else if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && vis.orbBaseY !== undefined) {
           vis.orb.position.y = vis.orbBaseY + Math.sin(elapsedSec * 2.2 + id) * 0.035;
           vis.orb.rotation.y -= dt * 0.65;
+        } else if (faction === Faction.Axiom && kind === BuildingKind.ChassisCompiler && vis.orbBaseY !== undefined) {
+          vis.orb.position.y = vis.orbBaseY + Math.sin(elapsedSec * 2.4 + id) * 0.028;
+          vis.orb.rotation.y -= dt * 0.85;
         } else {
           vis.orb.rotation.y -= dt * 2.0;
         }
