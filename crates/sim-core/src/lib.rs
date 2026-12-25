@@ -1931,6 +1931,20 @@ mod tests {
     }
 
     #[test]
+    fn test_starting_resources_apply_test_mode_multiplier() {
+        let sim = Simulation::new(0, 2, 1);
+        let expected_alloy = types::STARTING_ALLOY * types::TEST_MODE_STARTING_RESOURCE_MULTIPLIER;
+        let expected_flux = types::STARTING_FLUX * types::TEST_MODE_STARTING_RESOURCE_MULTIPLIER;
+        let expected_resonance =
+            types::STARTING_RESONANCE * types::TEST_MODE_STARTING_RESOURCE_MULTIPLIER;
+        for team in 0..2 {
+            assert_eq!(sim.economies[team].alloy, expected_alloy);
+            assert_eq!(sim.economies[team].flux, expected_flux);
+            assert_eq!(sim.economies[team].resonance, expected_resonance);
+        }
+    }
+
+    #[test]
     fn test_sector09_terrain_ramps_and_cliffs() {
         assert_eq!(terrain_height(Fx::ZERO, Fx::ZERO), Fx::ZERO);
         assert_eq!(

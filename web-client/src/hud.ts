@@ -209,9 +209,10 @@ export class HudController {
       </div>
 
       <div id="resource-strip" class="resource-strip">
-        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" />Ferrite Alloy <b id="res-alloy">200</b></span>
-        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" />Plasma Flux <b id="res-flux">80</b></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" />Resonance Crystal <b id="res-res">40</b></span>
+        <!-- Test-mode starting stock: baseline 200/80/40 × 10. Live values overwrite these from the sim. -->
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" />Ferrite Alloy <b id="res-alloy">2000</b></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" />Plasma Flux <b id="res-flux">800</b></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" />Resonance Crystal <b id="res-res">400</b></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
         <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
         <span class="res-style" id="res-style">Shuttle Rigs</span>

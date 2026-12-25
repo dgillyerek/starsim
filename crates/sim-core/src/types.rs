@@ -12,6 +12,15 @@ pub const CANCEL_BUILD_REFUND_PCT: i32 = 75;
 pub const ARENA_HALF_W: Fx = Fx::from_int(60);
 pub const ARENA_HALF_H: Fx = Fx::from_int(42);
 
+/// Baseline match-start stock for every team (1x / production values).
+pub const STARTING_ALLOY: i32 = 200;
+pub const STARTING_FLUX: i32 = 80;
+pub const STARTING_RESONANCE: i32 = 40;
+
+/// Test-mode multiplier applied to starting resources for every faction/team.
+/// Set back to `1` to restore the baseline 200 / 80 / 40 starting stock.
+pub const TEST_MODE_STARTING_RESOURCE_MULTIPLIER: i32 = 10;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Faction {
@@ -888,9 +897,9 @@ pub struct TeamEconomy {
 impl Default for TeamEconomy {
     fn default() -> Self {
         Self {
-            alloy: 200,
-            flux: 80,
-            resonance: 40,
+            alloy: STARTING_ALLOY * TEST_MODE_STARTING_RESOURCE_MULTIPLIER,
+            flux: STARTING_FLUX * TEST_MODE_STARTING_RESOURCE_MULTIPLIER,
+            resonance: STARTING_RESONANCE * TEST_MODE_STARTING_RESOURCE_MULTIPLIER,
             weapon_level: 0,
             armor_level: 0,
             overdrive_level: 0,
