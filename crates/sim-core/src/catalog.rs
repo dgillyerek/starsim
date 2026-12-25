@@ -463,6 +463,8 @@ impl DataCatalog {
             out.push_str(if u.hovers { "true" } else { "false" });
             out.push_str(",\"is_harvester\":");
             out.push_str(if u.is_harvester { "true" } else { "false" });
+            out.push_str(",\"can_stack\":");
+            out.push_str(if u.stats.can_stack { "true" } else { "false" });
             out.push_str(",\"max_hp\":");
             write_fx(&mut out, u.stats.max_hp);
             out.push_str(",\"max_shield\":");
@@ -559,6 +561,9 @@ fn apply_unit_patch(u: &mut UnitDef, item: &JsonValue) {
     }
     if let Some(b) = item.get_bool("is_harvester") {
         u.is_harvester = b;
+    }
+    if let Some(b) = item.get_bool("can_stack") {
+        u.stats.can_stack = b;
     }
     if let Some(v) = item.get_fx("max_hp") {
         u.stats.max_hp = v;
