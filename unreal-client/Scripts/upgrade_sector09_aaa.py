@@ -23,6 +23,7 @@ UNIT_NAMES = [
     (14, "vanguard_argus"),
     (15, "axiom_obelisk"),
     (16, "axiom_warden"),
+    (17, "xenovir_cantor"),
 ]
 
 BUILDING_NAMES = [

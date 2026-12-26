@@ -16,7 +16,7 @@
 | **The Axiom Collective** | **Singularity Forge** | T3 Elite Production | `Nanite Weaver` *(prints `Razor-Mites`)*, `Prism Obelisk`, `Sanctum Warden` | [axiom_t3_singularity_forge.png](axiom_t3_singularity_forge.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
 | **The Xenovir** | **Brood-Ark Heart** | Home Base / HQ | `Spore Forager` (+ tech upgrades) | [xenovir_hq_brood_ark.png](xenovir_hq_brood_ark.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
 | **The Xenovir** | **Chitin Gestation Polyp** | T1 + T2 Production | `Nyx Lasher`, `Vesper Slinger` | [xenovir_t12_gestation_polyp.png](xenovir_t12_gestation_polyp.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
-| **The Xenovir** | **Abyssal Chrysalis Pit** | T3 Elite Production | `Maw Leviathan`, `Umbra Bombard` *(concept)*, `Veil Cantor` *(concept)* | [xenovir_t3_chrysalis_pit.png](xenovir_t3_chrysalis_pit.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
+| **The Xenovir** | **Abyssal Chrysalis Pit** | T3 Elite Production | `Maw Leviathan`, `Veil Cantor`, `Umbra Bombard` *(concept)* | [xenovir_t3_chrysalis_pit.png](xenovir_t3_chrysalis_pit.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
 
 ---
 
@@ -119,7 +119,7 @@
 
 ### 3.3 Abyssal Chrysalis Pit *(T3 Elite Production)*
 - **Plate:** [xenovir_t3_chrysalis_pit.png](xenovir_t3_chrysalis_pit.png) (`1152×864`)
-- **Produces:** `Maw Leviathan` (T3 horned magenta siege titan) · Concept additions: `Umbra Bombard` (T3 hexapod dorsal-mortar siege crawler — [plate](../units/xenovir_bombard.png)) & `Veil Cantor` (T3 serpentine membrane-sail Bio-Choir support — [plate](../units/xenovir_cantor.png)).
+- **Produces:** `Maw Leviathan` (T3 horned magenta siege titan) & `Veil Cantor` (T3 serpentine membrane-sail Bio-Choir support — [plate](../units/xenovir_cantor.png)) · Concept addition: `Umbra Bombard` (T3 hexapod dorsal-mortar siege crawler — [plate](../units/xenovir_bombard.png)).
 - **Lore Rationale:** A towering bio-titan capable of triggering `Bio-Nova` shockwaves requires far more biomass, pressure, and heat than a surface polyp can safely hold. The Xenovir split the ground open into a living subterranean crater-womb laced with pressurized magenta marrow—cultivating the Leviathan beneath taut umbilical webbing until it crawls upward through parted chitin ramp-jaws.
 - **Visual Breakdown:**
   - Wide sunken circular crater-womb ringed by a menacing jagged crown of curved **violet-obsidian horn-ribs** (echoing the Maw Leviathan's horned crest) laced with glowing **pressurized magenta fissures**.

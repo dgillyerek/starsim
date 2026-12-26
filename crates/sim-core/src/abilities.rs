@@ -381,6 +381,57 @@ impl Simulation {
                     pending_nova.push((idx, ux, uy));
                 }
 
+                // Xenovir Veil Cantor: Choir Resonance (restorative BioBloom + regen + Mesh-Link disrupt)
+                UnitKind::VeilCantor => {
+                    let ux = self.units[idx].x;
+                    let uy = self.units[idx].y;
+                    let uz = self.units[idx].z;
+                    let aura_r = Fx::from_ratio(36, 10);
+                    {
+                        let u = &mut self.units[idx];
+                        u.buff_ticks = 300;
+                        u.ability_cooldown = cd;
+                    }
+                    self.zones.push(GroundZone {
+                        kind: ZoneKind::BioBloom,
+                        team,
+                        x: ux,
+                        y: uy,
+                        z: uz,
+                        radius: aura_r,
+                        ticks_left: 300,
+                    });
+                    for ally in self.units.iter_mut() {
+                        if !ally.alive || ally.team != team || ally.faction != Faction::Xenovir {
+                            continue;
+                        }
+                        if Fx::within_dist(ally.x.sub(ux), ally.y.sub(uy), aura_r) {
+                            let max_hp = ally.kind.stats().max_hp;
+                            ally.hp = ally.hp.add(Fx::from_int(14)).min(max_hp);
+                            ally.in_bloom = true;
+                        }
+                    }
+                    for enemy in self.units.iter_mut() {
+                        if !enemy.alive || enemy.team == team || enemy.faction != Faction::Axiom {
+                            continue;
+                        }
+                        if Fx::within_dist(enemy.x.sub(ux), enemy.y.sub(uy), aura_r) {
+                            enemy.mesh_links = 0;
+                            enemy.buff_ticks = 0;
+                        }
+                    }
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::DashOrBuff,
+                        team,
+                        x: ux,
+                        y: uy,
+                        tx: ux,
+                        ty: uy,
+                        radius: aura_r,
+                        value: Fx::from_int(9),
+                    });
+                }
+
                 UnitKind::RazorMite
                 | UnitKind::ScavengerRig
                 | UnitKind::FabricatorDrone

@@ -44,7 +44,7 @@
 - **Signature Motifs:** Sweeping curved dorsal horn-ribs, **BioBloom** mycelial root veins radiating across ground footprints, suspended translucent medusa-like gestation sacs, glistening organic hatching maws, and drifting bioluminescent spore-buds.
 - **Emissive Palette:** Cool opalescent cyan for passive metabolism/gestation (`BioBloom`, `Vesper`, `Polyp`) shifting to **pressurized vivid magenta** for high-energy combat/siege organs (`Maw Leviathan`, `Abyssal Chrysalis Pit`).
 - **Full Organism Specs:** See [Brood-Ark Heart, Chitin Gestation Polyp & Abyssal Chrysalis Pit](buildings/BUILDINGS.md#3-the-xenovir-deep-space-bio-symbionts).
-- **Abyssal Chrysalis Pit Concept Trio:** [Maw Leviathan](units/xenovir_maw.png) (towering upright horned siege biped), [Umbra Bombard](units/xenovir_bombard.png) (low wide hexapod dorsal-mortar siege crawler), and [Veil Cantor](units/xenovir_cantor.png) (tall sinuous serpentine membrane-sail Bio-Choir conductor).
+- **Abyssal Chrysalis Pit Trio:** [Maw Leviathan](units/xenovir_maw.png) (towering upright horned siege biped), [Veil Cantor](units/xenovir_cantor.png) (tall sinuous serpentine membrane-sail Bio-Choir conductor), and [Umbra Bombard](units/xenovir_bombard.png) *(concept)* (low wide hexapod dorsal-mortar siege crawler).
 
 ---
 

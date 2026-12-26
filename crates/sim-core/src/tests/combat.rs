@@ -816,3 +816,89 @@ use crate::*;
             "Sanctuary aura should absorb part of incoming fire"
         );
     }
+
+    #[test]
+    fn test_veil_cantor_choir_resonance_heals_and_disrupts() {
+        let mut sim = Simulation::new(2, 1, 25);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::VeilCantor,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::NyxLasher,
+            Fx::from_ratio(12, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::Ranger,
+            Fx::from_int(5),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units.push(Unit::new(
+            4,
+            1,
+            UnitKind::VectorDrone,
+            Fx::from_ratio(18, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 3 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let ranger_hp = UnitKind::Ranger.stats().max_hp;
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[2].hp < ranger_hp || !sim.units[2].alive,
+            "Veil Cantor pulse should damage the targeted Ranger"
+        );
+
+        sim.units[1].alive = true;
+        sim.units[1].hp = Fx::from_int(20);
+        sim.units[1].x = Fx::from_ratio(12, 10);
+        sim.units[1].y = Fx::ZERO;
+        sim.units[3].alive = true;
+        sim.units[3].mesh_links = 4;
+        sim.units[3].buff_ticks = 90;
+        sim.units[3].x = Fx::from_ratio(18, 10);
+        sim.units[3].y = Fx::ZERO;
+        sim.units[0].ability_cooldown = 0;
+        sim.cmd_ability(0, &[1], Fx::ZERO, Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Choir Resonance should prime the Veil Cantor"
+        );
+        assert!(
+            sim.zones
+                .iter()
+                .any(|z| z.kind == crate::types::ZoneKind::BioBloom),
+            "Choir Resonance should expand a restorative BioBloom pool"
+        );
+        assert!(
+            sim.units[1].hp > Fx::from_int(20),
+            "Choir Resonance should accelerate carapace regeneration for nearby Xenovir"
+        );
+        assert_eq!(
+            sim.units[3].mesh_links, 0,
+            "Choir Resonance should disrupt nearby Axiom Mesh-Link"
+        );
+    }

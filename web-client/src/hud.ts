@@ -68,6 +68,7 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.NyxLasher]: 'Nyx Lasher',
   [UnitKind.VesperSlinger]: 'Vesper Slinger',
   [UnitKind.MawLeviathan]: 'Maw Leviathan',
+  [UnitKind.VeilCantor]: 'Veil Cantor',
   [UnitKind.ScavengerRig]: 'Scavenger Rig',
   [UnitKind.FabricatorDrone]: 'Fabricator Drone',
   [UnitKind.SporeForager]: 'Spore Forager',
@@ -82,7 +83,8 @@ function unitSupplyCost(kind: number): number {
     kind === UnitKind.NaniteWeaver ||
     kind === UnitKind.PrismObelisk ||
     kind === UnitKind.SanctumWarden ||
-    kind === UnitKind.MawLeviathan
+    kind === UnitKind.MawLeviathan ||
+    kind === UnitKind.VeilCantor
   ) {
     return 4;
   }
@@ -109,6 +111,7 @@ const ABILITY_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.NyxLasher]: '/assets/icons/ab_nyx.png',
   [UnitKind.VesperSlinger]: '/assets/icons/ab_vesper.png',
   [UnitKind.MawLeviathan]: '/assets/icons/ab_maw.png',
+  [UnitKind.VeilCantor]: '/assets/icons/ab_cantor.png',
 };
 
 const UNIT_ICON_BY_KIND: Record<number, string> = {
@@ -128,6 +131,7 @@ const UNIT_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.NyxLasher]: '/assets/icons/unit_nyx.png',
   [UnitKind.VesperSlinger]: '/assets/icons/unit_vesper.png',
   [UnitKind.MawLeviathan]: '/assets/icons/unit_maw.png',
+  [UnitKind.VeilCantor]: '/assets/icons/unit_cantor.png',
 };
 
 function unitIconSrc(kind: number): string | undefined {
