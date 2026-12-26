@@ -114,6 +114,8 @@ Now, in **2089**, the three races converge on Earth's shattered relay basins in 
   - **Nyx Lasher (`Shadow Pounce`):** Four-armed chitinous ambush predators tipped with luminous cyan bio-whips. Capable of **Shadow Pounce** leaps straight up sheer caldera cliffs, Nyx packs vault into enemy backlines and erupt out of BioBloom pools before railgun crews can acquire a lock.
   - **Vesper Slinger (`Spore Surge`):** Floating, vacuum-adapted medusa organisms crowned with dark armored bells and trailing neon-cyan filaments. Vespers loft arcing bio-plasma canisters that burst in corrosive splash clouds, seeding fresh **BioBloom** zones across entrenched high-ground plateaus.
   - **Maw Leviathan (`Bio-Nova`):** Towering horned siege titans whose jagged plates glow with pressurized magenta bioluminescence. Built to break fortified orbital pylons and Phalanx walls, a Maw channels kinetic shock through its chest cavity to detonate a **Bio-Nova**, blasting surrounding armor while flooding the crater floor with BioBloom.
+  - **Umbra Bombard (`Cauterize Volley`):** A low, wide hexapod siege crawler cultivated by **Khor'nyx's Cauterizer broods** inside the deepest thermal pockets of the **Abyssal Chrysalis Pit**. Its split dorsal carapace cradles a pressurized vivid-magenta bio-plasma mortar vent ringed by curved horn-ribs; bracing its six clawed chitin legs into basalt, it lobs **Cauterize Volley** salvos that melt fortified armor and shields while flooding impact zones with corrosive BioBloom.
+  - **Veil Cantor (`Choir Resonance`):** A tall, sinuous rearing serpentine bio-conductor cultivated by **Syr'vael's Listener broods** from ancient genetic harmonics preserved by **Oruun the Deep-Memory**. Anchored by cyan-veined BioBloom tendril-roots, it unfurls sweeping opalescent-cyan and magenta dorsal membrane sails to broadcast **Choir Resonance**, expanding restorative BioBloom, accelerating carapace regeneration for nearby Xenovir organisms, and disrupting Axiom **Mesh-Link** synchronization.
 
 ### 3.4 Three-Way War Matrix (Why Every Matchup Makes Sense)
 - **Vanguard vs. Axiom:** The foundational 40-year war for Earth's skies, orbital relays, and the fate of the spared Augments.
@@ -365,6 +367,8 @@ Located in a scarred volcanic caldera along Earth's equatorial launch belt, **Se
 | **Nyx Lasher** | *"[Sharp mandible hiss] ...The hunt breathes."* | *"Across the stone."* / *"Tear the shell!"* | **`Shadow Pounce`:** *"From above—strike!"* |
 | **Vesper Slinger** | *"[Crystalline chime] ...The Choir listens."* | *"Drifting on current."* / *"Seed the wound!"* | **`Spore Surge`:** *"Bloom consumes alloy."* |
 | **Maw Leviathan** | *"[Deep tectonic rumble] ...Ancient hunger."* | *"Earth shakes."* / *"Crush the lattice!"* | **`Bio-Nova`:** *"Purge the silent metal!"* |
+| **Umbra Bombard** | *"[Wet chitin crunch] ...Pressure rising."* | *"Crawling to high ground."* / *"Burn the shell!"* | **`Cauterize Volley`:** *"Vent open—scour the ridge!"* |
+| **Veil Cantor** | *"[Harmonic resonant chime] ...Hear the Choir."* | *"Coiling forward."* / *"Weave the bloom."* | **`Choir Resonance`:** *"Sing the living pulse—break their sync!"* |
 | **Syr'vael of the Drift** | *"Our filaments hear your pulse."* | *"Moving with the red-dust brood."* | *"Spores away—burn the relays!"* |
 | **Khor'nyx** | *"No wire goes unpunished."* | *"Taste chitin!"* / *"Sever the link!"* | *"Leap and cauterize!"* |
 | **Oruun the Deep-Memory** | *"We remember older skies."* | *"The deep wakes."* | *"Let the dark remember why we burn them!"* |

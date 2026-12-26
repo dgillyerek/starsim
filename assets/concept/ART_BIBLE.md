@@ -44,6 +44,7 @@
 - **Signature Motifs:** Sweeping curved dorsal horn-ribs, **BioBloom** mycelial root veins radiating across ground footprints, suspended translucent medusa-like gestation sacs, glistening organic hatching maws, and drifting bioluminescent spore-buds.
 - **Emissive Palette:** Cool opalescent cyan for passive metabolism/gestation (`BioBloom`, `Vesper`, `Polyp`) shifting to **pressurized vivid magenta** for high-energy combat/siege organs (`Maw Leviathan`, `Abyssal Chrysalis Pit`).
 - **Full Organism Specs:** See [Brood-Ark Heart, Chitin Gestation Polyp & Abyssal Chrysalis Pit](buildings/BUILDINGS.md#3-the-xenovir-deep-space-bio-symbionts).
+- **Abyssal Chrysalis Pit Concept Trio:** [Maw Leviathan](units/xenovir_maw.png) (towering upright horned siege biped), [Umbra Bombard](units/xenovir_bombard.png) (low wide hexapod dorsal-mortar siege crawler), and [Veil Cantor](units/xenovir_cantor.png) (tall sinuous serpentine membrane-sail Bio-Choir conductor).
 
 ---
 
@@ -89,7 +90,7 @@
 
 - **Key Art & Arena:** [sector09_keyart.jpg](sector09_keyart.jpg)
 - **Faction Structures / Organisms:** [buildings/BUILDINGS.md](buildings/BUILDINGS.md) (`buildings/` + `*_buildings_lineup.jpg`)
-- **Faction Units (`16` plates):** `units/` + `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg` (includes Strider Gantry concepts `vanguard_vulcan.png` and `vanguard_argus.png`, and Singularity Forge concepts `axiom_obelisk.png` and `axiom_warden.png`)
+- **Faction Units (`18` plates):** `units/` + `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg` (includes Strider Gantry concepts `vanguard_vulcan.png` and `vanguard_argus.png`, Singularity Forge concepts `axiom_obelisk.png` and `axiom_warden.png`, and Abyssal Chrysalis Pit concepts `xenovir_bombard.png` and `xenovir_cantor.png`)
 - **Harvester Gathering (`9/9` plates):** `harvesting/` + [harvesting_lineup.jpg](harvesting_lineup.jpg)
 - **Character Portraits (`9` plates):** `portraits/` (referenced in [STORY.md](../../STORY.md))
 - **Environment Props (`5` plates):** `env/` (`env_relay_core.jpg`, `env_cliff_wall_a.jpg`, `env_cliff_wall_b.jpg`, `env_hangar_bunker.jpg`, `env_radar_dish.jpg`)
