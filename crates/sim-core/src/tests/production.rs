@@ -1,0 +1,1033 @@
+use super::economy::west_node;
+use crate::types::{UnitKind, CONSTRUCT_START_HP_PCT, TRAIN_QUEUE_CAP};
+use crate::*;
+
+    #[test]
+    fn test_hq_training_and_3resource_upgrades() {
+        let mut sim = Simulation::new(0, 2, 404);
+        let before_units = sim.alive_counts().0;
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        assert!(
+            sim.cmd_upgrade(0, 0),
+            "Should afford Lv1 Weapons upgrade (70 Alloy, 45 Flux, 35 Res)"
+        );
+        assert_eq!(sim.economies[0].weapon_level, 1);
+        for _ in 0..240 {
+            sim.step();
+        }
+        assert!(
+            sim.alive_counts().0 > before_units,
+            "HQ should spawn newly trained unit"
+        );
+    }
+
+    #[test]
+    fn test_vanguard_production_buildings_in_sector09() {
+        let sim = Simulation::new(0, 2, 505);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Vanguard HQ");
+        let armory = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .expect("Vanguard Drop Armory");
+        let gantry = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::StriderGantry)
+            .expect("Vanguard Strider Gantry");
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Vanguard).radius
+        );
+        assert_eq!(armory.max_hp, Fx::from_int(1100));
+        assert_eq!(gantry.max_hp, Fx::from_int(1300));
+        assert!(armory.y.0 > 0, "Drop Armory should sit north of HQ");
+        assert!(gantry.y.0 < 0, "Strider Gantry should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::DropArmory && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Ranger should queue on the Drop Armory"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::Valkyrie as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::StriderGantry && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Valkyrie should queue on the Strider Gantry"
+        );
+        assert!(sim.cmd_train(0, UnitKind::ScavengerRig as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
+    }
+
+    #[test]
+    fn test_axiom_production_buildings_in_sector09() {
+        let sim = Simulation::new(1, 0, 606);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Axiom HQ");
+        let compiler = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::ChassisCompiler)
+            .expect("Axiom Chassis Compiler");
+        let forge = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::SingularityForge)
+            .expect("Axiom Singularity Forge");
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Axiom).radius
+        );
+        assert_eq!(compiler.max_hp, Fx::from_int(1100));
+        assert_eq!(compiler.max_shield, Fx::from_int(280));
+        assert_eq!(forge.max_hp, Fx::from_int(1300));
+        assert_eq!(forge.max_shield, Fx::from_int(320));
+        assert!(compiler.y.0 > 0, "Chassis Compiler should sit north of HQ");
+        assert!(forge.y.0 < 0, "Singularity Forge should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::VectorDrone as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Vector Drone should queue on the Chassis Compiler"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::NaniteWeaver as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Nanite Weaver should queue on the Singularity Forge"
+        );
+        assert!(sim.cmd_train(0, UnitKind::FabricatorDrone as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
+
+        if let Some(compiler) = sim
+            .buildings
+            .iter_mut()
+            .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+        {
+            compiler.alive = false;
+        }
+        assert!(sim.cmd_train(0, UnitKind::Tessera as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            2,
+            "T2 Tessera should fall back to Command HQ when the Chassis Compiler is destroyed"
+        );
+    }
+
+    #[test]
+    fn test_xenovir_production_buildings_in_sector09() {
+        let sim = Simulation::new(2, 1, 707);
+        let hq = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::CommandHQ)
+            .expect("Xenovir HQ");
+        let polyp = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::GestationPolyp)
+            .expect("Xenovir Gestation Polyp");
+        let pit = sim
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == BuildingKind::ChrysalisPit)
+            .expect("Xenovir Chrysalis Pit");
+        assert_eq!(
+            hq.radius,
+            BuildingKind::CommandHQ.stats(Faction::Xenovir).radius
+        );
+        assert_eq!(polyp.max_hp, Fx::from_int(1100));
+        assert_eq!(pit.max_hp, Fx::from_int(1300));
+        assert!(polyp.y.0 > 0, "Gestation Polyp should sit north of HQ");
+        assert!(pit.y.0 < 0, "Chrysalis Pit should sit south of HQ");
+
+        let mut sim = sim;
+        assert!(sim.cmd_train(0, UnitKind::NyxLasher as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T1 Nyx Lasher should queue on the Gestation Polyp"
+        );
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 200;
+        sim.economies[0].resonance = 80;
+        assert!(sim.cmd_train(0, UnitKind::MawLeviathan as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::ChrysalisPit && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "T3 Maw Leviathan should queue on the Chrysalis Pit"
+        );
+        assert!(sim.cmd_train(0, UnitKind::SporeForager as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            1,
+            "Harvesters should still queue on Command HQ"
+        );
+
+        if let Some(polyp) = sim
+            .buildings
+            .iter_mut()
+            .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+        {
+            polyp.alive = false;
+        }
+        assert!(sim.cmd_train(0, UnitKind::VesperSlinger as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            2,
+            "T2 Vesper Slinger should fall back to Command HQ when the Gestation Polyp is destroyed"
+        );
+    }
+
+
+    fn finish_latest_construction(sim: &mut Simulation, kind: BuildingKind) {
+        let id = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == kind)
+            .map(|b| b.id)
+            .max()
+            .expect("constructed building");
+        for _ in 0..2400 {
+            if sim.buildings.iter().any(|b| b.id == id && b.is_complete()) {
+                return;
+            }
+            sim.step();
+        }
+        panic!("construction of {:?} did not finish", kind);
+    }
+
+    fn player_building_id(sim: &Simulation, kind: BuildingKind) -> u32 {
+        sim.buildings
+            .iter()
+            .find(|b| b.alive && b.team == 0 && b.kind == kind)
+            .unwrap_or_else(|| panic!("missing player building {:?}", kind))
+            .id
+    }
+
+    #[test]
+    fn test_per_building_multi_unit_queue_and_completion_order() {
+        let mut sim = Simulation::new(0, 2, 808);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 200;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Aegis as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.len(), 3);
+            assert_eq!(armory.train_queue[0], UnitKind::Ranger);
+            assert_eq!(armory.train_queue[1], UnitKind::Aegis);
+            assert_eq!(armory.train_queue[2], UnitKind::Ranger);
+        }
+
+        let rangers_before = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .count();
+        let aegis_before = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Aegis)
+            .count();
+
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
+            sim.step();
+        }
+        let rangers_mid = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .count();
+        assert_eq!(
+            rangers_mid,
+            rangers_before + 1,
+            "First queued Ranger should finish first"
+        );
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Aegis));
+        }
+
+        for _ in 0..UnitKind::Aegis.cost().train_ticks {
+            sim.step();
+        }
+        let aegis_after = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Aegis)
+            .count();
+        assert_eq!(
+            aegis_after,
+            aegis_before + 1,
+            "Aegis should complete second"
+        );
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert_eq!(armory.train_queue.first().copied(), Some(UnitKind::Ranger));
+        }
+    }
+
+    #[test]
+    fn test_train_at_selected_building_and_shortest_queue_routing() {
+        let mut sim = Simulation::new(0, 2, 809);
+        sim.economies[0].alloy = 1200;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 80;
+        let first_armory = player_building_id(&sim, BuildingKind::DropArmory);
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
+        finish_latest_construction(&mut sim, BuildingKind::DropArmory);
+        let second_armory = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .map(|b| b.id)
+            .find(|id| *id != first_armory)
+            .expect("second Drop Armory");
+
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, second_armory));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.id == first_armory)
+                .unwrap()
+                .train_queue
+                .len(),
+            0,
+            "Selected-building train must not leak onto the other Armory"
+        );
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.id == second_armory)
+                .unwrap()
+                .train_queue
+                .len(),
+            1
+        );
+
+        assert!(!sim.cmd_train_at(0, UnitKind::Valkyrie as u8, second_armory));
+        assert!(!sim.cmd_train_at(0, UnitKind::ScavengerRig as u8, second_armory));
+
+        assert!(sim.cmd_train(0, UnitKind::Ranger as u8));
+        let first_len = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == first_armory)
+            .unwrap()
+            .train_queue
+            .len();
+        let second_len = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == second_armory)
+            .unwrap()
+            .train_queue
+            .len();
+        assert_eq!(first_len, 1, "Global train should pick the empty Armory");
+        assert_eq!(second_len, 1);
+    }
+
+    #[test]
+    fn test_cancel_train_refunds_and_advances_queue() {
+        let mut sim = Simulation::new(0, 2, 810);
+        sim.economies[0].alloy = 400;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+        let alloy_before = sim.economies[0].alloy;
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        assert_eq!(sim.economies[0].alloy, alloy_before - 130);
+        assert!(sim.cmd_cancel_train(0, armory_id, 0));
+        assert_eq!(sim.economies[0].alloy, alloy_before - 65);
+        let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+        assert_eq!(armory.train_queue.len(), 1);
+        assert_eq!(armory.train_ticks_left, 0);
+    }
+
+    #[test]
+    fn test_build_extra_production_buildings() {
+        let mut sim = Simulation::new(0, 2, 811);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 120;
+        let before = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .count();
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
+        let unfinished = sim
+            .buildings
+            .iter()
+            .find(|b| {
+                b.alive
+                    && b.team == 0
+                    && b.kind == BuildingKind::DropArmory
+                    && b.x == Fx::from_int(-40)
+                    && b.y == Fx::from_int(18)
+            })
+            .expect("placed extra armory site");
+        assert!(
+            !unfinished.is_complete(),
+            "new production buildings must start under construction"
+        );
+        assert!(
+            unfinished.hp < unfinished.max_hp,
+            "under-construction buildings start below max HP"
+        );
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::Aegis as u8, unfinished.id),
+            "unfinished buildings cannot train"
+        );
+        finish_latest_construction(&mut sim, BuildingKind::DropArmory);
+        let after = sim
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 0 && b.kind == BuildingKind::DropArmory)
+            .count();
+        assert_eq!(after, before + 1);
+        assert!(!sim.cmd_build(
+            0,
+            BuildingKind::ChassisCompiler as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
+        assert!(!sim.cmd_build(
+            0,
+            BuildingKind::CommandHQ as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
+        assert!(!sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::ZERO, Fx::ZERO));
+
+        let extra_id = sim
+            .buildings
+            .iter()
+            .find(|b| {
+                b.alive
+                    && b.team == 0
+                    && b.kind == BuildingKind::DropArmory
+                    && b.y == Fx::from_int(18)
+                    && b.x == Fx::from_int(-40)
+            })
+            .expect("placed extra armory")
+            .id;
+        assert!(sim.cmd_train_at(0, UnitKind::Aegis as u8, extra_id));
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::StriderGantry as u8,
+            Fx::from_int(-40),
+            Fx::from_int(-18)
+        ));
+        finish_latest_construction(&mut sim, BuildingKind::StriderGantry);
+        let gantry_id = sim
+            .buildings
+            .iter()
+            .find(|b| {
+                b.alive
+                    && b.team == 0
+                    && b.kind == BuildingKind::StriderGantry
+                    && b.y == Fx::from_int(-18)
+                    && b.x == Fx::from_int(-40)
+            })
+            .expect("placed extra gantry")
+            .id;
+        assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
+    }
+
+
+    #[test]
+    fn test_worker_construction_and_hp_ramp() {
+        let mut sim = Simulation::new(0, 2, 901);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        let worker_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && u.kind.is_harvester())
+            .unwrap()
+            .id;
+        assert!(sim.cmd_build_with_workers(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18),
+            &[worker_id]
+        ));
+        let site = sim
+            .buildings
+            .iter()
+            .find(|b| b.team == 0 && b.kind == BuildingKind::DropArmory && !b.is_complete())
+            .cloned()
+            .expect("construction site");
+        assert_eq!(site.builder_id, Some(worker_id));
+        let start_hp = site.max_hp.mul(Fx::from_ratio(CONSTRUCT_START_HP_PCT, 100));
+        assert_eq!(site.hp, start_hp);
+        assert!(matches!(
+            sim.units.iter().find(|u| u.id == worker_id).unwrap().order,
+            Order::Build { building_id } if building_id == site.id
+        ));
+
+        let mut saw_ramp = false;
+        let mut finished = false;
+        for _ in 0..2400 {
+            sim.step();
+            let b = sim.buildings.iter().find(|b| b.id == site.id).unwrap();
+            if !b.is_complete() && b.hp > start_hp && b.hp < b.max_hp {
+                saw_ramp = true;
+            }
+            if b.is_complete() {
+                finished = true;
+                assert_eq!(b.hp, b.max_hp);
+                break;
+            }
+        }
+        assert!(saw_ramp, "construction HP should ramp between 10% and 100%");
+        assert!(finished, "worker should finish the Drop Armory");
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, site.id));
+    }
+
+    #[test]
+    fn test_cancel_construction_refunds_and_releases_worker() {
+        let mut sim = Simulation::new(0, 2, 902);
+        sim.economies[0].alloy = 400;
+        sim.economies[0].flux = 80;
+        let alloy_before = sim.economies[0].alloy;
+        let flux_before = sim.economies[0].flux;
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
+        let site_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.team == 0 && b.kind == BuildingKind::DropArmory && !b.is_complete())
+            .unwrap()
+            .id;
+        let builder = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == site_id)
+            .unwrap()
+            .builder_id
+            .unwrap();
+        assert_eq!(sim.economies[0].alloy, alloy_before - 150);
+        assert!(sim.cmd_cancel_build(0, site_id));
+        assert!(
+            !sim.buildings.iter().any(|b| b.id == site_id && b.alive),
+            "canceled site must be removed"
+        );
+        assert_eq!(sim.economies[0].alloy, alloy_before - 150 + 112);
+        assert_eq!(sim.economies[0].flux, flux_before - 40 + 30);
+        let worker = sim.units.iter().find(|u| u.id == builder).unwrap();
+        assert!(
+            !matches!(worker.order, Order::Build { .. }),
+            "cancel must release the builder"
+        );
+    }
+
+    #[test]
+    fn test_shift_command_queue_advances_in_order() {
+        let mut sim = Simulation::new(0, 2, 903);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Ranger,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.cmd_move(0, &[1], Fx::from_int(4), Fx::ZERO);
+        sim.cmd_move_queued(0, &[1], Fx::from_int(4), Fx::from_int(4), true);
+        sim.cmd_attack_move_queued(0, &[1], Fx::from_int(-3), Fx::from_int(4), true);
+        {
+            let u = &sim.units[0];
+            assert!(
+                matches!(u.order, Order::Move { x, y } if x == Fx::from_int(4) && y == Fx::ZERO)
+            );
+            assert_eq!(u.order_queue.len(), 2);
+        }
+
+        let mut reached_second = false;
+        for _ in 0..240 {
+            sim.step();
+            let u = &sim.units[0];
+            if matches!(u.order, Order::Move { x, y } if x == Fx::from_int(4) && y == Fx::from_int(4))
+            {
+                reached_second = true;
+                break;
+            }
+        }
+        assert!(
+            reached_second,
+            "unit should advance to the second queued waypoint"
+        );
+
+        sim.cmd_move(0, &[1], Fx::from_int(-2), Fx::ZERO);
+        assert!(
+            sim.units[0].order_queue.is_empty(),
+            "an unshifted order must clear the queue"
+        );
+    }
+
+    #[test]
+    fn test_building_rally_and_harvester_resource_rally() {
+        let mut sim = Simulation::new(0, 2, 904);
+        sim.economies[0].alloy = 400;
+        let hq_id = player_building_id(&sim, BuildingKind::CommandHQ);
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+        assert!(sim.cmd_set_rally(0, armory_id, Fx::from_int(-30), Fx::from_int(6), 0));
+        {
+            let armory = sim.buildings.iter().find(|b| b.id == armory_id).unwrap();
+            assert!(armory.rally_set);
+            assert_eq!(armory.rally_x, Fx::from_int(-30));
+            assert_eq!(armory.rally_y, Fx::from_int(6));
+        }
+        let ranger_ids_before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
+            sim.step();
+        }
+        let trained_id = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive
+                    && u.team == 0
+                    && u.kind == UnitKind::Ranger
+                    && !ranger_ids_before.contains(&u.id)
+            })
+            .expect("trained ranger")
+            .id;
+        wait_until_unit_emerged(&mut sim, trained_id);
+        let trained = sim.units.iter().find(|u| u.id == trained_id).unwrap();
+        assert!(
+            matches!(trained.order, Order::Move { x, y } if x == Fx::from_int(-30) && y == Fx::from_int(6)),
+            "newly trained combat unit should follow the building rally, got {:?}",
+            trained.order
+        );
+
+        let node_id = west_node(&sim, crate::types::ResourceKind::Alloy);
+        let node = sim.resources.iter().find(|n| n.id == node_id).unwrap();
+        let nx = node.x;
+        let ny = node.y;
+        assert!(sim.cmd_set_rally(0, hq_id, nx, ny, node_id));
+        let harvesters_before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind.is_harvester())
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::ScavengerRig as u8, hq_id));
+        for _ in 0..UnitKind::ScavengerRig.cost().train_ticks {
+            sim.step();
+        }
+        let new_harvester_id = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive
+                    && u.team == 0
+                    && u.kind.is_harvester()
+                    && !harvesters_before.contains(&u.id)
+            })
+            .expect("trained harvester")
+            .id;
+        wait_until_unit_emerged(&mut sim, new_harvester_id);
+        let new_harvester = sim.units.iter().find(|u| u.id == new_harvester_id).unwrap();
+        match new_harvester.order {
+            Order::Gather { node_id: nid } => {
+                let assigned = sim.resources.iter().find(|n| n.id == nid).unwrap();
+                assert_eq!(
+                    assigned.kind,
+                    crate::types::ResourceKind::Alloy,
+                    "harvester rallied onto an alloy node should gather alloy"
+                );
+            }
+            other => panic!("rallied harvester should gather, got {other:?}"),
+        }
+    }
+
+    fn wait_until_unit_emerged(sim: &mut Simulation, unit_id: u32) {
+        for _ in 0..crate::economy::BUILDING_EXIT_TIMEOUT_TICKS + 8 {
+            let done = sim
+                .units
+                .iter()
+                .find(|u| u.id == unit_id)
+                .map(|u| u.alive && !u.is_exiting_building())
+                .unwrap_or(false);
+            if done {
+                return;
+            }
+            sim.step();
+        }
+        panic!("unit {unit_id} did not finish emerging from its production building");
+    }
+
+    #[test]
+    fn test_valkyrie_walks_out_of_strider_gantry() {
+        let mut sim = Simulation::new(0, 2, 1201);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 120;
+        let gantry_id = player_building_id(&sim, BuildingKind::StriderGantry);
+        let gantry = sim.buildings.iter().find(|b| b.id == gantry_id).unwrap();
+        let gx = gantry.x;
+        let gy = gantry.y;
+        let gr = gantry.radius;
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Valkyrie)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
+        for _ in 0..UnitKind::Valkyrie.cost().train_ticks {
+            sim.step();
+        }
+        let valk = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive && u.team == 0 && u.kind == UnitKind::Valkyrie && !before.contains(&u.id)
+            })
+            .expect("trained valkyrie");
+        let valk_id = valk.id;
+        assert_eq!(valk.exiting_building_id, Some(gantry_id));
+        assert!(
+            Fx::within_dist(valk.x.sub(gx), valk.y.sub(gy), gr),
+            "Valkyrie should spawn inside the Strider Gantry bay, dist from gantry too large"
+        );
+        assert!(
+            valk.x > gx,
+            "west-team Valkyrie should spawn toward the +X gantry exit"
+        );
+        assert_eq!(valk.facing, 0);
+
+        let mut last_dist = Fx::len(valk.x.sub(gx), valk.y.sub(gy));
+        let mut walked_out = false;
+        for _ in 0..crate::economy::BUILDING_EXIT_TIMEOUT_TICKS {
+            sim.step();
+            let u = sim.units.iter().find(|u| u.id == valk_id).unwrap();
+            assert!(u.alive, "emerging Valkyrie must not die or despawn");
+            let dist = Fx::len(u.x.sub(gx), u.y.sub(gy));
+            if u.is_exiting_building() {
+                assert!(
+                    dist.0 + 8 >= last_dist.0,
+                    "Valkyrie should walk outward while exiting, dist {} -> {}",
+                    last_dist.to_f32(),
+                    dist.to_f32()
+                );
+            }
+            last_dist = dist;
+            if !u.is_exiting_building() {
+                walked_out = true;
+                assert!(
+                    !Fx::within_dist(
+                        u.x.sub(gx),
+                        u.y.sub(gy),
+                        gr.add(UnitKind::Valkyrie.stats().radius)
+                            .sub(Fx::from_ratio(8, 100))
+                    ),
+                    "Valkyrie should finish outside the gantry collision ring"
+                );
+                break;
+            }
+        }
+        assert!(walked_out, "Valkyrie never cleared the Strider Gantry");
+    }
+
+    #[test]
+    fn test_axiom_harvester_drives_out_of_hq_ramp_and_gathers() {
+        let mut sim = Simulation::new(1, 0, 1202);
+        sim.economies[0].alloy = 400;
+        let hq_id = player_building_id(&sim, BuildingKind::CommandHQ);
+        let hq = sim.buildings.iter().find(|b| b.id == hq_id).unwrap();
+        let hx = hq.x;
+        let hy = hq.y;
+        let hr = hq.radius;
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::FabricatorDrone)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::FabricatorDrone as u8, hq_id));
+        for _ in 0..UnitKind::FabricatorDrone.cost().train_ticks {
+            sim.step();
+        }
+        let drone = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive
+                    && u.team == 0
+                    && u.kind == UnitKind::FabricatorDrone
+                    && !before.contains(&u.id)
+            })
+            .expect("trained fabricator");
+        let drone_id = drone.id;
+        assert_eq!(drone.exiting_building_id, Some(hq_id));
+        assert!(
+            Fx::within_dist(drone.x.sub(hx), drone.y.sub(hy), hr),
+            "Axiom harvester should spawn on the Consensus Spire ramp"
+        );
+        assert!(
+            drone.x > hx,
+            "west-team Axiom harvester should spawn toward the +X HQ ramp"
+        );
+
+        wait_until_unit_emerged(&mut sim, drone_id);
+        let drone = sim.units.iter().find(|u| u.id == drone_id).unwrap();
+        assert!(
+            !Fx::within_dist(
+                drone.x.sub(hx),
+                drone.y.sub(hy),
+                hr.add(UnitKind::FabricatorDrone.stats().radius)
+                    .sub(Fx::from_ratio(8, 100))
+            ),
+            "Axiom harvester should drive clear of the HQ ramp"
+        );
+        match drone.order {
+            Order::Gather { node_id } => {
+                let node = sim.resources.iter().find(|n| n.id == node_id).unwrap();
+                assert!(
+                    node.amount > 0,
+                    "auto-gather should pick a live resource node"
+                );
+            }
+            other => panic!(
+                "Axiom harvester should gather after emerging from the HQ ramp, got {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn test_rally_orders_apply_after_building_exit() {
+        let mut sim = Simulation::new(0, 2, 1203);
+        sim.economies[0].alloy = 400;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+        assert!(sim.cmd_set_rally(0, armory_id, Fx::from_int(-28), Fx::from_int(4), 0));
+        let before: Vec<u32> = sim
+            .units
+            .iter()
+            .filter(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .map(|u| u.id)
+            .collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        for _ in 0..UnitKind::Ranger.cost().train_ticks {
+            sim.step();
+        }
+        let ranger_id = sim
+            .units
+            .iter()
+            .find(|u| {
+                u.alive && u.team == 0 && u.kind == UnitKind::Ranger && !before.contains(&u.id)
+            })
+            .expect("trained ranger")
+            .id;
+        {
+            let ranger = sim.units.iter().find(|u| u.id == ranger_id).unwrap();
+            assert!(ranger.is_exiting_building());
+            assert!(
+                matches!(ranger.order, Order::Move { x, y } if x == ranger.exit_target_x && y == ranger.exit_target_y),
+                "while emerging, the unit should walk the bay exit first"
+            );
+        }
+        wait_until_unit_emerged(&mut sim, ranger_id);
+        let ranger = sim.units.iter().find(|u| u.id == ranger_id).unwrap();
+        assert!(
+            matches!(ranger.order, Order::Move { x, y } if x == Fx::from_int(-28) && y == Fx::from_int(4)),
+            "rally Move should apply after the unit emerges, got {:?}",
+            ranger.order
+        );
+
+        sim.cmd_attack_move(0, &[ranger_id], Fx::from_int(-20), Fx::from_int(2));
+        assert!(matches!(
+            sim.units.iter().find(|u| u.id == ranger_id).unwrap().order,
+            Order::AttackMove { .. }
+        ));
+    }
+
+    #[test]
+    fn test_supply_enforcement_and_release() {
+        let mut sim = Simulation::new(0, 2, 905);
+        // This supply scenario runs well past the 1-minute AI attack timer.
+        // Keep enemy waves from interrupting the construction half of the test.
+        sim.tuning.ai_aggressiveness = Fx::ZERO;
+        assert_eq!(sim.supply_cap(0), 36, "HQ 20 + T1/T2 8 + T3 8");
+        let start_used = sim.supply_used(0);
+        assert!(start_used > 0);
+        assert!(start_used <= sim.supply_cap(0));
+
+        sim.economies[0].alloy = 4000;
+        sim.economies[0].flux = 2000;
+        sim.economies[0].resonance = 800;
+        let armory_id = player_building_id(&sim, BuildingKind::DropArmory);
+
+        // Fill remaining supply with 1-supply Rangers.
+        let mut guard = 0;
+        while sim.supply_used(0) < sim.supply_cap(0) && guard < 40 {
+            if !sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id) {
+                // Queue may be full; finish a unit and keep going.
+                for _ in 0..UnitKind::Ranger.cost().train_ticks {
+                    sim.step();
+                }
+            }
+            guard += 1;
+        }
+        assert_eq!(sim.supply_used(0), sim.supply_cap(0));
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id),
+            "training must fail when supply is full"
+        );
+
+        // Drain the armory queue so a later train is not blocked by TRAIN_QUEUE_CAP.
+        for _ in 0..UnitKind::Ranger.cost().train_ticks * (TRAIN_QUEUE_CAP as u16 + 1) {
+            sim.step();
+        }
+        assert_eq!(sim.supply_used(0), sim.supply_cap(0));
+
+        let victim = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .unwrap()
+            .id;
+        if let Some(u) = sim.units.iter_mut().find(|u| u.id == victim) {
+            u.alive = false;
+            u.hp = Fx::ZERO;
+        }
+        assert!(
+            sim.supply_used(0) < sim.supply_cap(0),
+            "unit death must free supply"
+        );
+        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, armory_id));
+        let used_after_queue = sim.supply_used(0);
+        assert!(sim.cmd_cancel_train(0, armory_id, 0));
+        assert_eq!(
+            sim.supply_used(0),
+            used_after_queue - UnitKind::Ranger.supply_cost(),
+            "canceling a queued unit must release reserved supply"
+        );
+
+        // Completing an extra production building raises the cap.
+        let cap_before = sim.supply_cap(0);
+        assert!(sim.cmd_build(
+            0,
+            BuildingKind::DropArmory as u8,
+            Fx::from_int(-40),
+            Fx::from_int(18)
+        ));
+        assert_eq!(
+            sim.supply_cap(0),
+            cap_before,
+            "unfinished buildings must not grant supply"
+        );
+        finish_latest_construction(&mut sim, BuildingKind::DropArmory);
+        assert_eq!(sim.supply_cap(0), cap_before + 8);
+    }

@@ -1,0 +1,642 @@
+import * as THREE from 'three';
+import { getSharedCache } from './sharedAssets';
+
+// ============================================================================
+// Custom Shaders
+// ============================================================================
+
+export function createProgressArcShader(
+  activeColor: THREE.Color,
+  hotCoreColor: THREE.Color,
+  trackColor: THREE.Color,
+  startAngle: number,
+  innerR: number,
+  outerR: number,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uProgress: { value: 0.2 },
+      uTime: { value: 0 },
+      uActiveColor: { value: activeColor },
+      uHotColor: { value: hotCoreColor },
+      uTrackColor: { value: trackColor },
+      uStartAngle: { value: startAngle },
+      uInnerR: { value: innerR },
+      uOuterR: { value: outerR },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uProgress;
+      uniform float uTime;
+      uniform vec3 uActiveColor;
+      uniform vec3 uHotColor;
+      uniform vec3 uTrackColor;
+      uniform float uStartAngle;
+      uniform float uInnerR;
+      uniform float uOuterR;
+      varying vec3 vLocalPos;
+
+      const float TWO_PI = 6.28318530718;
+
+      void main() {
+        float ang = atan(vLocalPos.y, vLocalPos.x);
+        float rel = mod(uStartAngle - ang, TWO_PI) / TWO_PI;
+
+        float r = length(vLocalPos.xy);
+        float rNorm = clamp((r - uInnerR) / max(0.001, uOuterR - uInnerR), 0.0, 1.0);
+        float coreBand = exp(-pow((rNorm - 0.5) * 4.2, 2.0));
+
+        float isLit = 1.0 - smoothstep(uProgress - 0.006, uProgress + 0.006, rel);
+        float pulse = 0.95 + 0.05 * sin(uTime * 5.0);
+
+        float headDist = abs(rel - uProgress);
+        float headGlow = exp(-pow(headDist * 32.0, 2.0)) * step(0.01, uProgress) * step(uProgress, 0.99);
+
+        // Rich saturated glow without washing out to white
+        vec3 litCol = uActiveColor * (1.20 * pulse) + uHotColor * (coreBand * 0.34 + headGlow * 0.65);
+        vec3 col = mix(uTrackColor, litCol, isLit);
+
+        float readyBoost = smoothstep(0.94, 0.99, uProgress);
+        col += uHotColor * readyBoost * coreBand * 0.16;
+
+        float alpha = mix(0.80, 0.98, isLit);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createVanguardWeldFlashSprite(): THREE.Sprite {
+  const cache = getSharedCache();
+  const mat = new THREE.SpriteMaterial({
+    map: cache.starburstTex,
+    color: 0xffc870,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.setScalar(0.24);
+  sp.visible = false;
+  return sp;
+}
+
+export function createRectProgressStripShader(halfX: number, halfZ: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uProgress: { value: 0.0 },
+      uTime: { value: 0.0 },
+      uHalfX: { value: halfX },
+      uHalfZ: { value: halfZ },
+      uColorStart: { value: new THREE.Color(0xff8414) },
+      uColorEnd: { value: new THREE.Color(0xffdf82) },
+      uTrackColor: { value: new THREE.Color(0x161c24) },
+    },
+    vertexShader: `
+      varying vec2 vLocal;
+      void main() {
+        vLocal = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uProgress;
+      uniform float uTime;
+      uniform float uHalfX;
+      uniform float uHalfZ;
+      uniform vec3 uColorStart;
+      uniform vec3 uColorEnd;
+      uniform vec3 uTrackColor;
+      varying vec2 vLocal;
+
+      void main() {
+        vec2 d = abs(vLocal) - vec2(uHalfX, uHalfZ);
+        float sdf = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+        // Sleek perimeter strip hugging the rectangular steel grate curb
+        float band = 1.0 - smoothstep(0.018, 0.036, abs(sdf));
+        if (band < 0.02) discard;
+
+        // Compute normalized clockwise perimeter parameter t in [0, 1] starting from front-center
+        float perim = 4.0 * (uHalfX + uHalfZ);
+        float dist = 0.0;
+        if (abs(vLocal.y - (-uHalfZ)) <= abs(vLocal.x - uHalfX) && vLocal.y <= 0.0 && abs(vLocal.x) <= uHalfX + 0.05) {
+          // Front edge (y = -halfZ), moving left-to-right from x=0
+          dist = (vLocal.x >= 0.0) ? vLocal.x : (perim + vLocal.x);
+        } else if (vLocal.x > 0.0 && abs(vLocal.y) <= uHalfZ + 0.05) {
+          // Right edge
+          dist = uHalfX + (vLocal.y + uHalfZ);
+        } else if (vLocal.y > 0.0 && abs(vLocal.x) <= uHalfX + 0.05) {
+          // Back edge
+          dist = uHalfX + 2.0 * uHalfZ + (uHalfX - vLocal.x);
+        } else {
+          // Left edge
+          dist = 3.0 * uHalfX + 2.0 * uHalfZ + (uHalfZ - vLocal.y);
+        }
+        float t = clamp(dist / perim, 0.0, 1.0);
+        float p = clamp(uProgress, 0.0, 1.0);
+
+        float filled = smoothstep(p + 0.008, p - 0.008, t);
+        float head = exp(-abs(t - p) * 48.0) * step(0.02, p) * step(p, 0.995);
+        float pulse = 0.90 + 0.10 * sin(uTime * 5.0 + t * 22.0);
+
+        // Subtle segmented industrial tick marks along the rail
+        float ticks = 0.84 + 0.16 * smoothstep(0.35, 0.65, sin(t * 96.0 * 3.14159));
+
+        vec3 fillCol = mix(uColorStart, uColorEnd, t) * (1.28 * pulse * ticks);
+        vec3 col = mix(uTrackColor * 0.9, fillCol, filled) + vec3(1.0, 0.95, 0.78) * head * 1.45;
+        float alpha = band * mix(0.38, 0.92, filled) + band * head * 0.4;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uIntensity: { value: 0.0 },
+      uAmber: { value: new THREE.Color(0xff8a24) },
+      uCyan: { value: new THREE.Color(0x28c8ff) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform vec3 uAmber;
+      uniform vec3 uCyan;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 c = (vUv - 0.5) * 2.0;
+        float edgeX = smoothstep(1.0, 0.68, abs(c.x));
+        float edgeY = smoothstep(1.0, 0.68, abs(c.y));
+        float rectMask = edgeX * edgeY;
+        float centerRad = length(c * vec2(1.0, 0.92));
+        float core = exp(-centerRad * centerRad * 2.1);
+        float scan = 0.85 + 0.15 * sin(uTime * 3.8 - centerRad * 8.0);
+        vec3 col = mix(uAmber * 0.65, uCyan * 0.72, 0.38 + 0.25 * sin(uTime * 1.9)) * core * scan;
+        float alpha = rectMask * core * uIntensity * 0.52;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createVanguardBlueprintShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.FrontSide,
+    clipping: true,
+    clippingPlanes: [upperClipPlane],
+    uniforms: {
+      uSeamY: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      #include <clipping_planes_pars_vertex>
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 mvPosition = viewMatrix * wp;
+        #include <clipping_planes_vertex>
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      #include <clipping_planes_pars_fragment>
+      uniform float uSeamY;
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+
+      float gridLine(vec2 coord, float scale, float width) {
+        vec2 g = abs(fract(coord * scale - 0.5) - 0.5) / max(fwidth(coord * scale), vec2(0.001));
+        float line = min(g.x, g.y);
+        return 1.0 - smoothstep(0.0, width, line);
+      }
+
+      void main() {
+        #include <clipping_planes_fragment>
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = abs(dot(n, viewDir));
+        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65);
+
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= max(0.001, w.x + w.y + w.z);
+
+        float fine =
+          gridLine(vWorldPos.yz, 12.0, 1.05) * w.x +
+          gridLine(vWorldPos.xz, 12.0, 1.05) * w.y +
+          gridLine(vWorldPos.xy, 12.0, 1.05) * w.z;
+
+        float major =
+          gridLine(vWorldPos.yz, 3.8, 1.30) * w.x +
+          gridLine(vWorldPos.xz, 3.8, 1.30) * w.y +
+          gridLine(vWorldPos.xy, 3.8, 1.30) * w.z;
+
+        float scan = 0.90 + 0.10 * sin(vWorldPos.y * 56.0 - uTime * 4.5);
+        float seamDist = abs(vWorldPos.y - uSeamY);
+        float seamHot = exp(-seamDist * 19.0);
+        float seamCore = exp(-seamDist * 48.0);
+
+        // Sleek translucent holo-blue blueprint (matches Vanguard concept plate)
+        vec3 deepHolo = vec3(0.04, 0.22, 0.42);
+        vec3 lineCyan = vec3(0.28, 0.78, 1.02);
+        vec3 rimCyan = vec3(0.46, 0.88, 1.08);
+        vec3 amberHot = vec3(1.65, 0.62, 0.08);
+        vec3 whiteHot = vec3(2.1, 1.75, 1.05);
+
+        vec3 col = deepHolo * (0.58 + 0.35 * ndv);
+        col = mix(col, lineCyan, clamp(fine * 0.45 + major * 0.75, 0.0, 1.0));
+        col += rimCyan * fresnel * 0.72;
+        col *= scan;
+        col = mix(col, amberHot, clamp(seamHot * 0.95, 0.0, 1.0));
+        col += whiteHot * seamCore * 0.65;
+
+        float alpha = clamp(0.22 + fresnel * 0.52 + fine * 0.22 + major * 0.34 + seamHot * 0.55, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createVanguardWeldSeamShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      varying vec3 vLocalPos;
+      void main() {
+        float ang = atan(vLocalPos.z, vLocalPos.x);
+        float shimmer = 0.85 + 0.15 * sin(ang * 10.0 + uTime * 11.0);
+        float h1 = exp(-pow(sin((ang - 0.5) * 0.5), 2.0) * 16.0);
+        float h2 = exp(-pow(sin((ang - 2.6) * 0.5), 2.0) * 16.0);
+        float hot = clamp(h1 + h2, 0.0, 1.0);
+        vec3 orange = vec3(1.35, 0.45, 0.05);
+        vec3 whiteHot = vec3(1.90, 1.35, 0.55);
+        vec3 col = mix(orange, whiteHot, hot * 0.72) * shimmer * uIntensity;
+        gl_FragColor = vec4(col, 0.92 * uIntensity);
+      }
+    `,
+  });
+}
+
+export function createAxiomVoronoiShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.FrontSide,
+    clipping: true,
+    clippingPlanes: [upperClipPlane],
+    uniforms: {
+      uSeamY: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      #include <clipping_planes_pars_vertex>
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 mvPosition = viewMatrix * wp;
+        #include <clipping_planes_vertex>
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      #include <clipping_planes_pars_fragment>
+      uniform float uSeamY;
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+
+      vec3 hash33(vec3 p) {
+        p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+        p += dot(p, p.yxz + 33.33);
+        return fract((p.xxy + p.yxx) * p.zyx);
+      }
+
+      float voronoiEdge(vec3 x) {
+        vec3 n = floor(x);
+        vec3 f = fract(x);
+        float d1 = 8.0;
+        float d2 = 8.0;
+        for (int k = -1; k <= 1; k++) {
+          for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+              vec3 g = vec3(float(i), float(j), float(k));
+              vec3 o = hash33(n + g);
+              o = 0.5 + 0.36 * sin(uTime * 0.7 + 6.2831 * o);
+              vec3 r = g + o - f;
+              float d = dot(r, r);
+              if (d < d1) {
+                d2 = d1;
+                d1 = d;
+              } else if (d < d2) {
+                d2 = d;
+              }
+            }
+          }
+        }
+        return sqrt(d2) - sqrt(d1);
+      }
+
+      void main() {
+        #include <clipping_planes_fragment>
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = abs(dot(n, viewDir));
+        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.80);
+
+        // Razor-sharp crystalline Voronoi wireframe lattice
+        float edgeDist = voronoiEdge(vWorldPos * 9.5);
+        float lattice = 1.0 - smoothstep(0.015, 0.085, edgeDist);
+        float seamDist = abs(vWorldPos.y - uSeamY);
+        float seamBand = exp(-seamDist * 22.0);
+
+        vec3 deepCrystal = vec3(0.02, 0.15, 0.28);
+        vec3 cyanLattice = vec3(0.22, 0.84, 1.05);
+        vec3 rimCyan = vec3(0.34, 0.92, 1.10);
+        vec3 goldSeam = vec3(1.32, 1.02, 0.42);
+
+        vec3 col = deepCrystal * (0.55 + 0.35 * ndv);
+        col = mix(col, cyanLattice, clamp(lattice * 0.92, 0.0, 1.0));
+        col += rimCyan * fresnel * 0.65;
+        col = mix(col, goldSeam, clamp(seamBand * 0.88, 0.0, 1.0));
+
+        float alpha = clamp(0.24 + fresnel * 0.46 + lattice * 0.50 + seamBand * 0.42, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createAxiomHexScanShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.9 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vPos;
+      void main() {
+        vPos = (uv - 0.5) * 2.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vPos;
+
+      float hexDist(vec2 p) {
+        p = abs(p);
+        float c = dot(p, normalize(vec2(1.0, 1.7320508)));
+        return max(c, p.x);
+      }
+
+      float hexGrid(vec2 uv, float scale) {
+        uv *= scale;
+        vec2 r = vec2(1.0, 1.7320508);
+        vec2 h = r * 0.5;
+        vec2 a = mod(uv, r) - h;
+        vec2 b = mod(uv - h, r) - h;
+        vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+        float d = 0.5 - hexDist(gv);
+        return 1.0 - smoothstep(0.012, 0.048, d);
+      }
+
+      void main() {
+        float dist = length(vPos);
+        if (dist > 1.0) discard;
+
+        float c = cos(uTime * 0.35);
+        float s = sin(uTime * 0.35);
+        vec2 rp = mat2(c, -s, s, c) * vPos;
+
+        float hex = hexGrid(rp, 5.4);
+        float outerRing = smoothstep(0.92, 0.97, dist) * (1.0 - smoothstep(0.97, 1.0, dist));
+
+        // Sleek antique-gold + electric-cyan translucent hex grid
+        vec3 gold = vec3(1.18, 0.88, 0.38);
+        vec3 cyan = vec3(0.24, 0.88, 1.08);
+        vec3 col = mix(cyan, gold, clamp(hex * 0.82 + outerRing * 0.65, 0.0, 1.0));
+
+        float edgeFade = 1.0 - smoothstep(0.95, 1.0, dist);
+        float alpha = clamp((0.03 + hex * 0.52 + outerRing * 0.88) * edgeFade * uOpacity, 0.0, 0.82);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0.2 },
+      uOpacity: { value: 0.88 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vec3 p = position;
+        float pulse = sin(uTime * 4.2 + p.y * 5.0 + p.x * 3.0) * (0.015 + uProgress * 0.012);
+        p += normal * pulse;
+        vLocalPos = p;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform float uOpacity;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      float noise3(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+              mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+              mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+
+      float ridgedVein(vec3 p) {
+        float v = 0.0;
+        float amp = 0.65;
+        for (int i = 0; i < 3; i++) {
+          float n = noise3(p);
+          float r = 1.0 - abs(n * 2.0 - 1.0);
+          v += pow(r, 7.0) * amp;
+          p = p * 2.2 + vec3(1.7, 3.1, 2.3);
+          amp *= 0.48;
+        }
+        return clamp(v, 0.0, 1.0);
+      }
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = abs(dot(n, viewDir));
+        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85);
+
+        vec3 q = vLocalPos * vec3(4.5, 2.6, 4.5) + vec3(0.0, -uTime * 0.16, 0.0);
+        float veinA = ridgedVein(q);
+        float veinB = ridgedVein(q * 1.7 + vec3(4.2, uTime * 0.14, 1.9));
+        float veins = smoothstep(0.28, 0.78, veinA + veinB * 0.50);
+
+        float magMix = smoothstep(0.32, 0.72, uProgress);
+        vec3 cyanOpalescent = vec3(0.26, 0.90, 1.04);
+        vec3 magentaVivid = vec3(1.10, 0.22, 1.06);
+        vec3 deepMembrane = mix(vec3(0.06, 0.22, 0.30), vec3(0.05, 0.08, 0.14), magMix);
+
+        // At 65%, veins concentrate near rim & top/bottom so the dark Xenovir unit inside is super clear!
+        float centerWindow = mix(1.0, 0.28 + 0.72 * fresnel, magMix);
+        vec3 veinCol = mix(cyanOpalescent, mix(cyanOpalescent, magentaVivid, smoothstep(-0.1, 0.5, veinB)), magMix);
+        vec3 rimCol = mix(cyanOpalescent, mix(cyanOpalescent, magentaVivid, 0.16), magMix) * 1.22;
+
+        vec3 lightDir = normalize(vec3(0.45, 0.8, 0.4));
+        float spec = pow(max(0.0, dot(reflect(-lightDir, n), viewDir)), 28.0) * 0.55;
+
+        vec3 col = deepMembrane * (0.36 + 0.28 * ndv)
+          + veinCol * veins * 1.48 * centerWindow
+          + rimCol * fresnel * 1.12
+          + vec3(0.75, 0.96, 1.0) * spec;
+
+        float centerAlpha = mix(0.58, 0.05, smoothstep(0.28, 0.58, uProgress));
+        float alpha = clamp((centerAlpha + fresnel * 0.82 + veins * 0.44 * centerWindow) * uOpacity, 0.0, 0.90);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createXenovirPetalShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.85 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - abs(dot(n, viewDir)), 1.55);
+
+        // Organic branching vein streaks radiating out to torn membrane edge
+        float vein = pow(0.5 + 0.5 * sin(vUv.x * 28.0 + sin(vUv.y * 9.0) * 2.0), 6.0);
+        float edgeGlow = smoothstep(0.70, 0.98, vUv.y) + smoothstep(0.38, 0.5, abs(vUv.x - 0.5));
+
+        // Gossamer translucent opalescent violet-cyan bio-membrane (strictly NO white blowout!)
+        float cell = 0.5 + 0.5 * sin(vUv.x * 34.0 + vUv.y * 18.0) * cos(vUv.y * 22.0 - vUv.x * 16.0);
+        vec3 deepViolet = vec3(0.16, 0.08, 0.32);
+        vec3 cyanRim = vec3(0.22, 0.62, 0.82);
+        vec3 magentaVein = vec3(0.74, 0.18, 0.82);
+
+        vec3 col = mix(deepViolet, cyanRim * 0.70, vUv.y * 0.45 + fresnel * 0.42);
+        col += mix(cyanRim, magentaVein, 0.58) * (vein * 0.44 + edgeGlow * 0.32);
+
+        float tipFade = 1.0 - smoothstep(0.88, 1.0, vUv.y);
+        float gossamer = 0.62 + 0.38 * cell;
+        float alpha = clamp((0.14 + fresnel * 0.25 + vein * 0.22 + edgeGlow * 0.20) * gossamer * tipFade * uOpacity, 0.0, 0.56);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}

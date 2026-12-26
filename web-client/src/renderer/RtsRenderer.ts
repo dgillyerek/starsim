@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ArenaBounds, Faction, OBSTACLE_STRIDE } from '../simBridge';
+import type {
+  AssetLoadTick,
+  RenderedBuildingInfo,
+  RenderedObstacleInfo,
+  RenderedResourceInfo,
+  RenderedUnitInfo,
+  RenderedZoneInfo,
+} from './types';
+import { VfxTextureCache } from './vfxTextures';
+import { CameraController } from './camera';
+import { EnvironmentManager } from './environment';
+import { AssetLoader } from './assetLoader';
+import { VfxSystem } from './vfxSystem';
+import { ResourceManager } from './resourceVisuals';
+import { BuildingManager } from './buildingVisuals';
+import { UnitManager } from './unitVisuals';
+import { OverlayManager } from './overlays';
+
+export class RtsRenderer {
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+
+  private readonly textures: VfxTextureCache;
+  private readonly cameraCtrl: CameraController;
+  private readonly env: EnvironmentManager;
+  private readonly assets: AssetLoader;
+  private readonly vfx: VfxSystem;
+  private readonly resources: ResourceManager;
+  private readonly buildings: BuildingManager;
+  private readonly units: UnitManager;
+  private readonly overlays: OverlayManager;
+
+  private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
+  readonly lastObstacles: RenderedObstacleInfo[] = [];
+
+  get lastRenderedUnits(): Map<number, RenderedUnitInfo> {
+    return this.units.lastRenderedUnits;
+  }
+  get lastZones(): RenderedZoneInfo[] {
+    return this.overlays.lastZones;
+  }
+  get lastResources(): Map<number, RenderedResourceInfo> {
+    return this.resources.lastResources;
+  }
+  get lastBuildings(): Map<number, RenderedBuildingInfo> {
+    return this.buildings.lastBuildings;
+  }
+
+  get camTarget(): THREE.Vector3 {
+    return this.cameraCtrl.camTarget;
+  }
+  get camDist(): number {
+    return this.cameraCtrl.camDist;
+  }
+  set camDist(v: number) {
+    this.cameraCtrl.camDist = v;
+  }
+  get camYaw(): number {
+    return this.cameraCtrl.camYaw;
+  }
+  set camYaw(v: number) {
+    this.cameraCtrl.camYaw = v;
+  }
+  get camPitch(): number {
+    return this.cameraCtrl.camPitch;
+  }
+  set camPitch(v: number) {
+    this.cameraCtrl.camPitch = v;
+  }
+
+  constructor(canvas: HTMLCanvasElement, hpLayer: HTMLElement) {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x161e33);
+    this.scene.fog = new THREE.FogExp2(0x192238, 0.0038);
+
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 520);
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setSize(w, h, false);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.localClippingEnabled = true;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.textures = new VfxTextureCache();
+    this.env = new EnvironmentManager(this.scene, this.renderer);
+    this.assets = new AssetLoader(this.scene, this.renderer, this.camera, this.textures, this.env);
+    this.env.onToggleLevelGroup = (visible) => {
+      this.assets.levelGroup.visible = visible;
+    };
+
+    this.cameraCtrl = new CameraController(
+      this.camera,
+      this.renderer,
+      () => this.assets.terrainRaycastMeshes,
+      {
+        getSunLight: () => this.env.sunLight,
+        getSkyDome: () => this.env.skyDome,
+        getGridTerrainMesh: () => this.env.gridTerrainMesh,
+      },
+    );
+
+    this.overlays = new OverlayManager(this.scene, this.textures, () => this.teamFactions);
+    this.vfx = new VfxSystem(this.scene, this.textures, {
+      getFactionForTeam: (team) => this.factionForTeam(team),
+      addScreenShake: (amount) => this.cameraCtrl.addScreenShake(amount),
+      triggerAttackFromEvent: (team, ax, ay, unitKind, tx, ty) => {
+        this.units.triggerAttackFromEvent(team, ax, ay, unitKind, tx, ty);
+      },
+      getLastBuildings: () => this.buildings.lastBuildings,
+      getBuildingVisuals: () => this.buildings.buildingVisuals,
+    });
+    this.resources = new ResourceManager(this.scene, this.textures, this.assets);
+    this.buildings = new BuildingManager(
+      this.scene,
+      this.textures,
+      this.assets,
+      this.vfx,
+      {
+        getHpBar: (id, team, hasShield) => this.units.getOrCreateHpBar(id, team, hasShield),
+        getAlwaysShowHp: () => this.units.getAlwaysShowHp(),
+        worldToScreen: (wx, wy, wz) => this.cameraCtrl.worldToScreen(wx, wy, wz),
+      },
+    );
+    this.units = new UnitManager(
+      this.scene,
+      hpLayer,
+      this.textures,
+      this.assets,
+      this.buildings,
+      this.cameraCtrl,
+      this.resources.lastResources,
+    );
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.34, 1.22);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
+    this.cameraCtrl.updateCameraTransform();
+  }
+
+  private factionForTeam(team: number): number {
+    return this.teamFactions[team === 1 ? 1 : 0];
+  }
+
+  async loadAssets(): Promise<void> {
+    await this.assets.loadAssets();
+  }
+
+  hasMatchupAssets(playerFaction: number, enemyFaction: number): boolean {
+    return this.assets.hasMatchupAssets(playerFaction, enemyFaction);
+  }
+
+  async loadMatchupAssets(
+    playerFaction: number,
+    enemyFaction: number,
+    onProgress?: (tick: AssetLoadTick) => void,
+  ): Promise<void> {
+    await this.assets.loadMatchupAssets(playerFaction, enemyFaction, onProgress);
+  }
+
+  async warmUnusedFactions(activeFactions: number[]): Promise<void> {
+    await this.assets.warmUnusedFactions(activeFactions);
+  }
+
+  compileScene(): void {
+    this.assets.compileScene();
+  }
+
+  setObstacles(data: Float32Array, count: number): void {
+    this.lastObstacles.length = 0;
+    for (let i = 0; i < count; i++) {
+      const off = i * OBSTACLE_STRIDE;
+      this.lastObstacles.push({
+        x: data[off],
+        y: data[off + 1],
+        radius: data[off + 2],
+      });
+    }
+  }
+
+  setAlwaysShowHp(v: boolean): void {
+    this.units.setAlwaysShowHp(v);
+  }
+
+  resize(width: number, height: number): void {
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
+    this.bloomPass.setSize(width, height);
+  }
+
+  setArenaBounds(bounds: ArenaBounds): void {
+    this.cameraCtrl.setArenaBounds(bounds);
+  }
+
+  setMatchupFactions(playerFaction: number, enemyFaction: number): void {
+    this.teamFactions = [playerFaction, enemyFaction];
+  }
+
+  panCamera(dx: number, dz: number): void {
+    this.cameraCtrl.panCamera(dx, dz);
+  }
+
+  centerCamera(x: number, y: number): void {
+    this.cameraCtrl.centerCamera(x, y);
+  }
+
+  zoomCamera(delta: number): void {
+    this.cameraCtrl.zoomCamera(delta);
+  }
+
+  toggleShowcaseAngle(focus?: { x: number; y: number }): void {
+    this.cameraCtrl.toggleShowcaseAngle(focus);
+  }
+
+  getViewportGroundBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
+    return this.cameraCtrl.getViewportGroundBounds();
+  }
+
+  screenToGround(clientX: number, clientY: number): THREE.Vector2 | null {
+    return this.cameraCtrl.screenToGround(clientX, clientY);
+  }
+
+  worldToScreen(wx: number, wy: number, wz: number): { x: number; y: number; visible: boolean } {
+    return this.cameraCtrl.worldToScreen(wx, wy, wz);
+  }
+
+  spawnGroundPing(x: number, y: number, colorHex: number, z = 0.05): void {
+    this.vfx.spawnGroundPing(x, y, colorHex, z);
+  }
+
+  ingestSimEvents(data: Float32Array, count: number, getTerrainZ: (x: number, y: number) => number): void {
+    this.vfx.ingestSimEvents(data, count, getTerrainZ);
+  }
+
+  renderFrame(
+    unitData: Float32Array,
+    unitCount: number,
+    projData: Float32Array,
+    projCount: number,
+    zoneData: Float32Array,
+    zoneCount: number,
+    linkData: Float32Array,
+    linkCount: number,
+    resData: Float32Array,
+    resCount: number,
+    bldgData: Float32Array,
+    bldgCount: number,
+    selectedIds: ReadonlySet<number>,
+    alpha: number,
+    dt: number,
+    elapsedSec: number,
+    selectedBuildingId: number | null = null,
+    queueData: Float32Array | null = null,
+    queueCount = 0,
+  ): void {
+    this.renderer.shadowMap.enabled = unitCount <= 120;
+
+    this.resources.syncResources(resData, resCount, elapsedSec, dt);
+    this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
+    this.buildings.updateSingularityForgeRigs(unitData, unitCount, dt);
+    this.overlays.syncCommandOverlays(
+      selectedIds,
+      selectedBuildingId,
+      queueData,
+      queueCount,
+      this.units.lastRenderedUnits,
+      this.buildings.lastBuildings,
+      this.resources.lastResources,
+    );
+
+    this.units.syncUnitsAndProjectiles(
+      unitData,
+      unitCount,
+      projData,
+      projCount,
+      selectedIds,
+      alpha,
+      dt,
+      elapsedSec,
+    );
+
+    this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
+    this.overlays.updateMeshLinkLines(linkData, linkCount);
+    this.env.updateAtmosphere(dt, elapsedSec);
+    this.assets.updateRelayCore(elapsedSec);
+    this.vfx.stepVfx(dt);
+    this.cameraCtrl.decayScreenShake(dt);
+
+    this.composer.render();
+  }
+
+  setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
+    this.overlays.setPlacementGhost(x, y, z, radius, valid);
+  }
+
+  clearPlacementGhost(): void {
+    this.overlays.clearPlacementGhost();
+  }
+
+  clearTransientState(): void {
+    this.units.clear();
+    this.resources.clear();
+    this.buildings.clear();
+    this.overlays.clear();
+    this.vfx.clear();
+  }
+
+  updateProceduralGrid(
+    meta: { width: number; height: number; cellSize: number; originX: number; originY: number },
+    cells: Float32Array,
+  ): void {
+    this.env.updateProceduralGrid(meta, cells);
+  }
+
+  setGridWireframeVisible(visible: boolean): void {
+    this.env.setGridWireframeVisible(visible);
+  }
+
+  setProceduralGridVisible(visible: boolean): void {
+    this.env.setProceduralGridVisible(visible);
+  }
+
+  setBrushCursor(visible: boolean, wx: number, wy: number, radius: number, height: number): void {
+    this.env.setBrushCursor(visible, wx, wy, radius, height);
+  }
+
+  updateFogOverlay(
+    enabled: boolean,
+    meta: { width: number; height: number; cellSize: number; originX: number; originY: number },
+    fogGrid: Uint8Array,
+  ): void {
+    this.env.updateFogOverlay(enabled, meta, fogGrid);
+  }
+}

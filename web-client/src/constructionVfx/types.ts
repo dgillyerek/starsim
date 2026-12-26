@@ -1,0 +1,113 @@
+import * as THREE from 'three';
+
+export type TrainBayStyle = 'gantry' | 'hologram' | 'cocoon';
+
+export interface UnitConstructionRigOptions {
+  unitKind: number;
+  style: TrainBayStyle;
+  prefab: THREE.Object3D;
+  targetW: number;
+  team: number;
+  buildingKey?: string;
+  /** When true, omit solid architectural base/plinth/pylon meshes so the rig integrates cleanly inside an existing building model. */
+  embedded?: boolean;
+}
+
+export interface UnitConstructionUpdateParams {
+  progress: number;
+  queueLen: number;
+  elapsedSec: number;
+  dt: number;
+  worldBaseY: number;
+  spawnSpark?: (x: number, y: number, z: number, color: number, count?: number) => void;
+}
+
+export interface UnitConstructionRig {
+  kind: number;
+  style: TrainBayStyle;
+  embeddedGantry?: boolean;
+  root: THREE.Group;
+  solidModel: THREE.Object3D;
+  upperModel?: THREE.Object3D;
+  baseModelY: number;
+  modelHeight: number;
+  targetW: number;
+  _state: RigInternalState;
+}
+
+export interface VanguardArmRig {
+  side: -1 | 1;
+  turret: THREE.Group;
+  lowerPivot: THREE.Group;
+  upperPivot: THREE.Group;
+  torchTip: THREE.Object3D;
+  flashSprite: THREE.Sprite;
+  basePos: THREE.Vector3;
+  l1: number;
+  l2: number;
+}
+
+export interface RigInternalState {
+  clipPlane: THREE.Plane;
+  upperClipPlane: THREE.Plane;
+  upperShaderMat?: THREE.ShaderMaterial;
+  progressRingMat?: THREE.ShaderMaterial;
+  queuePips: THREE.Mesh[];
+  // Vanguard
+  embeddedGantry?: boolean;
+  underGrateMat?: THREE.ShaderMaterial;
+  rectProgressMat?: THREE.ShaderMaterial;
+  arms?: VanguardArmRig[];
+  weldSeamRing?: THREE.Mesh;
+  weldSeamMat?: THREE.ShaderMaterial;
+  sparkPoints?: THREE.Points;
+  sparkSeeds?: Float32Array;
+  steamSprites?: THREE.Sprite[];
+  steamSeeds?: Float32Array;
+  beaconSprites?: THREE.Sprite[];
+  sparkTimer: number;
+  // Axiom
+  outerHaloGroup?: THREE.Group;
+  innerScanGroup?: THREE.Group;
+  scanDiscMat?: THREE.ShaderMaterial;
+  pylons?: THREE.Group[];
+  floatingShards?: THREE.Mesh[];
+  motes?: THREE.Points;
+  moteSeeds?: Float32Array;
+  shockwaveRing?: THREE.Mesh;
+  // Xenovir
+  cocoonMesh?: THREE.Mesh;
+  cocoonMat?: THREE.ShaderMaterial;
+  sporeInstanced?: THREE.InstancedMesh;
+  sporeGlowSprites?: THREE.Sprite[];
+  petalGroup?: THREE.Group;
+  petalMeshes?: THREE.Mesh[];
+  petalMat?: THREE.ShaderMaterial;
+  mistSprites?: THREE.Sprite[];
+  jellyPoints?: THREE.Points;
+  jellySeeds?: Float32Array;
+  cradleVeinsMat?: THREE.MeshStandardMaterial;
+  localGeos: THREE.BufferGeometry[];
+  localMats: THREE.Material[];
+}
+
+export interface SharedCache {
+  softGlowTex: THREE.CanvasTexture;
+  starburstTex: THREE.CanvasTexture;
+  steamTex: THREE.CanvasTexture;
+  vanguardDeckTex: THREE.CanvasTexture;
+  vanguardRimTex: THREE.CanvasTexture;
+  axiomDeckTex: THREE.CanvasTexture;
+  xenovirRootTex: THREE.CanvasTexture;
+  xenovirChitinTex: THREE.CanvasTexture;
+  sporeGeo: THREE.BufferGeometry;
+  beaconGeo: THREE.BufferGeometry;
+  pipBoxGeo: THREE.BufferGeometry;
+  pipDiamondGeo: THREE.BufferGeometry;
+  pylonGeo: THREE.BufferGeometry;
+  pylonCollarGeo: THREE.BufferGeometry;
+  cocoonGeo: THREE.BufferGeometry;
+  petalGeo: THREE.BufferGeometry;
+  chitinRibGeo: THREE.BufferGeometry;
+  organicNestGeo: THREE.BufferGeometry;
+}
