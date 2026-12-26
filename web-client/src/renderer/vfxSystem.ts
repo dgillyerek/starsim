@@ -201,6 +201,16 @@ export class VfxSystem {
           this.spawnFlashSprite(x, z0 + 0.78, y, 0xd45aff, 0.28, 1.15, 0.14);
           this.spawnSmokePuff(x, z0 + 0.7, y, 0x2df5c8, 0.22, 0.7, 0.22, 0.4);
           this.triggerLight(x, z0 + 0.85, y, 0xd45aff, 2.2, 0.12);
+        } else if (uk === UnitKind.Vulcan) {
+          this.spawnFlashSprite(x, z0 + 1.05, y, 0xffe2a0, 0.42, 1.55, 0.14);
+          this.spawnSmokePuff(x, z0 + 0.95, y, 0x8a8478, 0.28, 0.9, 0.28, 0.4);
+          this.triggerLight(x, z0 + 1.15, y, 0xffb24a, 3.4, 0.14);
+          this.callbacks.addScreenShake(0.035);
+        } else if (uk === UnitKind.Argus) {
+          this.spawnFlashSprite(x, z0 + 0.78, y, 0xffe2a0, 0.22, 0.95, 0.07);
+          this.spawnTracer(x - 0.12, z0 + 0.7, y, tx, z1 + 0.5, ty, 0xffc45a, 0.08, 0.85);
+          this.spawnTracer(x + 0.12, z0 + 0.7, y, tx, z1 + 0.5, ty, 0xffd27a, 0.08, 0.85);
+          this.triggerLight(x, z0 + 0.85, y, 0xffc45a, 2.4, 0.07);
         } else if (faction === Faction.Axiom) {
           this.spawnFlashSprite(x, z0 + 0.72, y, 0x9af8ff, 0.24, 1.05, 0.11);
           this.spawnHexRipple(x, z0 + 0.45, y, 0.68, 0x52f4ff, 0.18);
@@ -283,7 +293,7 @@ export class VfxSystem {
       } else if (kind === SimEventKind.UnitDied) {
         const diedKind = Math.round(data[off + 7] ?? -1);
         const faction =
-          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.SporeForager
+          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.Argus
             ? factionForUnitKind(diedKind)
             : this.factionForTeam(team);
         this.spawnFactionDeath(faction, x, tx, y, rad);

@@ -57,6 +57,8 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.Ranger]: 'Ranger',
   [UnitKind.Aegis]: 'Aegis Enforcer',
   [UnitKind.Valkyrie]: 'Valkyrie Walker',
+  [UnitKind.Vulcan]: 'Vulcan Siege Strider',
+  [UnitKind.Argus]: 'Argus Faraday Strider',
   [UnitKind.VectorDrone]: 'Vector Drone',
   [UnitKind.Tessera]: 'Tessera',
   [UnitKind.NaniteWeaver]: 'Nanite Weaver',
@@ -71,7 +73,15 @@ const UNIT_NAMES: Record<number, string> = {
 
 function unitSupplyCost(kind: number): number {
   if (kind === UnitKind.Aegis || kind === UnitKind.Tessera || kind === UnitKind.VesperSlinger) return 2;
-  if (kind === UnitKind.Valkyrie || kind === UnitKind.NaniteWeaver || kind === UnitKind.MawLeviathan) return 4;
+  if (
+    kind === UnitKind.Valkyrie ||
+    kind === UnitKind.Vulcan ||
+    kind === UnitKind.Argus ||
+    kind === UnitKind.NaniteWeaver ||
+    kind === UnitKind.MawLeviathan
+  ) {
+    return 4;
+  }
   return 1;
 }
 
@@ -85,6 +95,8 @@ const ABILITY_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/icons/ab_ranger.png',
   [UnitKind.Aegis]: '/assets/icons/ab_aegis.png',
   [UnitKind.Valkyrie]: '/assets/icons/ab_valkyrie.png',
+  [UnitKind.Vulcan]: '/assets/icons/ab_vulcan.png',
+  [UnitKind.Argus]: '/assets/icons/ab_argus.png',
   [UnitKind.VectorDrone]: '/assets/icons/ab_vector.png',
   [UnitKind.Tessera]: '/assets/icons/ab_tessera.png',
   [UnitKind.NaniteWeaver]: '/assets/icons/ab_weaver.png',
@@ -98,6 +110,8 @@ const UNIT_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/icons/unit_ranger.png',
   [UnitKind.Aegis]: '/assets/icons/unit_aegis.png',
   [UnitKind.Valkyrie]: '/assets/icons/unit_valkyrie.png',
+  [UnitKind.Vulcan]: '/assets/icons/unit_vulcan.png',
+  [UnitKind.Argus]: '/assets/icons/unit_argus.png',
   [UnitKind.FabricatorDrone]: '/assets/icons/unit_fabricator.png',
   [UnitKind.VectorDrone]: '/assets/icons/unit_vector.png',
   [UnitKind.Tessera]: '/assets/icons/unit_tessera.png',

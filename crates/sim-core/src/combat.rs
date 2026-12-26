@@ -52,7 +52,7 @@ pub fn step_combat_and_orders(
 ) {
     let n = units.len();
 
-    // 0. Update GroundZones & per-unit aura flags (BioBloom, PhalanxAura, RelayAura)
+    // 0. Update GroundZones & per-unit aura flags (BioBloom, PhalanxAura, RelayAura, FaradayAura)
     zones.retain_mut(|z| {
         if z.ticks_left <= 1 {
             false
@@ -67,6 +67,7 @@ pub fn step_combat_and_orders(
         u.in_enemy_bloom = false;
         u.in_phalanx_aura = false;
         u.in_relay_aura = false;
+        u.in_faraday_aura = false;
     }
 
     for z in zones.iter() {
@@ -97,6 +98,11 @@ pub fn step_combat_and_orders(
                             u.in_relay_aura = true;
                         }
                     }
+                    ZoneKind::FaradayAura => {
+                        if u.team == z.team {
+                            u.in_faraday_aura = true;
+                        }
+                    }
                 }
             }
         }
@@ -117,6 +123,15 @@ pub fn step_combat_and_orders(
             let ux = units[i].x;
             let uy = units[i].y;
             let uteam = units[i].team;
+            let disrupted = zones.iter().any(|z| {
+                z.kind == ZoneKind::FaradayAura
+                    && z.team != uteam
+                    && Fx::within_dist(ux.sub(z.x), uy.sub(z.y), z.radius)
+            });
+            if disrupted {
+                units[i].mesh_links = 0;
+                continue;
+            }
             grid.query_radius(ux, uy, link_range.add(Fx::ONE), scratch_neighbors);
             let mut count: u8 = 0;
             let mut emitted_for_i: u8 = 0;
@@ -126,6 +141,14 @@ pub fn step_combat_and_orders(
                     || units[j].team != uteam
                     || units[j].faction != Faction::Axiom
                 {
+                    continue;
+                }
+                let neighbor_disrupted = zones.iter().any(|z| {
+                    z.kind == ZoneKind::FaradayAura
+                        && z.team != uteam
+                        && Fx::within_dist(units[j].x.sub(z.x), units[j].y.sub(z.y), z.radius)
+                });
+                if neighbor_disrupted {
                     continue;
                 }
                 let dx = units[j].x.sub(ux);
@@ -189,6 +212,17 @@ pub fn step_combat_and_orders(
                     y: units[i].y,
                     z: units[i].z,
                     radius: Fx::from_int(3),
+                    ticks_left: 16,
+                });
+            }
+            if units[i].kind == UnitKind::Argus && units[i].buff_ticks > 0 {
+                zones.push(GroundZone {
+                    kind: ZoneKind::FaradayAura,
+                    team: units[i].team,
+                    x: units[i].x,
+                    y: units[i].y,
+                    z: units[i].z,
+                    radius: Fx::from_ratio(34, 10),
                     ticks_left: 16,
                 });
             }
@@ -1014,7 +1048,11 @@ fn fire_weapon(
             target_y: tgt.y,
             speed: stats.projectile_speed,
             damage: dmg,
-            splash_radius: stats.splash_radius,
+            splash_radius: if att.kind == UnitKind::Vulcan && att.buff_ticks > 0 {
+                stats.splash_radius.add(Fx::from_ratio(6, 10))
+            } else {
+                stats.splash_radius
+            },
             radius: if is_vesper {
                 Fx::from_ratio(22, 100)
             } else {

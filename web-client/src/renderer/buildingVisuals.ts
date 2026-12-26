@@ -201,7 +201,7 @@ export class BuildingManager {
     if (Math.abs(targetLift - rig.liftT) < 0.002) rig.liftT = targetLift;
 
     const e = rig.liftT * rig.liftT * (3.0 - 2.0 * rig.liftT);
-    // Raise overhead bridge + telescoping hydraulic/steel struts cleanly above the Valkyrie
+    // Raise overhead bridge + telescoping hydraulic/steel struts cleanly above Valkyrie, Vulcan, and Argus
     rig.bridgeLift.position.y = rig.bridgeBaseY + e * 0.62;
 
     // Clear idle suspended railgun payload & calibration rings while bay is occupied by unit construction
@@ -223,7 +223,7 @@ export class BuildingManager {
       const sweepPitch = Math.cos(phase * 1.35) * 0.08;
       // Track rising construction seam from lower chassis (-0.28 rad) up to upper hull (+0.48 rad)
       const seamPitch = (-0.28 + p * 0.76 + sweepPitch) * pitchSign;
-      // Pull arms slightly outward around Valkyrie hull so torch tips ride the outer weld seam cleanly
+      // Pull arms slightly outward around the strider hull so torch tips ride the outer weld seam cleanly
       const elbowFlex = (0.22 + 0.18 * Math.sin(phase * 0.9) - p * 0.12) * pitchSign;
 
       arm.shoulder.rotation.set(0, sweepYaw * armBlend, seamPitch * armBlend);

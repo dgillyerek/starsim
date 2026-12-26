@@ -208,7 +208,9 @@ export class TacticalMinimap {
           ? 'rgba(184, 51, 255, 0.35)'
           : z.kind === ZoneKind.PhalanxAura
             ? 'rgba(59, 166, 255, 0.30)'
-            : 'rgba(71, 245, 255, 0.30)';
+            : z.kind === ZoneKind.FaradayAura
+              ? 'rgba(212, 137, 58, 0.32)'
+              : 'rgba(71, 245, 255, 0.30)';
       ctx.beginPath();
       ctx.arc(px, py, Math.max(2, pr), 0, Math.PI * 2);
       ctx.fill();

@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | **Vanguard Coalition** | **Ares Drop-Lander** | Home Base / HQ | `Scavenger Rig` (+ tech upgrades) | [vanguard_hq_ares_lander.png](vanguard_hq_ares_lander.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
 | **Vanguard Coalition** | **Orbital Drop-Pod Armory** | T1 + T2 Production | `Ranger`, `Aegis Enforcer` | [vanguard_t12_drop_armory.png](vanguard_t12_drop_armory.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
-| **Vanguard Coalition** | **Tether-Yard Strider Gantry** | T3 Elite Production | `Valkyrie Walker`, `Vulcan Siege Strider` *(concept)*, `Argus Faraday Strider` *(concept)* | [vanguard_t3_strider_gantry.png](vanguard_t3_strider_gantry.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
+| **Vanguard Coalition** | **Tether-Yard Strider Gantry** | T3 Elite Production | `Valkyrie Walker`, `Vulcan Siege Strider`, `Argus Faraday Strider` | [vanguard_t3_strider_gantry.png](vanguard_t3_strider_gantry.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
 | **The Axiom Collective** | **Consensus Spire** | Home Base / HQ | `Fabricator Drone` (+ tech upgrades) | [axiom_hq_consensus_spire.png](axiom_hq_consensus_spire.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
 | **The Axiom Collective** | **Chassis Compiler** | T1 + T2 Production | `Vector Drone`, `Tessera` | [axiom_t12_chassis_compiler.png](axiom_t12_chassis_compiler.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
 | **The Axiom Collective** | **Singularity Forge** | T3 Elite Production | `Nanite Weaver` *(prints `Razor-Mites`)* | [axiom_t3_singularity_forge.png](axiom_t3_singularity_forge.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
@@ -47,7 +47,7 @@
 
 ### 1.3 Tether-Yard Strider Gantry *(T3 Elite Production)*
 - **Plate:** [vanguard_t3_strider_gantry.png](vanguard_t3_strider_gantry.png) (`1152×864`)
-- **Produces:** `Valkyrie Walker` (T3 analog-wired twin-rail combat strider) · Concept additions: `Vulcan Siege Strider` (T3 quadruped siege mortar walker — [plate](../units/vanguard_vulcan.png)) & `Argus Faraday Strider` (T3 Faraday-cage anti-swarm support walker — [plate](../units/vanguard_argus.png)).
+- **Produces:** `Valkyrie Walker` (T3 analog-wired twin-rail combat strider), `Vulcan Siege Strider` (T3 quadruped siege mortar walker — [plate](../units/vanguard_vulcan.png)) & `Argus Faraday Strider` (T3 Faraday-cage anti-swarm support walker — [plate](../units/vanguard_argus.png)).
 - **Lore Rationale:** The Valkyrie evolved from heavy *Belt* asteroid-excavation frames armed with twin electromagnetic rail cannons. You don't assemble a towering analog-wired strider inside a tight infantry bunker—you rig it vertically under an open industrial hoist gantry lifted straight out of zero-G tether yards.
 - **Visual Breakdown:**
   - Open-frame industrial mech gantry spanning a reinforced octagonal steel blast-grate assembly pad.

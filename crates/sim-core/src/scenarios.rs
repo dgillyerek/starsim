@@ -573,10 +573,13 @@ pub fn step_ai_director(
                 .filter(|b| b.alive && b.team == 1)
                 .map(|b| b.train_queue.iter().filter(|k| k.is_harvester()).count())
                 .sum();
+            let t3_count = roster.len().saturating_sub(3).max(1);
+            let t3_kind =
+                roster[3 + ((tick / 60) as usize % t3_count).min(roster.len().saturating_sub(4))];
             let desired = if harvester_count + queued_harvesters < 4 {
                 roster[0]
             } else if (tick / 60) % 5 == 0 {
-                roster[3] // T3 elite
+                t3_kind // T3 elite (Vanguard cycles Valkyrie / Vulcan / Argus)
             } else if (tick / 60) % 2 == 0 {
                 roster[2] // T2 tech
             } else {

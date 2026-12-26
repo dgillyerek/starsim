@@ -504,3 +504,162 @@ use crate::*;
                 && matches!(u.order, Order::AttackMove { .. })
         }));
     }
+
+    #[test]
+    fn test_vulcan_mortar_splash_and_anchor_barrage() {
+        let mut sim = Simulation::new(0, 2, 21);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Vulcan,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            1,
+            UnitKind::RazorMite,
+            Fx::from_int(8),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::RazorMite,
+            Fx::from_ratio(85, 10),
+            Fx::from_ratio(4, 10),
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 2 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let mite_hp = UnitKind::RazorMite.stats().max_hp;
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[1].hp < mite_hp || !sim.units[1].alive,
+            "Vulcan mortar should damage the primary mite"
+        );
+        assert!(
+            sim.units[2].hp < mite_hp || !sim.units[2].alive,
+            "Vulcan splash should clip a nearby mite"
+        );
+
+        sim.units[0].ability_cooldown = 0;
+        sim.cmd_ability(0, &[1], Fx::from_int(8), Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Anchor Barrage should brace the Vulcan"
+        );
+        assert_eq!(sim.units[0].weapon_cooldown, 0);
+    }
+
+    #[test]
+    fn test_argus_flak_and_faraday_overdrive() {
+        let mut sim = Simulation::new(0, 2, 22);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::Argus,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::Ranger,
+            Fx::from_ratio(12, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::VectorDrone,
+            Fx::from_ratio(25, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units.push(Unit::new(
+            4,
+            1,
+            UnitKind::VectorDrone,
+            Fx::from_ratio(28, 10),
+            Fx::from_ratio(3, 10),
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 3 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let drone_hp = UnitKind::VectorDrone.stats().max_hp;
+        for _ in 0..90 {
+            sim.step();
+        }
+        assert!(
+            sim.units[2].hp < drone_hp
+                || sim.units[2].shield < UnitKind::VectorDrone.stats().max_shield,
+            "Argus flak should damage the targeted Vector Drone"
+        );
+
+        // Re-stage survivors inside the Faraday bubble so Mesh-Link disruption is deterministic.
+        sim.units[0].x = Fx::ZERO;
+        sim.units[0].y = Fx::ZERO;
+        sim.units[1].x = Fx::from_ratio(12, 10);
+        sim.units[1].y = Fx::ZERO;
+        sim.units[1].emp_silenced_ticks = 120;
+        sim.units[2].x = Fx::from_ratio(22, 10);
+        sim.units[2].y = Fx::ZERO;
+        sim.units[2].alive = true;
+        sim.units[2].hp = drone_hp;
+        sim.units[2].shield = UnitKind::VectorDrone.stats().max_shield;
+        sim.units[3].x = Fx::from_ratio(26, 10);
+        sim.units[3].y = Fx::from_ratio(2, 10);
+        sim.units[3].alive = true;
+        sim.units[3].hp = drone_hp;
+        sim.units[3].shield = UnitKind::VectorDrone.stats().max_shield;
+        sim.units[0].order = Order::HoldPosition;
+        sim.units[2].order = Order::HoldPosition;
+        sim.units[3].order = Order::HoldPosition;
+
+        sim.cmd_ability(0, &[1], Fx::ZERO, Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Faraday Overdrive should buff Argus"
+        );
+        assert!(
+            sim.zones
+                .iter()
+                .any(|z| z.kind == crate::types::ZoneKind::FaradayAura),
+            "Faraday Overdrive should emit a Faraday aura"
+        );
+        assert_eq!(
+            sim.units[1].emp_silenced_ticks, 0,
+            "Faraday Overdrive should clear EMP silence on nearby allies"
+        );
+        for _ in 0..12 {
+            sim.step();
+        }
+        assert!(
+            sim.units[2].mesh_links == 0 && sim.units[3].mesh_links == 0,
+            "Faraday aura should disrupt Axiom Mesh-Link"
+        );
+    }

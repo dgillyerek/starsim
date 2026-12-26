@@ -310,6 +310,7 @@ pub fn zone_kind_name(k: ZoneKind) -> &'static str {
         ZoneKind::BioBloom => "BioBloom",
         ZoneKind::PhalanxAura => "PhalanxAura",
         ZoneKind::RelayAura => "RelayAura",
+        ZoneKind::FaradayAura => "FaradayAura",
     }
 }
 
@@ -318,6 +319,7 @@ pub fn parse_zone_kind(s: &str) -> Option<ZoneKind> {
         "BioBloom" => Some(ZoneKind::BioBloom),
         "PhalanxAura" => Some(ZoneKind::PhalanxAura),
         "RelayAura" => Some(ZoneKind::RelayAura),
+        "FaradayAura" => Some(ZoneKind::FaradayAura),
         _ => None,
     }
 }
@@ -413,7 +415,8 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
             let center_y = ctx.target_idx.map(|i| ctx.units[i].y).unwrap_or(src_y);
             // Collect deterministically via SpatialGrid, then sort by unit id.
             let mut candidates: Vec<usize> = Vec::new();
-            ctx.grid.query_radius(center_x, center_y, *radius, ctx.scratch_neighbors);
+            ctx.grid
+                .query_radius(center_x, center_y, *radius, ctx.scratch_neighbors);
             for &ui in ctx.scratch_neighbors.iter() {
                 if ui >= ctx.units.len() || !ctx.units[ui].alive {
                     continue;
@@ -451,7 +454,11 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
                 u.buff_ticks = u.buff_ticks.max(behavior.duration_ticks);
             }
             // Replace or append active behavior by id for clean stacking.
-            if let Some(existing) = u.active_behaviors.iter_mut().find(|b| b.def.id == behavior.id && behavior.id != 0) {
+            if let Some(existing) = u
+                .active_behaviors
+                .iter_mut()
+                .find(|b| b.def.id == behavior.id && behavior.id != 0)
+            {
                 existing.ticks_left = existing.ticks_left.max(behavior.duration_ticks);
                 existing.def = behavior.clone();
             } else if u.active_behaviors.len() < 8 {
@@ -474,7 +481,9 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
                 .iter()
                 .filter(|u| u.alive && u.team == src_team && u.kind == kind)
                 .count();
-            let allowed = (*cap_per_team as usize).saturating_sub(existing).min(*count as usize);
+            let allowed = (*cap_per_team as usize)
+                .saturating_sub(existing)
+                .min(*count as usize);
             let gz = terrain_height(src_x, src_y);
             for k in 0..allowed {
                 let offset = Fx::from_ratio((k as i32) * 4, 10);
@@ -497,7 +506,10 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
                     (ctx.target_x, ctx.target_y)
                 } else {
                     let (nx, ny) = Fx::normalize(dx, dy);
-                    (src_x.add(nx.mul(*clamp_range)), src_y.add(ny.mul(*clamp_range)))
+                    (
+                        src_x.add(nx.mul(*clamp_range)),
+                        src_y.add(ny.mul(*clamp_range)),
+                    )
                 }
             } else {
                 (src_x, src_y)
@@ -538,7 +550,10 @@ pub fn execute_effect(effect: &EffectDef, ctx: &mut EffectContext<'_>, depth: u8
                 } else {
                     (nx, ny)
                 };
-                (old_x.add(dir_x.mul(*max_dist)), old_y.add(dir_y.mul(*max_dist)))
+                (
+                    old_x.add(dir_x.mul(*max_dist)),
+                    old_y.add(dir_y.mul(*max_dist)),
+                )
             };
             let r = u.kind.stats().radius;
             let mut nx = dest_x.clamp(ARENA_HALF_W.sub(r).neg(), ARENA_HALF_W.sub(r));

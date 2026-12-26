@@ -2,7 +2,7 @@ use crate::combat::{self, find_unit_idx_by_id};
 use crate::fixed::Fx;
 use crate::terrain::{self, terrain_height};
 use crate::types::{
-    AttackPhase, GroundZone, SimEvent, SimEventKind, UnitKind, ZoneKind, ARENA_HALF_H,
+    AttackPhase, Faction, GroundZone, SimEvent, SimEventKind, UnitKind, ZoneKind, ARENA_HALF_H,
     ARENA_HALF_W,
 };
 use crate::Simulation;
@@ -115,6 +115,74 @@ impl Simulation {
                         ty: u.y,
                         radius: Fx::from_ratio(14, 10),
                         value: Fx::from_int(3),
+                    });
+                }
+
+                // Vanguard Vulcan: Anchor Barrage (spades lock, mortar fire-for-effect)
+                UnitKind::Vulcan => {
+                    let u = &mut self.units[idx];
+                    u.buff_ticks = 240;
+                    u.weapon_cooldown = 0;
+                    u.ability_cooldown = cd;
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::DashOrBuff,
+                        team,
+                        x: u.x,
+                        y: u.y,
+                        tx: u.x,
+                        ty: u.y,
+                        radius: Fx::from_ratio(16, 10),
+                        value: Fx::from_int(5),
+                    });
+                }
+
+                // Vanguard Argus: Faraday Overdrive (Mesh-Link disrupt + EMP buffer aura)
+                UnitKind::Argus => {
+                    let ux = self.units[idx].x;
+                    let uy = self.units[idx].y;
+                    let uz = self.units[idx].z;
+                    let aura_r = Fx::from_ratio(34, 10);
+                    {
+                        let u = &mut self.units[idx];
+                        u.buff_ticks = 300;
+                        u.ability_cooldown = cd;
+                    }
+                    self.zones.push(GroundZone {
+                        kind: ZoneKind::FaradayAura,
+                        team,
+                        x: ux,
+                        y: uy,
+                        z: uz,
+                        radius: aura_r,
+                        ticks_left: 300,
+                    });
+                    for ally in self.units.iter_mut() {
+                        if !ally.alive || ally.team != team {
+                            continue;
+                        }
+                        if Fx::within_dist(ally.x.sub(ux), ally.y.sub(uy), aura_r) {
+                            ally.emp_silenced_ticks = 0;
+                            ally.in_faraday_aura = true;
+                        }
+                    }
+                    for enemy in self.units.iter_mut() {
+                        if !enemy.alive || enemy.team == team || enemy.faction != Faction::Axiom {
+                            continue;
+                        }
+                        if Fx::within_dist(enemy.x.sub(ux), enemy.y.sub(uy), aura_r) {
+                            enemy.mesh_links = 0;
+                            enemy.buff_ticks = 0;
+                        }
+                    }
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::EmpPulse,
+                        team,
+                        x: ux,
+                        y: uy,
+                        tx: ux,
+                        ty: uy,
+                        radius: aura_r,
+                        value: Fx::from_int(6),
                     });
                 }
 
@@ -273,6 +341,9 @@ impl Simulation {
                     continue;
                 }
                 if Fx::within_dist(u.x.sub(ex), u.y.sub(ey), emp_r) {
+                    if u.in_faraday_aura {
+                        continue; // Argus Faraday cage buffers the EMP wave
+                    }
                     u.shield = u.shield.sub(Fx::from_int(65)).max(Fx::ZERO);
                     u.buff_ticks = 0;
                     u.emp_silenced_ticks = 210; // 3.5s silence

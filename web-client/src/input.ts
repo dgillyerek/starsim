@@ -368,7 +368,7 @@ export class RtsInput {
         return;
       }
 
-      if (e.key >= '1' && e.key <= '4' && !e.ctrlKey && this.selectedBuildingId !== null) {
+      if (e.key >= '1' && e.key <= '6' && !e.ctrlKey && this.selectedBuildingId !== null) {
         const trained = this.trainHotkeyForSelectedBuilding(Number(e.key));
         if (trained !== null) {
           this.onTrainHotkey(trained);
@@ -770,6 +770,8 @@ const ABILITY_LABELS: Record<number, string> = {
   [UnitKind.Ranger]: 'Thruster Dash',
   [UnitKind.Aegis]: 'Lock Phalanx',
   [UnitKind.Valkyrie]: 'Overcharge Rail',
+  [UnitKind.Vulcan]: 'Anchor Barrage',
+  [UnitKind.Argus]: 'Faraday Overdrive',
   [UnitKind.VectorDrone]: 'Overclock Sync',
   [UnitKind.Tessera]: 'Form Shift',
   [UnitKind.NaniteWeaver]: 'EMP Pulse',

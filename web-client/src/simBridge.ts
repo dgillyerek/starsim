@@ -20,6 +20,8 @@ export const UnitKind = {
   Ranger: 0,
   Aegis: 1,
   Valkyrie: 2,
+  Vulcan: 13,
+  Argus: 14,
   VectorDrone: 3,
   Tessera: 4,
   NaniteWeaver: 5,
@@ -65,7 +67,9 @@ export function isProductionBuilding(kind: number): boolean {
 export function producerKindForUnit(faction: number, unitKind: number): number {
   if (isHarvesterKind(unitKind)) return BuildingKind.CommandHQ;
   if (faction === Faction.Vanguard) {
-    return unitKind === UnitKind.Valkyrie ? BuildingKind.StriderGantry : BuildingKind.DropArmory;
+    return unitKind === UnitKind.Valkyrie || unitKind === UnitKind.Vulcan || unitKind === UnitKind.Argus
+      ? BuildingKind.StriderGantry
+      : BuildingKind.DropArmory;
   }
   if (faction === Faction.Axiom) {
     return unitKind === UnitKind.NaniteWeaver ? BuildingKind.SingularityForge : BuildingKind.ChassisCompiler;
@@ -150,6 +154,8 @@ export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
     { kind: UnitKind.Ranger, name: 'Ranger', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
     { kind: UnitKind.Aegis, name: 'Aegis Enforcer', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
     { kind: UnitKind.Valkyrie, name: 'Valkyrie Walker', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.Vulcan, name: 'Vulcan Siege Strider', hotkey: '5', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.Argus, name: 'Argus Faraday Strider', hotkey: '6', alloy: 140, flux: 80, resonance: 55 },
   ],
   [Faction.Axiom]: [
     { kind: UnitKind.FabricatorDrone, name: 'Fabricator Drone', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },
@@ -169,6 +175,7 @@ export const ZoneKind = {
   BioBloom: 0,
   PhalanxAura: 1,
   RelayAura: 2,
+  FaradayAura: 3,
 } as const;
 
 export const SimEventKind = {

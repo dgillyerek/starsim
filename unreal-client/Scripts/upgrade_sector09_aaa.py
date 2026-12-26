@@ -19,6 +19,8 @@ UNIT_NAMES = [
     (10, "vanguard_scavenger"),
     (11, "axiom_fabricator"),
     (12, "xenovir_forager"),
+    (13, "vanguard_vulcan"),
+    (14, "vanguard_argus"),
 ]
 
 BUILDING_NAMES = [

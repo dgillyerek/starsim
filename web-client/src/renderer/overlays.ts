@@ -229,6 +229,12 @@ export class OverlayManager {
         mat.opacity = 0.28;
         mat.blending = THREE.AdditiveBlending;
         mat.needsUpdate = true;
+      } else if (zkind === ZoneKind.FaradayAura) {
+        mat.map = this.getVfxHexTex();
+        mat.color.setHex(0xd4893a);
+        mat.opacity = 0.30;
+        mat.blending = THREE.AdditiveBlending;
+        mat.needsUpdate = true;
       } else {
         mat.map = this.getVfxHexTex();
         mat.color.setHex(0x47f5ff);

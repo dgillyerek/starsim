@@ -7,6 +7,8 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.Ranger]: 0.7,
   [UnitKind.Aegis]: 1.05,
   [UnitKind.Valkyrie]: 1.55,
+  [UnitKind.Vulcan]: 2.05,
+  [UnitKind.Argus]: 1.48,
   [UnitKind.VectorDrone]: 0.78,
   [UnitKind.Tessera]: 1.02,
   [UnitKind.NaniteWeaver]: 1.42,
@@ -21,7 +23,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
 
 
 export function attackStyleForKind(kind: number): AttackStyle {
-  if (kind === UnitKind.Valkyrie || kind === UnitKind.Aegis) return 'heavy';
+  if (kind === UnitKind.Valkyrie || kind === UnitKind.Vulcan || kind === UnitKind.Aegis) return 'heavy';
   if (kind === UnitKind.NyxLasher || kind === UnitKind.RazorMite || kind === UnitKind.MawLeviathan) {
     return 'melee';
   }
@@ -108,7 +110,16 @@ export function sampleAttackPose(kind: number, brace: number, shotAge: number): 
 }
 
 export function factionForUnitKind(kind: number): number {
-  if (kind <= UnitKind.Valkyrie || kind === UnitKind.ScavengerRig) return Faction.Vanguard;
+  if (
+    kind === UnitKind.Ranger ||
+    kind === UnitKind.Aegis ||
+    kind === UnitKind.Valkyrie ||
+    kind === UnitKind.Vulcan ||
+    kind === UnitKind.Argus ||
+    kind === UnitKind.ScavengerRig
+  ) {
+    return Faction.Vanguard;
+  }
   if (kind <= UnitKind.RazorMite || kind === UnitKind.FabricatorDrone) return Faction.Axiom;
   return Faction.Xenovir;
 }
@@ -124,6 +135,8 @@ export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/models/vanguard_ranger.glb',
   [UnitKind.Aegis]: '/assets/models/vanguard_aegis.glb',
   [UnitKind.Valkyrie]: '/assets/models/vanguard_valkyrie.glb',
+  [UnitKind.Vulcan]: '/assets/models/vanguard_vulcan.glb',
+  [UnitKind.Argus]: '/assets/models/vanguard_argus.glb',
   [UnitKind.VectorDrone]: '/assets/models/axiom_vector.glb',
   [UnitKind.Tessera]: '/assets/models/axiom_tessera.glb',
   [UnitKind.NaniteWeaver]: '/assets/models/axiom_weaver.glb',
@@ -260,7 +273,7 @@ export const HARVEST_MODEL_PATHS: Record<string, string> = {
 };
 
 export const FACTION_UNIT_KINDS: Record<number, number[]> = {
-  [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.ScavengerRig],
+  [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.Vulcan, UnitKind.Argus, UnitKind.ScavengerRig],
   [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.RazorMite, UnitKind.FabricatorDrone],
   [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.SporeForager],
 };
