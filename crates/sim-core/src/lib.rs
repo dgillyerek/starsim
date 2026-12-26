@@ -1,6 +1,7 @@
 mod abilities;
 mod orders;
 mod production;
+pub mod building_exits;
 pub mod catalog;
 pub mod combat;
 pub mod commands;

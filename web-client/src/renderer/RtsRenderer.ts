@@ -21,6 +21,8 @@ import { ResourceManager } from './resourceVisuals';
 import { BuildingManager } from './buildingVisuals';
 import { UnitManager } from './unitVisuals';
 import { OverlayManager } from './overlays';
+import { HpBarManager } from './hpBars';
+import { ProjectileManager } from './projectiles';
 
 export class RtsRenderer {
   readonly scene: THREE.Scene;
@@ -37,6 +39,8 @@ export class RtsRenderer {
   private readonly resources: ResourceManager;
   private readonly buildings: BuildingManager;
   private readonly units: UnitManager;
+  private readonly projectiles: ProjectileManager;
+  private readonly hpBars: HpBarManager;
   private readonly overlays: OverlayManager;
 
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
@@ -129,24 +133,23 @@ export class RtsRenderer {
       getBuildingVisuals: () => this.buildings.buildingVisuals,
     });
     this.resources = new ResourceManager(this.scene, this.textures, this.assets);
+    this.hpBars = new HpBarManager(hpLayer);
+    this.projectiles = new ProjectileManager(this.scene, this.textures);
     this.buildings = new BuildingManager(
       this.scene,
       this.textures,
       this.assets,
       this.vfx,
-      {
-        getHpBar: (id, team, hasShield) => this.units.getOrCreateHpBar(id, team, hasShield),
-        getAlwaysShowHp: () => this.units.getAlwaysShowHp(),
-        worldToScreen: (wx, wy, wz) => this.cameraCtrl.worldToScreen(wx, wy, wz),
-      },
+      this.hpBars,
+      (wx, wy, wz) => this.cameraCtrl.worldToScreen(wx, wy, wz),
     );
     this.units = new UnitManager(
       this.scene,
-      hpLayer,
       this.textures,
       this.assets,
       this.buildings,
       this.cameraCtrl,
+      this.hpBars,
       this.resources.lastResources,
     );
 
@@ -200,7 +203,7 @@ export class RtsRenderer {
   }
 
   setAlwaysShowHp(v: boolean): void {
-    this.units.setAlwaysShowHp(v);
+    this.hpBars.setAlwaysShowHp(v);
   }
 
   resize(width: number, height: number): void {
@@ -291,16 +294,15 @@ export class RtsRenderer {
       this.resources.lastResources,
     );
 
-    this.units.syncUnitsAndProjectiles(
+    this.units.syncUnits(
       unitData,
       unitCount,
-      projData,
-      projCount,
       selectedIds,
       alpha,
       dt,
       elapsedSec,
     );
+    this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec);
 
     this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
     this.overlays.updateMeshLinkLines(linkData, linkCount);
@@ -322,6 +324,8 @@ export class RtsRenderer {
 
   clearTransientState(): void {
     this.units.clear();
+    this.projectiles.clear();
+    this.hpBars.clear();
     this.resources.clear();
     this.buildings.clear();
     this.overlays.clear();

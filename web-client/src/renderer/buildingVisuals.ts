@@ -4,26 +4,15 @@ import {
   BuildingKind,
   Faction,
   TRAIN_QUEUE_CAP,
-  UNIT_STRIDE,
-  UnitKind,
 } from '../simBridge';
 import {
   createUnitConstructionRig,
   createVanguardWeldFlashSprite,
   disposeUnitConstructionRig,
   updateUnitConstructionRig,
+  type TrainBayStyle,
 } from '../unitConstructionVfx';
 import {
-  _forgeCurNormal,
-  _forgeOpenNormal,
-  _forgeQActive,
-  _forgeQAlign,
-  _forgeQIdentity,
-  _forgeQOpen,
-  _forgeQOrbit,
-  _forgeQSpin,
-  _forgeTargetDir,
-  _forgeUp,
   BUILDING_TRAIN_BAYS,
   buildingHpBarWidth,
   buildingHpOffset,
@@ -31,7 +20,6 @@ import {
   isAxiomForgeFxMesh,
   UNIT_TARGET_WIDTH,
 } from './config';
-import type { TrainBayStyle } from '../unitConstructionVfx';
 import type {
   AxiomForgeRig,
   AxiomForgeRingPivot,
@@ -45,11 +33,18 @@ import type {
 import type { AssetLoader } from './assetLoader';
 import type { VfxTextureCache } from './vfxTextures';
 import type { VfxSystem } from './vfxSystem';
+import type { HpBarManager } from './hpBars';
 import {
   applyAxiomCompilerHoloRings,
   createAxiomHqCrystalLayers,
   createAxiomPylonCrystalLayers,
 } from './axiomCrystalFx';
+import {
+  createHeroBounceLight,
+  updateSingularityForgeRigs as runSingularityForgeRigs,
+  updateVanguardGantryRig as runVanguardGantryRig,
+} from './buildingRigs';
+import { buildProceduralBuildingMesh } from './proceduralBuildings';
 
 export class BuildingManager {
   readonly buildingGroup = new THREE.Group();
@@ -58,9 +53,8 @@ export class BuildingManager {
   private readonly textures: VfxTextureCache;
   private readonly assets: AssetLoader;
   private readonly vfx: VfxSystem;
+  private readonly hpBars: HpBarManager;
   private readonly quadGeo = new THREE.PlaneGeometry(2, 2);
-  private readonly getHpBar: (id: number, team: number, hasShield: boolean) => import('./types').HpBarDom;
-  private readonly getAlwaysShowHp: () => boolean;
   private readonly worldToScreenFn: (wx: number, wy: number, wz: number) => { x: number; y: number; visible: boolean };
 
   constructor(
@@ -68,36 +62,27 @@ export class BuildingManager {
     textures: VfxTextureCache,
     assets: AssetLoader,
     vfx: VfxSystem,
-    hooks: {
-      getHpBar: (id: number, team: number, hasShield: boolean) => import('./types').HpBarDom;
-      getAlwaysShowHp: () => boolean;
-      worldToScreen: (wx: number, wy: number, wz: number) => { x: number; y: number; visible: boolean };
-    },
+    hpBars: HpBarManager,
+    worldToScreen: (wx: number, wy: number, wz: number) => { x: number; y: number; visible: boolean },
   ) {
     this.textures = textures;
     this.assets = assets;
     this.vfx = vfx;
-    this.getHpBar = hooks.getHpBar;
-    this.getAlwaysShowHp = hooks.getAlwaysShowHp;
-    this.worldToScreenFn = hooks.worldToScreen;
+    this.hpBars = hpBars;
+    this.worldToScreenFn = worldToScreen;
     scene.add(this.buildingGroup);
   }
 
   private get buildingPrefabs(): Map<string, THREE.Group> { return this.assets.buildingPrefabs; }
   private get modelPrefabs(): Map<number, THREE.Group> { return this.assets.modelPrefabs; }
-  private get alwaysShowHp(): boolean { return this.getAlwaysShowHp(); }
-  private getOrCreateHpBar(id: number, team: number, hasShield: boolean): import('./types').HpBarDom {
-    return this.getHpBar(id, team, hasShield);
+  private get alwaysShowHp(): boolean { return this.hpBars.getAlwaysShowHp(); }
+  private getOrCreateHpBar(id: number, team: number, hasShield: boolean) {
+    return this.hpBars.getOrCreateHpBar(id, team, hasShield);
   }
-  private worldToScreen(wx: number, wy: number, wz: number): { x: number; y: number; visible: boolean } {
+  private worldToScreen(wx: number, wy: number, wz: number) {
     return this.worldToScreenFn(wx, wy, wz);
   }
   private getVfxGlowTex(): THREE.CanvasTexture { return this.textures.getVfxGlowTex(); }
-  private getAxiomHqCrystalAuraTex(): THREE.CanvasTexture { return this.textures.getAxiomHqCrystalAuraTex(); }
-  private getAxiomPylonCrystalAuraTex(): THREE.CanvasTexture { return this.textures.getAxiomPylonCrystalAuraTex(); }
-  private footprintTexForFaction(faction: number): THREE.CanvasTexture { return this.textures.footprintTexForFaction(faction); }
-  private selectionTexForFaction(faction: number): THREE.CanvasTexture { return this.textures.selectionTexForFaction(faction); }
-  private selectionColorForFaction(faction: number): number { return this.textures.selectionColorForFaction(faction); }
   private spawnSparkBurst(
     x: number,
     y: number,
@@ -110,53 +95,11 @@ export class BuildingManager {
   ): void {
     this.vfx.spawnSparkBurst(x, y, z, color, count, speed, gravity, scale);
   }
-
-  private isHeroBuildingKind(kind: number): boolean {
-    return (
-      kind === BuildingKind.CommandHQ ||
-      kind === BuildingKind.DropArmory ||
-      kind === BuildingKind.StriderGantry ||
-      kind === BuildingKind.ChassisCompiler ||
-      kind === BuildingKind.SingularityForge ||
-      kind === BuildingKind.GestationPolyp ||
-      kind === BuildingKind.ChrysalisPit
-    );
-  }
-
-  private createHeroBounceLight(faction: number, kind: number, radius: number): THREE.PointLight | null {
-    if (!this.isHeroBuildingKind(kind)) return null;
-
-    let color = 0x38e8ff;
-    if (faction === Faction.Vanguard) {
-      color = 0xffaa44;
-    } else if (faction === Faction.Xenovir) {
-      color = kind === BuildingKind.CommandHQ ? 0x66d8ff : 0xe855ff;
-    }
-
-    const isHq = kind === BuildingKind.CommandHQ;
-    const isT3 =
-      kind === BuildingKind.StriderGantry ||
-      kind === BuildingKind.SingularityForge ||
-      kind === BuildingKind.ChrysalisPit;
-    const isAxiomHq = faction === Faction.Axiom && kind === BuildingKind.CommandHQ;
-    const isPit = kind === BuildingKind.ChrysalisPit;
-    const height = radius * (isAxiomHq ? 0.93 : isHq ? 0.92 : isPit ? 0.22 : isT3 ? 0.78 : 0.64);
-    // Viewer crystal bounce is 0.78 / 1.05 / decay 2.3 at GLB scale 1; HQ radius scales those units.
-    const intensity = isAxiomHq ? 0.78 * radius * radius : isHq ? 3.6 : isPit ? 1.55 : isT3 ? 2.9 : 2.5;
-    if (isAxiomHq) color = 0x24dcff;
-    if (isPit) color = 0xc45cff;
-    const distance = isAxiomHq
-      ? Math.max(2.4, 1.05 * radius)
-      : isPit
-        ? Math.max(1.8, radius * 0.92)
-        : Math.max(6.5, radius * 2.55);
-    const decay = isAxiomHq ? 2.3 : 2;
-    const light = new THREE.PointLight(color, intensity, distance, decay);
-    light.position.set(0, height, 0);
-    light.castShadow = false;
-    light.name = 'heroBounceLight';
-    return light;
-  }
+  private getAxiomHqCrystalAuraTex(): THREE.CanvasTexture { return this.textures.getAxiomHqCrystalAuraTex(); }
+  private getAxiomPylonCrystalAuraTex(): THREE.CanvasTexture { return this.textures.getAxiomPylonCrystalAuraTex(); }
+  private footprintTexForFaction(faction: number): THREE.CanvasTexture { return this.textures.footprintTexForFaction(faction); }
+  private selectionTexForFaction(faction: number): THREE.CanvasTexture { return this.textures.selectionTexForFaction(faction); }
+  private selectionColorForFaction(faction: number): number { return this.textures.selectionColorForFaction(faction); }
 
   private disposeTrainPreview(preview: BuildingTrainPreview): void {
     disposeUnitConstructionRig(preview);
@@ -196,6 +139,7 @@ export class BuildingManager {
     });
   }
 
+
   private updateVanguardGantryRig(
     rig: VanguardGantryBuildingRig,
     active: boolean,
@@ -203,46 +147,8 @@ export class BuildingManager {
     elapsedSec: number,
     dt: number,
   ): void {
-    const targetLift = active ? 1.0 : 0.0;
-    const ramp = dt > 0 ? Math.min(1.0, dt * 2.6) : 1.0;
-    rig.liftT += (targetLift - rig.liftT) * ramp;
-    if (Math.abs(targetLift - rig.liftT) < 0.002) rig.liftT = targetLift;
-
-    const e = rig.liftT * rig.liftT * (3.0 - 2.0 * rig.liftT);
-    // Raise overhead bridge + telescoping hydraulic/steel struts cleanly above Valkyrie, Vulcan, and Argus
-    rig.bridgeLift.position.y = rig.bridgeBaseY + e * 0.62;
-
-    // Clear idle suspended railgun payload & calibration rings while bay is occupied by unit construction
-    const showIdle = rig.liftT < 0.14;
-    for (const obj of rig.idlePayload) {
-      obj.visible = showIdle;
-    }
-
-    // Articulate the 4 concept-art side-mounted robotic welding arms from their idle pose
-    const p = Math.max(0.0, Math.min(1.0, progress));
-    const weldingActive = active && rig.liftT > 0.35 && p > 0.04 && p < 0.93;
-    const retractOut = p >= 0.91 ? Math.min(1.0, (p - 0.91) / 0.06) : 0.0;
-    const armBlend = active ? e * (1.0 - retractOut) : e;
-
-    for (const arm of rig.arms) {
-      const pitchSign = -arm.side; // +1 for left (-1), -1 for right (+1): rotates arm upward around Z
-      const phase = elapsedSec * 2.1 + arm.index * 1.55;
-      const sweepYaw = Math.sin(phase) * 0.26;
-      const sweepPitch = Math.cos(phase * 1.35) * 0.08;
-      // Track rising construction seam from lower chassis (-0.28 rad) up to upper hull (+0.48 rad)
-      const seamPitch = (-0.28 + p * 0.76 + sweepPitch) * pitchSign;
-      // Pull arms slightly outward around the strider hull so torch tips ride the outer weld seam cleanly
-      const elbowFlex = (0.22 + 0.18 * Math.sin(phase * 0.9) - p * 0.12) * pitchSign;
-
-      arm.shoulder.rotation.set(0, sweepYaw * armBlend, seamPitch * armBlend);
-      arm.elbow.rotation.set(0, -sweepYaw * 0.45 * armBlend, elbowFlex * armBlend);
-
-      const flicker = 0.78 + 0.22 * Math.sin(elapsedSec * 33.0 + arm.index * 4.7);
-      arm.flash.visible = weldingActive;
-      arm.flash.scale.setScalar(0.22 * flicker);
-    }
+    runVanguardGantryRig(rig, active, progress, elapsedSec, dt);
   }
-
   private syncBuildingTrainPreview(
     vis: {
       root: THREE.Group;
@@ -621,208 +527,17 @@ export class BuildingManager {
         }
       }
       root.add(model);
-    } else if (kind === BuildingKind.CommandHQ) {
-      if (faction === Faction.Vanguard) {
-        const matHull = new THREE.MeshStandardMaterial({ color: 0x2c3645, roughness: 0.5, metalness: 0.68 });
-        const matDark = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.6, metalness: 0.72 });
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.04, 1.0, 8), matDark);
-        base.position.y = 0.5;
-        base.castShadow = true;
-        base.receiveShadow = true;
-        root.add(base);
-        const upper = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.1, 1.35, radius * 1.1), matHull);
-        upper.position.y = 1.45;
-        upper.castShadow = true;
-        root.add(upper);
-        const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.45, radius * 0.52, 0.25, 8), matTrim);
-        pad.position.y = 2.22;
-        root.add(pad);
-        const radarSpin = new THREE.Group();
-        radarSpin.position.set(0, 2.6, 0);
-        const dish = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.75, 0.22, 0.16), matTrim);
-        radarSpin.add(dish);
-        root.add(radarSpin);
-        spin = radarSpin;
-      } else if (faction === Faction.Axiom) {
-        const matObs = new THREE.MeshStandardMaterial({ color: 0x10131c, roughness: 0.24, metalness: 0.85 });
-        const matGold = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.28, metalness: 0.88 });
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.8, radius * 1.0, 0.5, 6), matObs);
-        base.position.y = 0.25;
-        root.add(base);
-        for (let k = 0; k < 4; k++) {
-          const ang = (k * Math.PI) / 2 + Math.PI / 4;
-          const pylon = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.4, 4), matObs);
-          pylon.position.set(Math.cos(ang) * radius * 0.65, 1.2, Math.sin(ang) * radius * 0.65);
-          pylon.rotation.set(Math.sin(ang) * 0.25, ang, -Math.cos(ang) * 0.25);
-          pylon.castShadow = true;
-          root.add(pylon);
-        }
-        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.82, 0), matTrim);
-        core.position.y = 2.25;
-        orb = core;
-        root.add(core);
-        const gyro = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.55, 0.10, 8, 24), matGold);
-        gyro.position.y = 2.25;
-        spin = gyro;
-        root.add(gyro);
-      } else {
-        // Xenovir Brood Hive
-        const matChitin = new THREE.MeshStandardMaterial({ color: 0x2a123a, roughness: 0.42, metalness: 0.22 });
-        const matSac = new THREE.MeshStandardMaterial({ color: 0x24f0c2, emissive: 0x16c89e, emissiveIntensity: 1.4, roughness: 0.25 });
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.86, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), matChitin);
-        dome.scale.y = 0.9;
-        dome.castShadow = true;
-        root.add(dome);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), matSac);
-        crown.position.y = 2.05;
-        orb = crown;
-        root.add(crown);
-        for (let k = 0; k < 6; k++) {
-          const ang = (k * Math.PI * 2) / 6;
-          const rib = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.85, 5), matChitin);
-          rib.position.set(Math.cos(ang) * radius * 0.72, 0.85, Math.sin(ang) * radius * 0.72);
-          rib.rotation.set(Math.sin(ang) * 0.45, ang, -Math.cos(ang) * 0.45);
-          root.add(rib);
-        }
-      }
-    } else if (kind === BuildingKind.DropArmory) {
-      const matHull = new THREE.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.48, metalness: 0.7 });
-      const matDark = new THREE.MeshStandardMaterial({ color: 0x141a22, roughness: 0.58, metalness: 0.74 });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.7, 0.55, radius * 1.35), matDark);
-      base.position.y = 0.28;
-      base.castShadow = true;
-      base.receiveShadow = true;
-      root.add(base);
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.35, 1.15, radius * 1.15), matHull);
-      bay.position.y = 1.05;
-      bay.castShadow = true;
-      root.add(bay);
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.7, 0.12, radius * 0.55), matTrim);
-      ramp.position.set(radius * 0.85, 0.12, 0);
-      ramp.rotation.z = -0.18;
-      root.add(ramp);
-    } else if (kind === BuildingKind.StriderGantry) {
-      const matHull = new THREE.MeshStandardMaterial({ color: 0x313b48, roughness: 0.46, metalness: 0.72 });
-      const matDark = new THREE.MeshStandardMaterial({ color: 0x151b24, roughness: 0.55, metalness: 0.76 });
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.85, 0.28, radius * 1.7), matDark);
-      deck.position.y = 0.14;
-      deck.receiveShadow = true;
-      root.add(deck);
-      for (const sx of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.4, 0.28), matHull);
-        leg.position.set(sx * radius * 0.72, 1.2, 0);
-        leg.castShadow = true;
-        root.add(leg);
-      }
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.7, 0.22, 0.32), matTrim);
-      beam.position.y = 2.45;
-      root.add(beam);
-    } else if (kind === BuildingKind.ChassisCompiler) {
-      const matObs = new THREE.MeshStandardMaterial({ color: 0x121722, roughness: 0.28, metalness: 0.84 });
-      const matGold = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.3, metalness: 0.86 });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.05, 0.42, 6), matObs);
-      base.position.y = 0.21;
-      base.castShadow = true;
-      root.add(base);
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.25, 1.05, radius * 1.15), matObs);
-      bay.position.y = 0.95;
-      bay.castShadow = true;
-      root.add(bay);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.48, 0.08, 8, 20), matGold);
-      ring.position.y = 1.55;
-      spin = ring;
-      root.add(ring);
-    } else if (kind === BuildingKind.SingularityForge) {
-      const matObs = new THREE.MeshStandardMaterial({ color: 0x10141e, roughness: 0.26, metalness: 0.86 });
-      const matGold = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.28, metalness: 0.88 });
-      const deck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.05, radius * 1.12, 0.28, 8), matObs);
-      deck.position.y = 0.14;
-      deck.receiveShadow = true;
-      root.add(deck);
-      for (let k = 0; k < 3; k++) {
-        const ang = (k * Math.PI * 2) / 3;
-        const pylon = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.2, 4), matObs);
-        pylon.position.set(Math.cos(ang) * radius * 0.62, 1.2, Math.sin(ang) * radius * 0.62);
-        pylon.castShadow = true;
-        root.add(pylon);
-      }
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), matTrim);
-      core.position.y = 1.85;
-      orb = core;
-      root.add(core);
-      const gyro = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.5, 0.07, 8, 22), matGold);
-      gyro.position.y = 1.85;
-      spin = gyro;
-      root.add(gyro);
-    } else if (kind === BuildingKind.GestationPolyp) {
-      const matChitin = new THREE.MeshStandardMaterial({ color: 0x2a123a, roughness: 0.42, metalness: 0.22 });
-      const matSac = new THREE.MeshStandardMaterial({ color: 0x24f0c2, emissive: 0x16c89e, emissiveIntensity: 1.3, roughness: 0.25 });
-      const mound = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.78, 12, 8), matChitin);
-      mound.scale.y = 0.72;
-      mound.position.y = 0.35;
-      mound.castShadow = true;
-      root.add(mound);
-      const sac = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), matSac);
-      sac.position.set(radius * 0.35, 0.85, 0);
-      orb = sac;
-      root.add(sac);
-    } else if (kind === BuildingKind.ChrysalisPit) {
-      const matChitin = new THREE.MeshStandardMaterial({ color: 0x241033, roughness: 0.44, metalness: 0.2 });
-      const matSac = new THREE.MeshStandardMaterial({ color: 0x2df5c8, emissive: 0x1dd8ae, emissiveIntensity: 1.35, roughness: 0.25 });
-      const pit = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.95, radius * 1.08, 0.38, 10), matChitin);
-      pit.position.y = 0.12;
-      pit.receiveShadow = true;
-      root.add(pit);
-      const jaws = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.55, 0.12, 6, 16, Math.PI), matChitin);
-      jaws.rotation.x = Math.PI / 2;
-      jaws.position.set(radius * 0.15, 0.42, 0);
-      root.add(jaws);
-      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), matSac);
-      glow.position.y = 0.55;
-      orb = glow;
-      root.add(glow);
-    } else if (kind === BuildingKind.SiphonPylon) {
-      const matObs = new THREE.MeshStandardMaterial({ color: 0x141923, roughness: 0.26, metalness: 0.84 });
-      const matCyan = new THREE.MeshStandardMaterial({ color: 0x3ef2ff, emissive: 0x20d6ff, emissiveIntensity: 1.9, roughness: 0.15 });
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.62, 0.5, 6), matObs);
-      ped.position.y = 0.25;
-      root.add(ped);
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.30, 1.45, 4), matObs);
-      spire.position.y = 1.1;
-      spire.castShadow = true;
-      root.add(spire);
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), matCyan);
-      crystal.position.y = 2.05;
-      orb = crystal;
-      root.add(crystal);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 6, 16), matTrim);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 1.5;
-      spin = ring;
-      root.add(ring);
     } else {
-      // Xenovir BloomTendril
-      const matChitin = new THREE.MeshStandardMaterial({ color: 0x2b123e, roughness: 0.42, metalness: 0.2 });
-      const matBulb = new THREE.MeshStandardMaterial({ color: 0x2df5c8, emissive: 0x1dd8ae, emissiveIntensity: 1.5, roughness: 0.25 });
-      const mound = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), matChitin);
-      mound.scale.set(1.1, 0.55, 1.1);
-      mound.position.y = 0.15;
-      root.add(mound);
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.30, 1.25, 7), matChitin);
-      stalk.position.y = 0.8;
-      stalk.castShadow = true;
-      root.add(stalk);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), matBulb);
-      bulb.position.y = 1.52;
-      orb = bulb;
-      root.add(bulb);
+      const parts = buildProceduralBuildingMesh(root, faction, kind, radius, matTrim);
+      spin = parts.spin;
+      orb = parts.orb;
+      orbBaseY = parts.orbBaseY;
     }
 
     if (!root.getObjectByName('heroBounceLight')) {
-      const bounce = this.createHeroBounceLight(faction, kind, radius);
+      const bounce = createHeroBounceLight(faction, kind, radius);
       if (bounce) root.add(bounce);
     }
-
     const footprint = new THREE.Mesh(
       this.quadGeo,
       new THREE.MeshBasicMaterial({
@@ -928,97 +643,8 @@ export class BuildingManager {
   }
 
   updateSingularityForgeRigs(unitData: Float32Array, unitCount: number, dt: number): void {
-    for (const b of this.lastBuildings.values()) {
-      if (b.kind !== BuildingKind.SingularityForge) continue;
-      const rig = this.buildingVisuals.get(b.id)?.forgeRig;
-      if (!rig) continue;
-
-      const constructing = b.constructProgress < 0.999;
-      const training = !constructing && b.queueLen > 0;
-
-      if (rig.holdTimer > 0) {
-        rig.holdTimer = Math.max(0, rig.holdTimer - dt);
-      }
-
-      let foundForgeUnit = false;
-      let bestDistSq = Infinity;
-      let exitUx = 0;
-      let exitUy = 0;
-      let hasExitUnit = false;
-      for (let i = 0; i < unitCount; i++) {
-        const off = i * UNIT_STRIDE;
-        const team = Math.round(unitData[off + 1]);
-        if (team !== b.team) continue;
-        const ukind = Math.round(unitData[off + 2]);
-        const ux = unitData[off + 3];
-        const uy = unitData[off + 4];
-        const urad = unitData[off + 12];
-        const dx = ux - b.x;
-        const dy = uy - b.y;
-        const maxR = b.radius + urad + 0.55;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > maxR * maxR) continue;
-        const isForgeUnit = ukind === UnitKind.NaniteWeaver || ukind === UnitKind.SanctumWarden;
-        if ((isForgeUnit && !foundForgeUnit) || (isForgeUnit === foundForgeUnit && d2 < bestDistSq)) {
-          foundForgeUnit = isForgeUnit;
-          bestDistSq = d2;
-          exitUx = dx;
-          exitUy = dy;
-          hasExitUnit = true;
-        }
-      }
-
-      if (hasExitUnit) {
-        if (Math.hypot(exitUx, exitUy) > 0.08) {
-          const sign = b.team === 0 ? 1 : -1;
-          _forgeTargetDir.set(exitUx * sign, 0, exitUy * sign).normalize();
-          rig.exitDirLocal.lerp(_forgeTargetDir, Math.min(1, dt * 8.0)).normalize();
-        }
-      } else if (rig.openBlend > 0.95) {
-        _forgeTargetDir.set(1, 0, 0);
-        rig.exitDirLocal.lerp(_forgeTargetDir, Math.min(1, dt * 2.5)).normalize();
-      }
-
-      const forging = training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
-      const wantOpen = !forging;
-
-      const openRate = 2.4;
-      const closeRate = 1.6;
-      if (wantOpen) {
-        rig.openBlend = Math.min(1, rig.openBlend + dt * openRate);
-      } else {
-        rig.openBlend = Math.max(0, rig.openBlend - dt * closeRate);
-      }
-
-      const t = rig.openBlend * rig.openBlend * (3 - 2 * rig.openBlend);
-      const active = 1 - t;
-
-      for (const ring of rig.rings) {
-        ring.orbitAngle += dt * ring.orbitSpeed * active;
-        ring.spinAngle += dt * ring.spinSpeed * active;
-        _forgeQOrbit.setFromAxisAngle(_forgeUp, ring.orbitAngle);
-        _forgeQSpin.setFromAxisAngle(ring.restNormal, ring.spinAngle);
-        _forgeQActive.copy(_forgeQOrbit).multiply(_forgeQSpin);
-        _forgeCurNormal.copy(ring.restNormal).applyQuaternion(_forgeQOrbit);
-        const s = Math.sin(ring.openTiltRad);
-        const c = Math.cos(ring.openTiltRad);
-        _forgeOpenNormal.set(-rig.exitDirLocal.x * s, c, -rig.exitDirLocal.z * s).normalize();
-        _forgeQOpen.setFromUnitVectors(_forgeCurNormal, _forgeOpenNormal);
-        _forgeQAlign.copy(_forgeQIdentity).slerp(_forgeQOpen, t);
-        ring.pivot.quaternion.copy(_forgeQAlign).multiply(_forgeQActive);
-      }
-
-      if (rig.lightning) {
-        rig.lightning.visible = t < 0.96;
-        const fade = Math.max(0, 1 - t * 1.15);
-        for (const entry of rig.lightningMaterials) {
-          entry.mat.opacity = entry.baseOpacity * fade;
-          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity * fade;
-        }
-      }
-    }
+    runSingularityForgeRigs(this.buildingVisuals, this.lastBuildings, unitData, unitCount, dt);
   }
-
 
   /** Units emerging from a bay sit on the ramp/pad until they clear the footprint. */
   buildingExitRampLift(x: number, y: number, team: number): number {
