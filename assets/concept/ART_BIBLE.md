@@ -36,7 +36,7 @@
 - **Signature Motifs:** Symmetrical multi-tier plinths inlaid with gold circuit channels, suspended **octahedral cyan crystals**, counter-rotating **brushed-gold gyroscopic halo rings**, delicate floating manipulator arms, and crisp cyan optical relay nodes/plasma arcs.
 - **Wear Language:** Zero rust, zero grime, zero soot, zero exhaust—surgical alignment and frictionless levitation.
 - **Full Building Specs:** See [Consensus Spire, Chassis Compiler & Singularity Forge](buildings/BUILDINGS.md#2-the-axiom-collective-ai-robots).
-- **Singularity Forge Concept Trio:** [Nanite Weaver](units/axiom_weaver.png) (symmetrical floating octahedral foundry), [Prism Obelisk](units/axiom_obelisk.png) (tall narrow vertical tri-stave Resonance beam spire), and [Sanctum Warden](units/axiom_warden.png) (wide low horizontal hexagonal shield-petal anchor).
+- **Singularity Forge Trio:** [Nanite Weaver](units/axiom_weaver.png) (symmetrical floating octahedral foundry), [Prism Obelisk](units/axiom_obelisk.png) (tall narrow vertical tri-stave Resonance beam spire), and [Sanctum Warden](units/axiom_warden.png) (wide low horizontal hexagonal shield-petal anchor, concept).
 
 ### 2.3 The Xenovir (Deep-Space Bio-Symbionts)
 - **Lineup Sheets:** [Units](xenovir_lineup.jpg) · [Buildings](xenovir_buildings_lineup.jpg)

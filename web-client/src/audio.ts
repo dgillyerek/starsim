@@ -93,6 +93,10 @@ export class SoundEngine {
         if (!this.canPlay('vulcan_mortar', 70)) return;
         this.playNoiseBurst(t, 0.14, 520, 0.8, 0.24);
         this.playTone(t, 'sine', 140, 42, 0.16, 0.22);
+      } else if (kind === UnitKind.PrismObelisk) {
+        if (!this.canPlay('obelisk_beam', 55)) return;
+        this.playTone(t, 'sine', 980, 220, 0.12, 0.18);
+        this.playTone(t, 'triangle', 1480, 420, 0.08, 0.10);
       } else if (
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||

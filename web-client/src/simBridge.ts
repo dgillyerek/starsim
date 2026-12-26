@@ -26,6 +26,7 @@ export const UnitKind = {
   Tessera: 4,
   NaniteWeaver: 5,
   RazorMite: 6,
+  PrismObelisk: 15,
   NyxLasher: 7,
   VesperSlinger: 8,
   MawLeviathan: 9,
@@ -72,7 +73,9 @@ export function producerKindForUnit(faction: number, unitKind: number): number {
       : BuildingKind.DropArmory;
   }
   if (faction === Faction.Axiom) {
-    return unitKind === UnitKind.NaniteWeaver ? BuildingKind.SingularityForge : BuildingKind.ChassisCompiler;
+    return unitKind === UnitKind.NaniteWeaver || unitKind === UnitKind.PrismObelisk
+      ? BuildingKind.SingularityForge
+      : BuildingKind.ChassisCompiler;
   }
   return unitKind === UnitKind.MawLeviathan ? BuildingKind.ChrysalisPit : BuildingKind.GestationPolyp;
 }
@@ -162,6 +165,7 @@ export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
     { kind: UnitKind.VectorDrone, name: 'Vector Drone', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
     { kind: UnitKind.Tessera, name: 'Tessera', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
     { kind: UnitKind.NaniteWeaver, name: 'Nanite Weaver', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.PrismObelisk, name: 'Prism Obelisk', hotkey: '5', alloy: 140, flux: 80, resonance: 55 },
   ],
   [Faction.Xenovir]: [
     { kind: UnitKind.SporeForager, name: 'Spore Forager', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },

@@ -663,3 +663,67 @@ use crate::*;
             "Faraday aura should disrupt Axiom Mesh-Link"
         );
     }
+
+    #[test]
+    fn test_prism_obelisk_refraction_beam_and_splash() {
+        let mut sim = Simulation::new(1, 0, 23);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::PrismObelisk,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            1,
+            UnitKind::Aegis,
+            Fx::from_int(6),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::Ranger,
+            Fx::from_ratio(64, 10),
+            Fx::from_ratio(3, 10),
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 2 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let aegis_hp = UnitKind::Aegis.stats().max_hp;
+        let ranger_hp = UnitKind::Ranger.stats().max_hp;
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[1].hp < aegis_hp || !sim.units[1].alive,
+            "Prism Obelisk beam should damage the armored Aegis"
+        );
+        assert!(
+            sim.units[2].hp < ranger_hp || !sim.units[2].alive,
+            "Refraction splash should clip a nearby Ranger"
+        );
+
+        sim.units[0].ability_cooldown = 0;
+        sim.cmd_ability(0, &[1], Fx::from_int(6), Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Refraction Beam should prime the Prism Obelisk"
+        );
+        assert_eq!(sim.units[0].weapon_cooldown, 0);
+        assert!(
+            sim.units[0].form_mode >= 1,
+            "Refraction Beam should start the escalating focus stack"
+        );
+    }

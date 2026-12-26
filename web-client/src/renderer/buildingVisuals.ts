@@ -893,7 +893,7 @@ export class BuildingManager {
         const maxR = b.radius + urad + 0.55;
         const d2 = dx * dx + dy * dy;
         if (d2 > maxR * maxR) continue;
-        const isWeaver = ukind === UnitKind.NaniteWeaver;
+        const isWeaver = ukind === UnitKind.NaniteWeaver || ukind === UnitKind.PrismObelisk;
         if ((isWeaver && !foundWeaver) || (isWeaver === foundWeaver && d2 < bestDistSq)) {
           foundWeaver = isWeaver;
           bestDistSq = d2;
