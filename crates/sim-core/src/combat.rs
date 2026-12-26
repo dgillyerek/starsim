@@ -1112,6 +1112,8 @@ fn fire_weapon(
             damage: dmg,
             splash_radius: if att.kind == UnitKind::Vulcan && att.buff_ticks > 0 {
                 stats.splash_radius.add(Fx::from_ratio(6, 10))
+            } else if att.kind == UnitKind::UmbraBombard && att.buff_ticks > 0 {
+                stats.splash_radius.add(Fx::from_ratio(55, 100))
             } else if att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0 {
                 stats.splash_radius.add(Fx::from_ratio(55, 100))
             } else {
@@ -1119,11 +1121,19 @@ fn fire_weapon(
             },
             radius: if is_vesper {
                 Fx::from_ratio(22, 100)
+            } else if att.kind == UnitKind::UmbraBombard {
+                Fx::from_ratio(24, 100)
             } else {
                 Fx::from_ratio(16, 100)
             },
-            spawn_bloom: is_vesper,
-            bloom_radius: Fx::from_ratio(24, 10),
+            spawn_bloom: is_vesper || att.kind == UnitKind::UmbraBombard,
+            bloom_radius: if att.kind == UnitKind::UmbraBombard && att.buff_ticks > 0 {
+                Fx::from_ratio(28, 10)
+            } else if att.kind == UnitKind::UmbraBombard {
+                Fx::from_ratio(22, 10)
+            } else {
+                Fx::from_ratio(24, 10)
+            },
             alive: true,
             attacker_id: att.id,
         });
@@ -1146,6 +1156,13 @@ pub fn apply_damage(
     } else {
         false
     };
+    let cauterize_melt = if attacker_id != 0 {
+        units.iter().find(|a| a.id == attacker_id).is_some_and(|att| {
+            att.kind == UnitKind::UmbraBombard && att.buff_ticks > 0
+        })
+    } else {
+        false
+    };
 
     let u = &mut units[unit_idx];
     if !u.alive {
@@ -1161,6 +1178,15 @@ pub fn apply_damage(
         let armored = u.kind.stats().armor.0 > 0 || u.faction == Faction::Xenovir;
         if armored {
             mod_dmg = mod_dmg.add(Fx::from_int(8)); // melt strider armor / Xenovir carapace
+        }
+    }
+    if cauterize_melt {
+        let armored = u.kind.stats().armor.0 > 0 || u.faction == Faction::Xenovir;
+        if armored {
+            mod_dmg = mod_dmg.add(Fx::from_int(6)); // cauterize fortified armor / carapace
+        }
+        if u.shield.0 > 0 {
+            mod_dmg = mod_dmg.add(Fx::from_int(8)); // scour Axiom shield lattice
         }
     }
     if u.kind == UnitKind::Aegis && u.buff_ticks > 0 {

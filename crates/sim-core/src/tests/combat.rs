@@ -902,3 +902,89 @@ use crate::*;
             "Choir Resonance should disrupt nearby Axiom Mesh-Link"
         );
     }
+
+    #[test]
+    fn test_umbra_bombard_mortar_splash_and_cauterize_volley() {
+        let mut sim = Simulation::new(2, 1, 26);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::UmbraBombard,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            1,
+            UnitKind::RazorMite,
+            Fx::from_int(8),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::RazorMite,
+            Fx::from_ratio(85, 10),
+            Fx::from_ratio(4, 10),
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 2 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let mite_hp = UnitKind::RazorMite.stats().max_hp;
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[1].hp < mite_hp || !sim.units[1].alive,
+            "Umbra Bombard mortar should damage the primary mite"
+        );
+        assert!(
+            sim.units[2].hp < mite_hp || !sim.units[2].alive,
+            "Umbra Bombard splash should clip a nearby mite"
+        );
+        assert!(
+            sim.zones
+                .iter()
+                .any(|z| z.kind == crate::types::ZoneKind::BioBloom),
+            "Umbra Bombard mortar impacts should seed corrosive BioBloom"
+        );
+
+        sim.units[0].ability_cooldown = 0;
+        sim.cmd_ability(0, &[1], Fx::from_int(8), Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Cauterize Volley should brace the Umbra Bombard"
+        );
+        assert_eq!(sim.units[0].weapon_cooldown, 0);
+
+        sim.units.push(Unit::new(
+            4,
+            1,
+            UnitKind::VectorDrone,
+            Fx::from_int(8),
+            Fx::from_int(2),
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[3].order = Order::HoldPosition;
+        let shield_before = sim.units[3].shield;
+        sim.units[0].order = Order::AttackTarget { target_id: 4 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[3].shield < shield_before || !sim.units[3].alive,
+            "Cauterize Volley should scour Axiom shields"
+        );
+    }

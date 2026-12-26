@@ -32,6 +32,7 @@ export const UnitKind = {
   VesperSlinger: 8,
   MawLeviathan: 9,
   VeilCantor: 17,
+  UmbraBombard: 18,
   ScavengerRig: 10,
   FabricatorDrone: 11,
   SporeForager: 12,
@@ -79,7 +80,7 @@ export function producerKindForUnit(faction: number, unitKind: number): number {
       ? BuildingKind.SingularityForge
       : BuildingKind.ChassisCompiler;
   }
-  return unitKind === UnitKind.MawLeviathan || unitKind === UnitKind.VeilCantor
+  return unitKind === UnitKind.MawLeviathan || unitKind === UnitKind.VeilCantor || unitKind === UnitKind.UmbraBombard
     ? BuildingKind.ChrysalisPit
     : BuildingKind.GestationPolyp;
 }
@@ -178,6 +179,7 @@ export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
     { kind: UnitKind.VesperSlinger, name: 'Vesper Slinger', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
     { kind: UnitKind.MawLeviathan, name: 'Maw Leviathan', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
     { kind: UnitKind.VeilCantor, name: 'Veil Cantor', hotkey: '5', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.UmbraBombard, name: 'Umbra Bombard', hotkey: '6', alloy: 140, flux: 80, resonance: 55 },
   ],
 };
 

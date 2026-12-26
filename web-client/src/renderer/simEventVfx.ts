@@ -97,6 +97,12 @@ export function ingestSimEvents(
           vfx.spawnTracer(x, z0 + 1.05, y, tx, z1 + 0.5, ty, 0x2df5c8, 0.12, 1.15);
           vfx.spawnSparkBurst(tx, z1 + 0.48, ty, 0xd45aff, 6, 3.4, 10, 0.85);
           vfx.triggerLight(x, z0 + 1.2, y, 0x2df5c8, 2.8, 0.12);
+        } else if (uk === UnitKind.UmbraBombard) {
+          vfx.spawnFlashSprite(x, z0 + 0.92, y, 0xffd6ff, 0.40, 1.5, 0.14);
+          vfx.spawnSmokePuff(x, z0 + 0.82, y, 0x8a2cff, 0.30, 0.95, 0.30, 0.38);
+          vfx.spawnRing(x, z0 + 0.06, y, 1.05, 0xd45aff, 0.22);
+          vfx.triggerLight(x, z0 + 1.05, y, 0xd45aff, 3.6, 0.15);
+          callbacks.addScreenShake(0.038);
         } else if (faction === Faction.Axiom) {
           vfx.spawnFlashSprite(x, z0 + 0.72, y, 0x9af8ff, 0.24, 1.05, 0.11);
           vfx.spawnHexRipple(x, z0 + 0.45, y, 0.68, 0x52f4ff, 0.18);
@@ -179,7 +185,7 @@ export function ingestSimEvents(
       } else if (kind === SimEventKind.UnitDied) {
         const diedKind = Math.round(data[off + 7] ?? -1);
         const faction =
-          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.VeilCantor
+          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.UmbraBombard
             ? factionForUnitKind(diedKind)
             : callbacks.getFactionForTeam(team);
         vfx.spawnFactionDeath(faction, x, tx, y, rad);

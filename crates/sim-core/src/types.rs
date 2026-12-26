@@ -65,6 +65,8 @@ pub enum UnitKind {
     MawLeviathan = 9,
     /// T3 serpentine membrane-sail Bio-Choir support trained at the Chrysalis Pit.
     VeilCantor = 17,
+    /// T3 hexapod dorsal-mortar siege crawler trained at the Chrysalis Pit.
+    UmbraBombard = 18,
     // Faction Harvesters (Asymmetric 3-Resource Gatherers)
     ScavengerRig = 10,    // Vanguard: heavy armored shuttle mining rig
     FabricatorDrone = 11, // Axiom: hovering drone that deploys wireless Siphon Pylons
@@ -97,6 +99,7 @@ impl UnitKind {
             8 => Some(Self::VesperSlinger),
             9 => Some(Self::MawLeviathan),
             17 => Some(Self::VeilCantor),
+            18 => Some(Self::UmbraBombard),
             10 => Some(Self::ScavengerRig),
             11 => Some(Self::FabricatorDrone),
             12 => Some(Self::SporeForager),
@@ -123,6 +126,7 @@ impl UnitKind {
             | Self::VesperSlinger
             | Self::MawLeviathan
             | Self::VeilCantor
+            | Self::UmbraBombard
             | Self::SporeForager => Faction::Xenovir,
         }
     }
@@ -183,13 +187,17 @@ impl UnitKind {
                 Self::VesperSlinger,
                 Self::MawLeviathan,
                 Self::VeilCantor,
+                Self::UmbraBombard,
             ],
         }
     }
 
     /// T3 Abyssal Chrysalis Pit combat organisms.
     pub const fn is_xenovir_pit_unit(self) -> bool {
-        matches!(self, Self::MawLeviathan | Self::VeilCantor)
+        matches!(
+            self,
+            Self::MawLeviathan | Self::VeilCantor | Self::UmbraBombard
+        )
     }
 
     /// T3 Strider Gantry combat walkers.
@@ -229,7 +237,8 @@ impl UnitKind {
             | Self::PrismObelisk
             | Self::SanctumWarden
             | Self::MawLeviathan
-            | Self::VeilCantor => UnitCost {
+            | Self::VeilCantor
+            | Self::UmbraBombard => UnitCost {
                 alloy: 140,
                 flux: 80,
                 resonance: 55,
@@ -257,7 +266,8 @@ impl UnitKind {
             | Self::PrismObelisk
             | Self::SanctumWarden
             | Self::MawLeviathan
-            | Self::VeilCantor => 4,
+            | Self::VeilCantor
+            | Self::UmbraBombard => 4,
         }
     }
 
@@ -568,6 +578,26 @@ impl UnitKind {
                 ability_cooldown_ticks: 600, // 10s Choir Resonance
                 can_stack: false,
             },
+            UnitKind::UmbraBombard => UnitStats {
+                max_hp: Fx::from_int(185),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(2),
+                speed: Fx::from_ratio(190, 100), // 1.90 u/s hexapod siege crawler
+                radius: Fx::from_ratio(86, 100), // 0.86 — wide six-leg footprint
+                range: Fx::from_ratio(126, 10),  // 12.6 dorsal bio-plasma mortar
+                min_range: Fx::from_int(3),
+                aggro_range: Fx::from_int(14),
+                damage: Fx::from_int(27),
+                splash_radius: Fx::from_ratio(185, 100), // 1.85 siege splash
+                damage_point: 6,
+                backswing: 16,
+                cooldown: 96, // 1.60s mortar cycle
+                projectile_speed: Fx::from_int(17),
+                accel_ticks: 3,
+                turn_per_tick: 520,
+                ability_cooldown_ticks: 540, // 9s Cauterize Volley
+                can_stack: false,
+            },
 
             // --- HARVESTERS ---
             UnitKind::ScavengerRig => UnitStats {
@@ -743,7 +773,7 @@ pub enum BuildingKind {
     SingularityForge = 6,
     /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
     GestationPolyp = 7,
-    /// Xenovir T3 production: Maw Leviathan, Veil Cantor.
+    /// Xenovir T3 production: Maw Leviathan, Veil Cantor, Umbra Bombard.
     ChrysalisPit = 8,
 }
 
@@ -1304,6 +1334,9 @@ impl Unit {
         if self.kind == UnitKind::Vulcan && self.buff_ticks > 0 {
             spd = spd.mul(Fx::from_ratio(40, 100)); // Anchor Barrage spades locked
         }
+        if self.kind == UnitKind::UmbraBombard && self.buff_ticks > 0 {
+            spd = spd.mul(Fx::from_ratio(40, 100)); // Cauterize Volley legs braced
+        }
         if self.kind == UnitKind::Tessera && self.form_mode == 1 {
             spd = spd.mul(Fx::from_ratio(58, 100)); // Relay mode slower
         }
@@ -1330,6 +1363,9 @@ impl Unit {
         }
         if self.kind == UnitKind::Vulcan && self.buff_ticks > 0 {
             cd = (cd * 70) / 100; // Anchor Barrage fire-for-effect
+        }
+        if self.kind == UnitKind::UmbraBombard && self.buff_ticks > 0 {
+            cd = (cd * 68) / 100; // Cauterize Volley salvo cadence
         }
         if self.kind == UnitKind::Argus && self.buff_ticks > 0 {
             cd = (cd * 72) / 100; // Faraday Overdrive flak surge

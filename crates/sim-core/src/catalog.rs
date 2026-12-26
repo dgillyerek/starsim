@@ -1,7 +1,7 @@
 //! Data-driven catalog replacing hardcoded unit/building/ability assumptions.
 //!
-//! `DataCatalog::default_catalog()` reproduces the exact current 18 units (`0..17`),
-//! 9 buildings (`0..8`), and 14 faction signature abilities as serializable data.
+//! `DataCatalog::default_catalog()` reproduces the exact current 19 units (`0..18`),
+//! 9 buildings (`0..8`), and 15 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
 use crate::effects::{BehaviorDef, EffectDef};
@@ -354,9 +354,30 @@ impl DataCatalog {
                     },
                 ]),
             },
+            // 14: Umbra Bombard — Cauterize Volley
+            AbilityDef {
+                id: AbilityDefId(14),
+                name: "Cauterize Volley".to_string(),
+                cooldown_ticks: 540,
+                effect: EffectDef::Composite(vec![
+                    EffectDef::ResetWeaponCooldown,
+                    EffectDef::ApplyBehavior {
+                        behavior: BehaviorDef {
+                            id: 10,
+                            duration_ticks: 240,
+                            speed_mult_pct: 40,
+                            rof_mult_pct: 68,
+                            damage_taken_pct: 100,
+                            silence: false,
+                            emit_zone: Some(ZoneKind::BioBloom),
+                            emit_zone_radius: Fx::from_ratio(28, 10),
+                        },
+                    },
+                ]),
+            },
         ];
 
-        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 18] = [
+        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 19] = [
             (UnitKind::Ranger, "Ranger", "vanguard_ranger", Some(0)),
             (UnitKind::Aegis, "Aegis Enforcer", "vanguard_aegis", Some(1)),
             (
@@ -439,6 +460,12 @@ impl DataCatalog {
                 "Veil Cantor",
                 "xenovir_cantor",
                 Some(13),
+            ),
+            (
+                UnitKind::UmbraBombard,
+                "Umbra Bombard",
+                "xenovir_bombard",
+                Some(14),
             ),
         ];
 
