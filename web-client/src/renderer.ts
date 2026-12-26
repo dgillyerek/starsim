@@ -9,6 +9,7 @@ import {
   createUnitConstructionRig,
   disposeUnitConstructionRig,
   updateUnitConstructionRig,
+  createVanguardWeldFlashSprite,
   type TrainBayStyle,
   type UnitConstructionRig,
 } from './unitConstructionVfx';
@@ -434,7 +435,7 @@ interface TrainBayConfig {
 }
 
 const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
-  vanguard_gantry: { offset: [0.0, 0.22, 0.0], scaleMul: 1.0, style: 'gantry' },
+  vanguard_gantry: { offset: [0.0, 0.138, 0.0], scaleMul: 0.96, style: 'gantry' },
   vanguard_armory: { offset: [0.42, 0.08, 0.0], scaleMul: 0.92, style: 'gantry' },
   vanguard_hq: { offset: [0.76, 0.08, 0.0], scaleMul: 0.85, style: 'gantry' },
   axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram' },
@@ -446,6 +447,23 @@ const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
 };
 
 type BuildingTrainPreview = UnitConstructionRig;
+
+interface VanguardGantryArmNode {
+  shoulder: THREE.Object3D;
+  elbow: THREE.Object3D;
+  tip: THREE.Object3D;
+  side: -1 | 1;
+  index: number;
+  flash: THREE.Sprite;
+}
+
+interface VanguardGantryBuildingRig {
+  bridgeLift: THREE.Object3D;
+  bridgeBaseY: number;
+  idlePayload: THREE.Object3D[];
+  arms: VanguardGantryArmNode[];
+  liftT: number;
+}
 
 const BUILDING_MODEL_PATHS: Record<string, string> = {
   vanguard_hq: '/assets/models/vanguard_hq_ares_lander.glb',
@@ -1301,6 +1319,7 @@ export class RtsRenderer {
       orbBaseY?: number;
       gimbalOuter?: THREE.Object3D;
       gimbalInner?: THREE.Object3D;
+      gantryRig?: VanguardGantryBuildingRig;
       baseRing: THREE.Mesh;
       footprint: THREE.Mesh;
       scaffold: THREE.Mesh;
@@ -1633,11 +1652,59 @@ export class RtsRenderer {
       prefab,
       targetW,
       team,
+      buildingKey: buildingModelKey(faction, bldgKind) ?? undefined,
     });
   }
 
+  private updateVanguardGantryRig(
+    rig: VanguardGantryBuildingRig,
+    active: boolean,
+    progress: number,
+    elapsedSec: number,
+    dt: number,
+  ): void {
+    const targetLift = active ? 1.0 : 0.0;
+    const ramp = dt > 0 ? Math.min(1.0, dt * 2.6) : 1.0;
+    rig.liftT += (targetLift - rig.liftT) * ramp;
+    if (Math.abs(targetLift - rig.liftT) < 0.002) rig.liftT = targetLift;
+
+    const e = rig.liftT * rig.liftT * (3.0 - 2.0 * rig.liftT);
+    // Raise overhead bridge + telescoping hydraulic/steel struts cleanly above the Valkyrie
+    rig.bridgeLift.position.y = rig.bridgeBaseY + e * 0.62;
+
+    // Clear idle suspended railgun payload & calibration rings while bay is occupied by unit construction
+    const showIdle = rig.liftT < 0.14;
+    for (const obj of rig.idlePayload) {
+      obj.visible = showIdle;
+    }
+
+    // Articulate the 4 concept-art side-mounted robotic welding arms from their idle pose
+    const p = Math.max(0.0, Math.min(1.0, progress));
+    const weldingActive = active && rig.liftT > 0.35 && p > 0.04 && p < 0.93;
+    const retractOut = p >= 0.91 ? Math.min(1.0, (p - 0.91) / 0.06) : 0.0;
+    const armBlend = active ? e * (1.0 - retractOut) : e;
+
+    for (const arm of rig.arms) {
+      const pitchSign = -arm.side; // +1 for left (-1), -1 for right (+1): rotates arm upward around Z
+      const phase = elapsedSec * 2.1 + arm.index * 1.55;
+      const sweepYaw = Math.sin(phase) * 0.26;
+      const sweepPitch = Math.cos(phase * 1.35) * 0.08;
+      // Track rising construction seam from lower chassis (-0.28 rad) up to upper hull (+0.48 rad)
+      const seamPitch = (-0.28 + p * 0.76 + sweepPitch) * pitchSign;
+      // Pull arms slightly outward around Valkyrie hull so torch tips ride the outer weld seam cleanly
+      const elbowFlex = (0.22 + 0.18 * Math.sin(phase * 0.9) - p * 0.12) * pitchSign;
+
+      arm.shoulder.rotation.set(0, sweepYaw * armBlend, seamPitch * armBlend);
+      arm.elbow.rotation.set(0, -sweepYaw * 0.45 * armBlend, elbowFlex * armBlend);
+
+      const flicker = 0.78 + 0.22 * Math.sin(elapsedSec * 33.0 + arm.index * 4.7);
+      arm.flash.visible = weldingActive;
+      arm.flash.scale.setScalar(0.22 * flicker);
+    }
+  }
+
   private syncBuildingTrainPreview(
-    vis: { root: THREE.Group; trainPreview?: BuildingTrainPreview },
+    vis: { root: THREE.Group; trainPreview?: BuildingTrainPreview; gantryRig?: VanguardGantryBuildingRig },
     faction: number,
     bldgKind: number,
     team: number,
@@ -1652,7 +1719,11 @@ export class RtsRenderer {
     elapsedSec: number,
     dt: number,
   ): void {
-    if (!active || trainKind < 0) {
+    const isActivelyTraining = active && trainKind >= 0;
+    if (vis.gantryRig) {
+      this.updateVanguardGantryRig(vis.gantryRig, isActivelyTraining, trainProgress, elapsedSec, dt);
+    }
+    if (!isActivelyTraining) {
       if (vis.trainPreview) {
         this.disposeTrainPreview(vis.trainPreview);
         vis.trainPreview = undefined;
@@ -1696,9 +1767,15 @@ export class RtsRenderer {
   private disposeBuildingVisual(vis: {
     root: THREE.Group;
     trainPreview?: BuildingTrainPreview;
+    gantryRig?: VanguardGantryBuildingRig;
     damageSmoke?: THREE.Sprite;
     damageEmber?: THREE.Sprite;
   }): void {
+    if (vis.gantryRig) {
+      for (const arm of vis.gantryRig.arms) {
+        (arm.flash.material as THREE.SpriteMaterial).dispose();
+      }
+    }
     if (vis.trainPreview) {
       this.disposeTrainPreview(vis.trainPreview);
       vis.trainPreview = undefined;
@@ -5999,7 +6076,7 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -6008,6 +6085,7 @@ export class RtsRenderer {
     let orbBaseY: number | undefined;
     let gimbalOuter: THREE.Object3D | undefined;
     let gimbalInner: THREE.Object3D | undefined;
+    let gantryRig: VanguardGantryBuildingRig | undefined;
 
     const modelKey = buildingModelKey(faction, kind);
     const buildingPrefab = modelKey ? this.buildingPrefabs.get(modelKey) : undefined;
@@ -6063,6 +6141,41 @@ export class RtsRenderer {
         if (holoRings) {
           applyAxiomCompilerHoloRings(holoRings);
           spin = holoRings;
+        }
+      } else if (modelKey === 'vanguard_gantry') {
+        const bridgeLift = model.getObjectByName('GantryBridge_Lift');
+        if (bridgeLift) {
+          const idlePayload: THREE.Object3D[] = [];
+          for (const n of ['Hoist_Rig', 'Suspended_Payload', 'Holo_Calibration_Rings']) {
+            const obj = model.getObjectByName(n);
+            if (obj) idlePayload.push(obj);
+          }
+          const arms: VanguardGantryArmNode[] = [];
+          for (let i = 0; i < 4; i++) {
+            const shoulder = model.getObjectByName(`GantryArm_${i}_Shoulder`);
+            const elbow = model.getObjectByName(`GantryArm_${i}_Elbow`);
+            const tip = model.getObjectByName(`GantryArm_${i}_Tip`);
+            if (shoulder && elbow && tip) {
+              const flash = createVanguardWeldFlashSprite();
+              flash.scale.setScalar(0.20);
+              tip.add(flash);
+              arms.push({
+                shoulder,
+                elbow,
+                tip,
+                side: i < 2 ? -1 : 1,
+                index: i,
+                flash,
+              });
+            }
+          }
+          gantryRig = {
+            bridgeLift,
+            bridgeBaseY: bridgeLift.position.y,
+            idlePayload,
+            arms,
+            liftT: 0,
+          };
         }
       } else if (modelKey === 'axiom_pylon') {
         model.updateMatrixWorld(true);
@@ -6370,7 +6483,7 @@ export class RtsRenderer {
     root.add(damageEmber);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, baseRing, footprint, scaffold, damageSmoke, damageEmber, team, kind, faction };
+    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, gantryRig, baseRing, footprint, scaffold, damageSmoke, damageEmber, team, kind, faction };
   }
 
   private syncCommandOverlays(

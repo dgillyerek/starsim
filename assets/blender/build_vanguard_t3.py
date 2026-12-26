@@ -494,6 +494,19 @@ for rz in (0.54, 0.60):
 for ry in (0.15, 0.35):
     towers.add_strut((0.88, ry, 0.49), (0.88, ry, 0.61), 0.010, 0.010, mat_steel)
 
+# Telescoping vertical jacking collar housings & guide sleeves on tower heads
+for sx in (-1, 1):
+    # Heavy top jacking collar housing seated at tower crown (z=1.34..1.45)
+    towers.add_box((sx * 0.565, 0.0, 1.405), (0.115, 0.34, 0.095), mat_dark, bevel=0.008)
+    towers.add_box((sx * 0.565, 0.0, 1.448), (0.128, 0.355, 0.026), mat_blue, bevel=0.005)
+    for sy in (-1, 1):
+        # Outer guide sleeve housing & inner vertical guide track down into A-frame web
+        towers.add_box((sx * 0.565, sy * 0.135, 1.06), (0.066, 0.066, 0.68), mat_dark, bevel=0.005)
+        towers.add_box((sx * 0.565, sy * 0.135, 1.41), (0.078, 0.078, 0.055), mat_steel, bevel=0.005)
+        # Hydraulic cylinder barrel seated inside tower head
+        towers.add_cyl((sx * 0.545, sy * 0.062, 1.04), 0.028, 0.028, 0.72, mat_dark, segs=12)
+        towers.add_cyl((sx * 0.545, sy * 0.062, 1.415), 0.034, 0.034, 0.036, mat_steel, segs=12)
+
 towers_obj = towers.build(root)
 
 # ============================================================
@@ -565,18 +578,37 @@ for sx in (-1, 1):
         pts.append((cx, by_f + 0.02, cz))
     bridge.add_tube_path(pts, 0.006, mat_cable, segs=6)
 
+# Telescoping vertical steel guide struts & hydraulic piston rams attached to Overhead_Bridge
+# Extend down to z=0.52 so even at +0.72 Blender-unit lift they stay deeply seated inside tower collars
+for sx in (-1, 1):
+    # Bridge end-cap saddle plates resting on the telescoping columns
+    bridge.add_box((sx * 0.565, 0.0, 1.395), (0.095, 0.32, 0.155), mat_steel, bevel=0.006)
+    bridge.add_box((sx * 0.565, 0.0, 1.468), (0.105, 0.33, 0.024), mat_white, bevel=0.004)
+    for sy in (-1, 1):
+        # Inner telescoping square steel guide column (slides vertically out of tower sleeve)
+        bridge.add_box((sx * 0.565, sy * 0.135, 0.96), (0.046, 0.046, 0.88), mat_steel, bevel=0.004)
+        # Machined locking collar ribs along telescoping column
+        for rz in (0.62, 0.78, 0.94, 1.10, 1.26):
+            bridge.add_box((sx * 0.565, sy * 0.135, rz), (0.053, 0.053, 0.022), mat_dark, bevel=0.002)
+        # Paired brushed-steel hydraulic piston ram
+        bridge.add_cyl((sx * 0.545, sy * 0.062, 0.96), 0.019, 0.019, 0.86, mat_white, segs=12)
+
+bridge_obj = bridge.build(root)
+
+# Separate Hoist_Rig (cables & yellow hook blocks) so idle railgun rigging clears out during unit construction
+hoist_rig = PartBuilder("Hoist_Rig")
 hoist_ys = [-0.14, 0.18]
 for hy in hoist_ys:
     hx = 0.0
-    bridge.add_cyl_between((hx - 0.015, hy, 1.30), (hx - 0.015, hy, 0.96), 0.0048, 0.0048, mat_dark, segs=6)
-    bridge.add_cyl_between((hx + 0.015, hy, 1.30), (hx + 0.015, hy, 0.96), 0.0048, 0.0048, mat_dark, segs=6)
-    bridge.add_box((hx, hy, 0.935), (0.048, 0.042, 0.062), mat_yellow, bevel=0.005)
-    bridge.add_box((hx, hy, 0.935), (0.052, 0.018, 0.028), mat_dark, bevel=0.003)
-    bridge.add_cyl((hx, hy, 0.890), 0.010, 0.010, 0.036, mat_steel, segs=8)
-    bridge.add_cyl_between((hx, hy, 0.880), (-0.108, hy, 0.715), 0.0055, 0.0055, mat_dark, segs=6)
-    bridge.add_cyl_between((hx, hy, 0.880), ( 0.108, hy, 0.715), 0.0055, 0.0055, mat_dark, segs=6)
+    hoist_rig.add_cyl_between((hx - 0.015, hy, 1.30), (hx - 0.015, hy, 0.96), 0.0048, 0.0048, mat_dark, segs=6)
+    hoist_rig.add_cyl_between((hx + 0.015, hy, 1.30), (hx + 0.015, hy, 0.96), 0.0048, 0.0048, mat_dark, segs=6)
+    hoist_rig.add_box((hx, hy, 0.935), (0.048, 0.042, 0.062), mat_yellow, bevel=0.005)
+    hoist_rig.add_box((hx, hy, 0.935), (0.052, 0.018, 0.028), mat_dark, bevel=0.003)
+    hoist_rig.add_cyl((hx, hy, 0.890), 0.010, 0.010, 0.036, mat_steel, segs=8)
+    hoist_rig.add_cyl_between((hx, hy, 0.880), (-0.108, hy, 0.715), 0.0055, 0.0055, mat_dark, segs=6)
+    hoist_rig.add_cyl_between((hx, hy, 0.880), ( 0.108, hy, 0.715), 0.0055, 0.0055, mat_dark, segs=6)
 
-bridge_obj = bridge.build(root)
+hoist_obj = hoist_rig.build(root)
 
 # ============================================================
 # 4. DETAILED TRAPEZOIDAL OPERATOR CONTROL BOOTH
@@ -623,33 +655,45 @@ booth.add_tube_path([(0.64, 0.04, 1.41), (0.73, 0.04, 1.40), (0.76, 0.04, 1.32)]
 booth_obj = booth.build(root)
 
 # ============================================================
-# 5. FOUR ARTICULATED CONSTRUCTION-YELLOW ROBOTIC WELDING ARMS
+# 5. FOUR ARTICULATED SIDE-MOUNTED CONCEPT-ART ROBOTIC WELDING ARMS
 # ============================================================
-arms = PartBuilder("Robotic_Arms")
+ARM_SPECS = [
+    ((-0.59, -0.22, 0.74), (-0.39, -0.17, 0.81), (-0.24, -0.15, 0.71), (-0.17, -0.14, 0.67)),
+    ((-0.59,  0.16, 0.88), (-0.40,  0.20, 0.96), (-0.25,  0.22, 0.83), (-0.17,  0.23, 0.75)),
+    (( 0.57, -0.30, 0.44), ( 0.36, -0.33, 0.58), ( 0.21, -0.28, 0.54), ( 0.14, -0.24, 0.59)),
+    (( 0.59,  0.16, 0.78), ( 0.40,  0.20, 0.82), ( 0.25,  0.23, 0.74), ( 0.17,  0.25, 0.70)),
+]
 
-def build_robot_arm(mount_pt, elbow_pt, wrist_pt, tip_pt):
+arm_mounts = PartBuilder("Arm_Mounts")
+ARM_RECORDS = []
+ARM_MESH_OBJS = []
+for idx, (mount_pt, elbow_pt, wrist_pt, tip_pt) in enumerate(ARM_SPECS):
     p0, p1, p2, p3 = map(Vector, (mount_pt, elbow_pt, wrist_pt, tip_pt))
-    arms.add_box(p0, (0.075, 0.075, 0.075), mat_dark, bevel=0.007)
-    arms.add_strut(p0, p1, 0.044, 0.048, mat_yellow, bevel=0.005)
-    arms.add_cyl_between(p0 + Vector((0, 0, -0.04)), p0.lerp(p1, 0.68) + Vector((0, 0, -0.03)), 0.013, 0.011, mat_steel, segs=8)
-    arms.add_cyl(p1, 0.032, 0.032, 0.064, mat_dark, rot=(math.pi/2, 0, 0), segs=12)
-    arms.add_strut(p1, p2, 0.034, 0.038, mat_yellow, bevel=0.004)
-    arms.add_cyl(p2, 0.022, 0.022, 0.046, mat_dark, rot=(0, math.pi/2, 0), segs=10)
+    # Fixed shoulder mount bracket on tower side (built into Arm_Mounts)
+    arm_mounts.add_box(p0, (0.078, 0.078, 0.078), mat_dark, bevel=0.007)
+
+    lower_pb = PartBuilder(f"GantryArm_{idx}_Shoulder")
+    lower_pb.add_cyl(p0, 0.034, 0.034, 0.068, mat_steel, rot=(0, math.pi/2, 0), segs=12)
+    lower_pb.add_strut(p0, p1, 0.044, 0.048, mat_yellow, bevel=0.005)
+    lower_pb.add_cyl_between(p0 + Vector((0, 0, -0.04)), p0.lerp(p1, 0.68) + Vector((0, 0, -0.03)), 0.013, 0.011, mat_steel, segs=8)
+    lower_pb.add_cyl(p1, 0.032, 0.032, 0.064, mat_dark, rot=(math.pi/2, 0, 0), segs=12)
+    lower_obj = lower_pb.build(root)
+
+    upper_pb = PartBuilder(f"GantryArm_{idx}_Elbow")
+    upper_pb.add_strut(p1, p2, 0.034, 0.038, mat_yellow, bevel=0.004)
+    upper_pb.add_cyl(p2, 0.022, 0.022, 0.046, mat_dark, rot=(0, math.pi/2, 0), segs=10)
     d = (p3 - p2).normalized()
     side = d.cross(Vector((0, 0, 1)))
     if side.length < 1e-4:
         side = Vector((1, 0, 0))
     side.normalize()
-    arms.add_strut(p2, p3 + side * 0.024, 0.014, 0.014, mat_steel)
-    arms.add_strut(p2, p3 - side * 0.024, 0.014, 0.014, mat_steel)
+    upper_pb.add_strut(p2, p3 + side * 0.024, 0.014, 0.014, mat_steel)
+    upper_pb.add_strut(p2, p3 - side * 0.024, 0.014, 0.014, mat_steel)
+    upper_obj = upper_pb.build(root)
 
-build_robot_arm((-0.59, -0.22, 0.74), (-0.39, -0.17, 0.81), (-0.24, -0.15, 0.71), (-0.17, -0.14, 0.67))
-build_robot_arm((-0.59,  0.16, 0.88), (-0.40,  0.20, 0.96), (-0.25,  0.22, 0.83), (-0.17,  0.23, 0.75))
-# Front-right lower welding arm clearly visible reaching up-left into open bay
-build_robot_arm(( 0.57, -0.30, 0.44), ( 0.36, -0.33, 0.58), ( 0.21, -0.28, 0.54), ( 0.14, -0.24, 0.59))
-build_robot_arm(( 0.59,  0.16, 0.78), ( 0.40,  0.20, 0.82), ( 0.25,  0.23, 0.74), ( 0.17,  0.25, 0.70))
-
-arms_obj = arms.build(root)
+    ARM_MESH_OBJS.extend([lower_obj, upper_obj])
+    ARM_RECORDS.append((idx, lower_obj, upper_obj, p0, p1, p3))
+arm_mounts_obj = arm_mounts.build(root)
 
 # ============================================================
 # 6. SUSPENDED PAYLOAD: LAYERED TWIN-BARREL STRIDER RAILGUN
@@ -707,7 +751,7 @@ holo_obj = holo.build(root)
 # ============================================================
 # NORMALIZE SCALE TO EXACT STARSIM HEIGHT (1.38)
 # ============================================================
-OPAQUE_OBJS = [base_obj, towers_obj, bridge_obj, booth_obj, arms_obj, weapon_obj]
+OPAQUE_OBJS = [base_obj, towers_obj, bridge_obj, hoist_obj, booth_obj, arm_mounts_obj, weapon_obj] + ARM_MESH_OBJS
 ALL_OBJS = OPAQUE_OBJS + [holo_obj]
 
 bpy.context.view_layer.update()
@@ -867,9 +911,47 @@ for o in OPAQUE_OBJS:
     o.data.materials.clear()
     o.data.materials.append(baked_mat)
 
+# ============================================================
+# ASSEMBLE ARTICULATED HIERARCHY (GantryBridge_Lift + GantryArm_0..3)
+# Done AFTER Cycles baking so UVs/normals stay 100% intact and idle pose is exact!
+# ============================================================
+EXTRA_EMPTY_OBJS = []
+
+bridge_lift = bpy.data.objects.new("GantryBridge_Lift", None)
+scene.collection.objects.link(bridge_lift)
+bridge_lift.parent = root
+bridge_lift.location = (0.0, 0.0, 0.0)
+bridge_obj.parent = bridge_lift
+EXTRA_EMPTY_OBJS.append(bridge_lift)
+
+def repivot_mesh_object(obj, world_origin, parent_obj, parent_world_origin):
+    for v in obj.data.vertices:
+        v.co -= world_origin
+    obj.data.update()
+    obj.parent = parent_obj
+    obj.location = world_origin - parent_world_origin
+
+for idx, lower_obj, upper_obj, p0, p1, p3 in ARM_RECORDS:
+    p0_n = Vector((p0.x * scale_f, p0.y * scale_f, (p0.z - min_z) * scale_f))
+    p1_n = Vector((p1.x * scale_f, p1.y * scale_f, (p1.z - min_z) * scale_f))
+    p3_n = Vector((p3.x * scale_f, p3.y * scale_f, (p3.z - min_z) * scale_f))
+
+    repivot_mesh_object(lower_obj, p0_n, root, Vector((0.0, 0.0, 0.0)))
+    repivot_mesh_object(upper_obj, p1_n, lower_obj, p0_n)
+
+    tip_empty = bpy.data.objects.new(f"GantryArm_{idx}_Tip", None)
+    scene.collection.objects.link(tip_empty)
+    tip_empty.parent = upper_obj
+    tip_empty.location = p3_n - p1_n
+    EXTRA_EMPTY_OBJS.append(tip_empty)
+
+bpy.context.view_layer.update()
+
 bpy.ops.object.select_all(action='DESELECT')
 root.select_set(True)
 for o in ALL_OBJS:
+    o.select_set(True)
+for o in EXTRA_EMPTY_OBJS:
     o.select_set(True)
 
 bpy.ops.export_scene.gltf(
