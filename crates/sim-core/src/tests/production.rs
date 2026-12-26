@@ -1278,3 +1278,48 @@ use crate::*;
         assert_eq!(UnitKind::VeilCantor.cost().train_ticks, 420);
         assert_eq!(UnitKind::VeilCantor.supply_cost(), 4);
     }
+
+    #[test]
+    fn test_chrysalis_pit_trains_umbra_bombard() {
+        let mut sim = Simulation::new(2, 1, 811);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 200;
+        let pit_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::ChrysalisPit && b.team == 0)
+            .expect("Xenovir starts with a Chrysalis Pit")
+            .id;
+        let polyp_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+            .expect("Xenovir starts with a Gestation Polyp")
+            .id;
+
+        assert!(sim.cmd_train_at(0, UnitKind::UmbraBombard as u8, pit_id));
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::UmbraBombard as u8, polyp_id),
+            "Umbra Bombard must not queue on the Gestation Polyp while the Pit is alive"
+        );
+        assert!(
+            sim.cmd_train(0, UnitKind::UmbraBombard as u8),
+            "global train should route Umbra Bombard onto the Chrysalis Pit"
+        );
+
+        let pit = sim.buildings.iter().find(|b| b.id == pit_id).unwrap();
+        assert_eq!(pit.train_queue[0], UnitKind::UmbraBombard);
+        assert!(pit.train_queue.iter().any(|k| *k == UnitKind::UmbraBombard));
+        assert_eq!(
+            BuildingKind::producer_for(Faction::Xenovir, UnitKind::UmbraBombard),
+            BuildingKind::ChrysalisPit
+        );
+        assert_eq!(UnitKind::UmbraBombard.cost().alloy, 140);
+        assert_eq!(UnitKind::UmbraBombard.cost().flux, 80);
+        assert_eq!(UnitKind::UmbraBombard.cost().resonance, 55);
+        assert_eq!(UnitKind::UmbraBombard.cost().train_ticks, 420);
+        assert_eq!(UnitKind::UmbraBombard.supply_cost(), 4);
+        assert!(UnitKind::UmbraBombard.is_xenovir_pit_unit());
+        assert_eq!(UnitKind::UmbraBombard.stats().min_range, Fx::from_int(3));
+    }

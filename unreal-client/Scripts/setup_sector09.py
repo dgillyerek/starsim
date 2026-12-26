@@ -24,6 +24,7 @@ UNIT_NAMES = [
     (15, "axiom_obelisk"),
     (16, "axiom_warden"),
     (17, "xenovir_cantor"),
+    (18, "xenovir_bombard"),
 ]
 
 # BuildingKind -> normalized faction production GLBs.

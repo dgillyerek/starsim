@@ -69,6 +69,7 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.VesperSlinger]: 'Vesper Slinger',
   [UnitKind.MawLeviathan]: 'Maw Leviathan',
   [UnitKind.VeilCantor]: 'Veil Cantor',
+  [UnitKind.UmbraBombard]: 'Umbra Bombard',
   [UnitKind.ScavengerRig]: 'Scavenger Rig',
   [UnitKind.FabricatorDrone]: 'Fabricator Drone',
   [UnitKind.SporeForager]: 'Spore Forager',
@@ -84,7 +85,8 @@ function unitSupplyCost(kind: number): number {
     kind === UnitKind.PrismObelisk ||
     kind === UnitKind.SanctumWarden ||
     kind === UnitKind.MawLeviathan ||
-    kind === UnitKind.VeilCantor
+    kind === UnitKind.VeilCantor ||
+    kind === UnitKind.UmbraBombard
   ) {
     return 4;
   }
@@ -112,6 +114,25 @@ const ABILITY_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.VesperSlinger]: '/assets/icons/ab_vesper.png',
   [UnitKind.MawLeviathan]: '/assets/icons/ab_maw.png',
   [UnitKind.VeilCantor]: '/assets/icons/ab_cantor.png',
+  [UnitKind.UmbraBombard]: '/assets/icons/ab_bombard.png',
+};
+
+const ABILITY_TOOLTIP_BY_KIND: Record<number, string> = {
+  [UnitKind.Ranger]: 'Thruster Dash [E] — burst leap and fire-rate overdrive',
+  [UnitKind.Aegis]: 'Lock Phalanx [E] — brace and project a damage-reduction aura',
+  [UnitKind.Valkyrie]: 'Overcharge Rail [E] — instantly reset the piercing rail',
+  [UnitKind.Vulcan]: 'Anchor Barrage [E] — lock spades and fire mortar for effect',
+  [UnitKind.Argus]: 'Faraday Overdrive [E] — EMP buffer aura and Mesh-Link disrupt',
+  [UnitKind.VectorDrone]: 'Overclock Sync [E] — restore shields and surge cadence',
+  [UnitKind.Tessera]: 'Form Shift [E] — toggle Skirmish and Relay forms',
+  [UnitKind.NaniteWeaver]: 'EMP Pulse [E] — strip shields and silence abilities',
+  [UnitKind.PrismObelisk]: 'Refraction Beam [E] — escalating anti-armor focus',
+  [UnitKind.SanctumWarden]: 'Harmonic Sanctuary [E] — absorb fire and share shields',
+  [UnitKind.NyxLasher]: 'Shadow Pounce [E] — leap over cliffs into the backline',
+  [UnitKind.VesperSlinger]: 'Spore Surge [E] — seed a distant BioBloom pool',
+  [UnitKind.MawLeviathan]: 'Bio-Nova [E] — radial shockwave and BioBloom crater',
+  [UnitKind.VeilCantor]: 'Choir Resonance [E] — restorative BioBloom, regen, Mesh-Link disrupt',
+  [UnitKind.UmbraBombard]: 'Cauterize Volley [E] — brace, melt armor and shields, flood BioBloom',
 };
 
 const UNIT_ICON_BY_KIND: Record<number, string> = {
@@ -132,6 +153,7 @@ const UNIT_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.VesperSlinger]: '/assets/icons/unit_vesper.png',
   [UnitKind.MawLeviathan]: '/assets/icons/unit_maw.png',
   [UnitKind.VeilCantor]: '/assets/icons/unit_cantor.png',
+  [UnitKind.UmbraBombard]: '/assets/icons/unit_bombard.png',
 };
 
 function unitIconSrc(kind: number): string | undefined {
@@ -524,7 +546,7 @@ export class HudController {
           .filter(Boolean)
           .join(' ');
         return `
-          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name} (${opt.alloy}A${opt.flux ? ` ${opt.flux}F` : ''}${opt.resonance ? ` ${opt.resonance}R` : ''})">
             ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
             <span class="train-copy">
               <span class="t-name">${opt.name}</span>
@@ -719,7 +741,7 @@ export class HudController {
             .filter(Boolean)
             .join(' ');
           return `
-          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name} (${opt.alloy}A${opt.flux ? ` ${opt.flux}F` : ''}${opt.resonance ? ` ${opt.resonance}R` : ''})">
             ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
             <span class="train-copy">
               <span class="t-name">${opt.name}</span>
@@ -943,14 +965,15 @@ export class HudController {
         const nameEl = this.abilityBtn.querySelector('.cmd-name')!;
         nameEl.textContent = sel.abilityLabel;
         const iconEl = this.abilityBtn.querySelector('#ability-icon') as HTMLImageElement | null;
-        if (iconEl) {
-          const primaryKind = Object.keys(sel.counts).map(Number).find((k) => ABILITY_ICON_BY_KIND[k]);
-          if (primaryKind !== undefined) {
-            const src = ABILITY_ICON_BY_KIND[primaryKind];
-            if (iconEl.getAttribute('src') !== src) iconEl.src = src;
-          }
+        const primaryKind = Object.keys(sel.counts).map(Number).find((k) => ABILITY_ICON_BY_KIND[k]);
+        if (iconEl && primaryKind !== undefined) {
+          const src = ABILITY_ICON_BY_KIND[primaryKind];
+          if (iconEl.getAttribute('src') !== src) iconEl.src = src;
         }
         this.abilityBtn.classList.toggle('active-buff', sel.buffActive || sel.abilityReady);
+        this.abilityBtn.title = primaryKind !== undefined && ABILITY_TOOLTIP_BY_KIND[primaryKind]
+          ? ABILITY_TOOLTIP_BY_KIND[primaryKind]
+          : 'Trigger Race Ability [E]';
       } else {
         this.abilityBtn.style.display = 'none';
       }

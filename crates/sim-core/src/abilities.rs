@@ -381,6 +381,24 @@ impl Simulation {
                     pending_nova.push((idx, ux, uy));
                 }
 
+                // Xenovir Umbra Bombard: Cauterize Volley (brace, mortar salvo, armor/shield melt)
+                UnitKind::UmbraBombard => {
+                    let u = &mut self.units[idx];
+                    u.buff_ticks = 240;
+                    u.weapon_cooldown = 0;
+                    u.ability_cooldown = cd;
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::DashOrBuff,
+                        team,
+                        x: u.x,
+                        y: u.y,
+                        tx: u.x,
+                        ty: u.y,
+                        radius: Fx::from_ratio(18, 10),
+                        value: Fx::from_int(10),
+                    });
+                }
+
                 // Xenovir Veil Cantor: Choir Resonance (restorative BioBloom + regen + Mesh-Link disrupt)
                 UnitKind::VeilCantor => {
                     let ux = self.units[idx].x;

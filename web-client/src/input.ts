@@ -781,6 +781,7 @@ const ABILITY_LABELS: Record<number, string> = {
   [UnitKind.VesperSlinger]: 'Spore Surge',
   [UnitKind.MawLeviathan]: 'Bio-Nova',
   [UnitKind.VeilCantor]: 'Choir Resonance',
+  [UnitKind.UmbraBombard]: 'Cauterize Volley',
 };
 
 export function describeSelection(

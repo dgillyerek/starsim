@@ -862,6 +862,7 @@ export class AssetLoader {
             kind === UnitKind.VesperSlinger ||
             kind === UnitKind.MawLeviathan ||
             kind === UnitKind.VeilCantor ||
+            kind === UnitKind.UmbraBombard ||
             kind === UnitKind.SporeForager
           ) {
             this.brightenXenovirUnitMaterial(m.material, kind);

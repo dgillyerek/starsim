@@ -372,8 +372,8 @@ void AStarSimManager::HideUnusedPool(TArray<FOverlayVisualEntry>& Pool, int32 Ac
 }
 
 // Fit each imported GLB's horizontal extent to the SC2-relative target width used by the web client.
-// Index matches UnitKind 0..17. Fallback spheres stay radius-scaled and are not in this table.
-static const float GUnitVisualScale[18] = {
+// Index matches UnitKind 0..18. Fallback spheres stay radius-scaled and are not in this table.
+static const float GUnitVisualScale[19] = {
 	1.349f, // Ranger        0.70 / 0.519
 	1.089f, // Aegis         1.05 / 0.964
 	1.311f, // Valkyrie      1.55 / 1.182
@@ -392,6 +392,7 @@ static const float GUnitVisualScale[18] = {
 	1.335f, // PrismObelisk  1.22 / 0.914
 	0.656f, // SanctumWarden 1.82 / 2.773
 	1.125f, // VeilCantor    1.78 / 1.582
+	0.853f, // UmbraBombard  2.22 / 2.602
 };
 
 void AStarSimManager::SyncUnits(float Alpha)

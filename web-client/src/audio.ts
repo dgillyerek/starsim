@@ -105,6 +105,10 @@ export class SoundEngine {
         if (!this.canPlay('cantor_choir', 52)) return;
         this.playTone(t, 'sine', 540, 160, 0.12, 0.17);
         this.playTone(t, 'triangle', 1080, 320, 0.08, 0.10);
+      } else if (kind === UnitKind.UmbraBombard) {
+        if (!this.canPlay('bombard_mortar', 72)) return;
+        this.playNoiseBurst(t, 0.16, 480, 0.75, 0.26);
+        this.playTone(t, 'sine', 120, 38, 0.18, 0.24);
       } else if (
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||

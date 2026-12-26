@@ -19,6 +19,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.VesperSlinger]: 1.0,
   [UnitKind.MawLeviathan]: 2.43,
   [UnitKind.VeilCantor]: 1.78,
+  [UnitKind.UmbraBombard]: 2.22,
   [UnitKind.ScavengerRig]: 1.17,
   [UnitKind.FabricatorDrone]: 1.14,
   [UnitKind.SporeForager]: 1.17,
@@ -26,7 +27,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
 
 
 export function attackStyleForKind(kind: number): AttackStyle {
-  if (kind === UnitKind.Valkyrie || kind === UnitKind.Vulcan || kind === UnitKind.Aegis) return 'heavy';
+  if (kind === UnitKind.Valkyrie || kind === UnitKind.Vulcan || kind === UnitKind.Aegis || kind === UnitKind.UmbraBombard) return 'heavy';
   if (kind === UnitKind.NyxLasher || kind === UnitKind.RazorMite || kind === UnitKind.MawLeviathan) {
     return 'melee';
   }
@@ -143,6 +144,7 @@ export function muzzleColorForKind(kind: number): number {
   const faction = factionForUnitKind(kind);
   if (faction === Faction.Vanguard) return 0xffe2a0;
   if (faction === Faction.Axiom) return 0x62f4ff;
+  if (kind === UnitKind.UmbraBombard) return 0xd45aff;
   return 0x2df5c8;
 }
 
@@ -162,6 +164,7 @@ export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper.glb',
   [UnitKind.MawLeviathan]: '/assets/models/xenovir_maw.glb',
   [UnitKind.VeilCantor]: '/assets/models/xenovir_cantor.glb',
+  [UnitKind.UmbraBombard]: '/assets/models/xenovir_bombard.glb',
   [UnitKind.ScavengerRig]: '/assets/models/vanguard_scavenger.glb',
   [UnitKind.FabricatorDrone]: '/assets/models/axiom_fabricator.glb',
   [UnitKind.SporeForager]: '/assets/models/xenovir_forager.glb',
@@ -293,7 +296,7 @@ export const HARVEST_MODEL_PATHS: Record<string, string> = {
 export const FACTION_UNIT_KINDS: Record<number, number[]> = {
   [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.Vulcan, UnitKind.Argus, UnitKind.ScavengerRig],
   [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.PrismObelisk, UnitKind.SanctumWarden, UnitKind.RazorMite, UnitKind.FabricatorDrone],
-  [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.VeilCantor, UnitKind.SporeForager],
+  [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.VeilCantor, UnitKind.UmbraBombard, UnitKind.SporeForager],
 };
 
 export const FACTION_BUILDING_KEYS: Record<number, string[]> = {

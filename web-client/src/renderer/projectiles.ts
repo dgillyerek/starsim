@@ -44,16 +44,17 @@ export class ProjectileManager {
       if (!pv) {
         const faction = factionForUnitKind(kind);
         const isVesper = kind === UnitKind.VesperSlinger;
+        const isBombard = kind === UnitKind.UmbraBombard;
         const isAxiom = faction === Faction.Axiom;
-        const glowCol = isVesper ? 0xd45aff : isAxiom ? 0x52f4ff : 0x2df5c8;
-        const tailCol = isVesper ? 0xc84aff : isAxiom ? 0x3ec8ff : 0x2df5c8;
+        const glowCol = isVesper || isBombard ? 0xd45aff : isAxiom ? 0x52f4ff : 0x2df5c8;
+        const tailCol = isVesper || isBombard ? 0xc84aff : isAxiom ? 0x3ec8ff : 0x2df5c8;
         const group = new THREE.Group();
 
         const core = new THREE.Mesh(
           isAxiom ? this.octaGeo : this.sphereGeo,
-          new THREE.MeshBasicMaterial({ color: isVesper ? 0xffd6ff : 0xffffff }),
+          new THREE.MeshBasicMaterial({ color: isVesper || isBombard ? 0xffd6ff : 0xffffff }),
         );
-        core.scale.setScalar(rad * (isVesper ? 0.95 : isAxiom ? 0.82 : 0.78));
+        core.scale.setScalar(rad * (isBombard ? 1.12 : isVesper ? 0.95 : isAxiom ? 0.82 : 0.78));
         group.add(core);
 
         const halo = new THREE.Sprite(
@@ -66,7 +67,7 @@ export class ProjectileManager {
             blending: THREE.AdditiveBlending,
           }),
         );
-        halo.scale.setScalar(rad * (isVesper ? 5.6 : isAxiom ? 4.6 : 4.8));
+        halo.scale.setScalar(rad * (isBombard ? 6.4 : isVesper ? 5.6 : isAxiom ? 4.6 : 4.8));
         group.add(halo);
 
         const tail = new THREE.Mesh(
@@ -80,11 +81,11 @@ export class ProjectileManager {
           }),
         );
         tail.scale.set(
-          rad * (isVesper ? 1.15 : isAxiom ? 0.85 : 1.35),
-          rad * (isVesper ? 6.4 : isAxiom ? 6.8 : 4.6),
-          rad * (isVesper ? 1.15 : isAxiom ? 0.85 : 1.35),
+          rad * (isBombard ? 1.35 : isVesper ? 1.15 : isAxiom ? 0.85 : 1.35),
+          rad * (isBombard ? 7.2 : isVesper ? 6.4 : isAxiom ? 6.8 : 4.6),
+          rad * (isBombard ? 1.35 : isVesper ? 1.15 : isAxiom ? 0.85 : 1.35),
         );
-        tail.position.y = -rad * (isVesper ? 3.1 : isAxiom ? 3.3 : 2.2);
+        tail.position.y = -rad * (isBombard ? 3.5 : isVesper ? 3.1 : isAxiom ? 3.3 : 2.2);
         tail.rotation.x = Math.PI;
         group.add(tail);
 
@@ -104,11 +105,13 @@ export class ProjectileManager {
       }
       const pulse = 0.9 + Math.sin(elapsedSec * 22 + pid) * 0.14;
       const haloMul =
-        kind === UnitKind.VesperSlinger
-          ? 5.6
-          : factionForUnitKind(kind) === Faction.Axiom
-            ? 4.6
-            : 4.8;
+        kind === UnitKind.UmbraBombard
+          ? 6.4
+          : kind === UnitKind.VesperSlinger
+            ? 5.6
+            : factionForUnitKind(kind) === Faction.Axiom
+              ? 4.6
+              : 4.8;
       pv.halo.scale.setScalar(rad * haloMul * pulse);
     }
     for (const [pid, pv] of this.projVisuals.entries()) {
