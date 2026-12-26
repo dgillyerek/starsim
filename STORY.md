@@ -74,6 +74,8 @@ Now, in **2089**, the three races converge on Earth's shattered relay basins in 
   - **Ranger (`Thruster Dash`):** Airborne drop-infantry sealed in vacuum-rated ceramic-cobalt composite suits with dual dorsal micro-thrusters. Armed with analog-fired hitscan railcarbines, Rangers rely on burst thruster dashes to clear choke points, dodge incoming artillery, and punish exposed machine lines.
   - **Aegis Enforcer (`Lock Phalanx`):** Heavy shock breacher carrying a wrist-mounted scattergun and a reinforced **hard-light tower shield**. When an Aegis squad locks into Phalanx stance, their overlapping magnetic emitters project a defensive stabilization field that blunts orbital swarm rushes and shields fragile Rangers behind them.
   - **Valkyrie Walker (`Overcharge Rail`):** A two-legged, analog-wired combat strider evolved from Belt asteroid-excavation frames. Its twin shoulder-mounted linear rail cannons fire an instant, armor-piercing electromagnetic beam capable of punching straight through an entire column of Axiom drones or a Maw Leviathan's outer carapace.
+  - **Vulcan Siege Strider (`Anchor Barrage`):** A low, wide quadruped artillery walker adapted from Belt deep-core seismic charge launchers used to fracture nickel-iron asteroids. Hoisted together under the Tether-Yard Strider Gantry, a Vulcan drives its hydraulic leg spades into volcanic basalt to brace its dorsal mass-driver mortar and shell entrenched Axiom Relay formations or Xenovir BioBloom plateaus from long range.
+  - **Argus Faraday Strider (`Faraday Overdrive`):** A stocky, broad-shouldered support strider co-engineered by Lunar shipwrights and Kenji Sato's Unlinked signal-breakers on a reinforced Belt heavy-salvage chassis. Its dorsal copper-mesh Faraday emitter cage disrupts Axiom **Mesh-Link** synchronization and buffers nearby squads against EMP waves, while twin forearm rotary flak autocannons shred Razor-Mite swarms and leaping Nyx Lashers.
 
 ### 3.2 The Axiom Collective (AI Robots & Linked Minds)
 *Obsidian plates, brushed gold trim, cyan crystalline logic cores, and floating gyroscopic monoliths.*
@@ -335,6 +337,8 @@ Located in a scarred volcanic caldera along Earth's equatorial launch belt, **Se
 | **Ranger** | *"Vanguard boots on deck."* / *"Analog check—green."* | *"Moving up!"* / *"Rails hot, light 'em up!"* | **`Thruster Dash`:** *"Boosting!"* / *"Breaking line!"* |
 | **Aegis Enforcer** | *"Shield wall ready."* / *"Hold the iron."* | *"Advancing heavy."* / *"Chew scattershot!"* | **`Lock Phalanx`:** *"Phalanx locked—hold!"* / *"Nothing gets past!"* |
 | **Valkyrie Walker** | *"Strider online, zero sync."* / *"Reactor humming."* | *"Walking thunder."* / *"Punching straight through!"* | **`Overcharge Rail`:** *"Rails overcharged—clear the lane!"* |
+| **Vulcan Siege Strider** | *"Four spades grounded."* / *"Mortar ready."* | *"Crawling into range."* / *"Shelling the ridge!"* | **`Anchor Barrage`:** *"Spades locked—fire for effect!"* |
+| **Argus Faraday Strider** | *"Cage charged, copper green."* / *"Faraday up."* | *"Holding the bubble."* / *"Spinning flak!"* | **`Faraday Overdrive`:** *"Overdriving the cage—cut their link!"* |
 | **Commander Mara Vance** | *"For Mars and the lost."* | *"Push that ramp!"* / *"No mercy for tin."* | *"Dash and breach—move!"* |
 | **Dr. Kenji Sato** | *"My head's clear. Talk to me."* | *"I feel their pulse—left flank."* | *"Lock shields—EMP incoming!"* |
 | **Elena "Valk" Korhonen** | *"Iron Finch ready to stomp."* | *"Belt rules—hit first, hit hard."* | *"Line 'em up—firing full rail!"* |
