@@ -19,11 +19,15 @@ from mathutils import Euler, Matrix, Vector
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "levels")
 TEX_DIR = os.path.join(REPO_ROOT, "web-client", "public", "assets", "textures", "sector09")
-PREVIEW_PATH = r"C:\Users\derek\.gemini\antigravity\brain\4a810a18-f721-42bd-9740-3bd8695dd118\scratch\sector09_cycles_preview.png"
+PREVIEW_PATH = os.environ.get(
+    "STARSIM_PREVIEW_PATH",
+    os.path.join(REPO_ROOT, "assets", "levels", "sector09_cycles_preview.png"),
+)
 
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(TEX_DIR, exist_ok=True)
-os.makedirs(os.path.dirname(PREVIEW_PATH), exist_ok=True)
+if os.path.dirname(PREVIEW_PATH):
+    os.makedirs(os.path.dirname(PREVIEW_PATH), exist_ok=True)
 
 INV_SQRT2 = 0.7071067811865476
 R_OCT = 20.0
@@ -618,10 +622,36 @@ def import_env_glb_template(slug):
     meshes = [o for o in added if o.type == "MESH"]
     if not meshes:
         return None
-    mesh_data = meshes[0].data.copy()
-    mesh_data.name = f"HeroEnv_{slug}_SharedMesh"
+    # Upgraded hero env GLBs (relay core, radar dish, hangar bunker) are multi-part
+    # hierarchies: a root empty plus several mesh children (PBR body + emissive
+    # lights/orbs). Merge every mesh part, with its world transform applied, into one
+    # shared multi-material mesh so no part is dropped. Single-mesh assets (cliffs,
+    # boulders) pass through unchanged apart from the world-transform bake.
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    parts = []
+    for src in meshes:
+        eval_src = src.evaluated_get(depsgraph)
+        part_data = bpy.data.meshes.new_from_object(eval_src, preserve_all_data_layers=True, depsgraph=depsgraph)
+        part_data.transform(src.matrix_world)
+        part = bpy.data.objects.new(f"_HeroEnvPart_{src.name}", part_data)
+        bpy.context.collection.objects.link(part)
+        parts.append(part)
     for o in added:
         bpy.data.objects.remove(o, do_unlink=True)
+
+    if len(parts) > 1:
+        bpy.ops.object.select_all(action="DESELECT")
+        for part in parts:
+            part.select_set(True)
+        bpy.context.view_layer.objects.active = parts[0]
+        bpy.ops.object.join()
+    joined = parts[0]
+    mesh_data = joined.data
+    mesh_data.name = f"HeroEnv_{slug}_SharedMesh"
+    mesh_data.use_fake_user = True
+    bpy.data.objects.remove(joined, do_unlink=True)
+    print(f"  Imported hero env {slug}: {len(meshes)} mesh part(s), {len(mesh_data.vertices)} verts, materials={[m.name if m else None for m in mesh_data.materials]}")
     return mesh_data
 
 
