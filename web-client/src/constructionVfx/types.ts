@@ -11,6 +11,8 @@ export interface UnitConstructionRigOptions {
   buildingKey?: string;
   /** When true, omit solid architectural base/plinth/pylon meshes so the rig integrates cleanly inside an existing building model. */
   embedded?: boolean;
+  /** Building radius in world units; used to seat Chrysalis Pit gestation VFX inside the real crater. */
+  bayRadius?: number;
 }
 
 export interface UnitConstructionUpdateParams {
@@ -20,6 +22,8 @@ export interface UnitConstructionUpdateParams {
   dt: number;
   worldBaseY: number;
   spawnSpark?: (x: number, y: number, z: number, color: number, count?: number) => void;
+  /** 0 = fully retracted/idle, 1 = fully emerged. Used by Chrysalis Pit so construction VFX can ease in and out. */
+  appearT?: number;
 }
 
 export interface UnitConstructionRig {
@@ -87,6 +91,16 @@ export interface RigInternalState {
   jellyPoints?: THREE.Points;
   jellySeeds?: Float32Array;
   cradleVeinsMat?: THREE.MeshStandardMaterial;
+  pitMode?: boolean;
+  pitBayRadius?: number;
+  pitSpikePivots?: THREE.Group[];
+  pitSpikeMats?: THREE.MeshStandardMaterial[];
+  pitTendrilGroup?: THREE.Group;
+  pitTendrilMeshes?: THREE.Mesh[];
+  pitTendrilMats?: THREE.MeshStandardMaterial[];
+  pitTendrilOrbs?: THREE.Mesh[];
+  pitTendrilOrbMats?: THREE.MeshStandardMaterial[];
+  pitBubbleGlow?: THREE.Sprite;
   localGeos: THREE.BufferGeometry[];
   localMats: THREE.Material[];
 }
