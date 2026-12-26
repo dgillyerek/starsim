@@ -440,7 +440,7 @@ const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
   vanguard_gantry: { offset: [0.0, 0.138, 0.0], scaleMul: 0.96, style: 'gantry' },
   vanguard_armory: { offset: [0.42, 0.08, 0.0], scaleMul: 0.92, style: 'gantry' },
   vanguard_hq: { offset: [0.76, 0.08, 0.0], scaleMul: 0.85, style: 'gantry' },
-  axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram' },
+  axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram', embedded: true },
   axiom_compiler: { offset: [0.0, 0.135, 0.0], scaleMul: 0.9, style: 'hologram', embedded: true },
   axiom_hq: { offset: [0.68, 0.18, 0.0], scaleMul: 0.84, style: 'hologram' },
   xenovir_pit: { offset: [0.0, 0.16, 0.0], scaleMul: 0.92, style: 'cocoon' },
