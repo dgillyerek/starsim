@@ -36,6 +36,7 @@
 - **Signature Motifs:** Symmetrical multi-tier plinths inlaid with gold circuit channels, suspended **octahedral cyan crystals**, counter-rotating **brushed-gold gyroscopic halo rings**, delicate floating manipulator arms, and crisp cyan optical relay nodes/plasma arcs.
 - **Wear Language:** Zero rust, zero grime, zero soot, zero exhaust—surgical alignment and frictionless levitation.
 - **Full Building Specs:** See [Consensus Spire, Chassis Compiler & Singularity Forge](buildings/BUILDINGS.md#2-the-axiom-collective-ai-robots).
+- **Singularity Forge Concept Trio:** [Nanite Weaver](units/axiom_weaver.png) (symmetrical floating octahedral foundry), [Prism Obelisk](units/axiom_obelisk.png) (tall narrow vertical tri-stave Resonance beam spire), and [Sanctum Warden](units/axiom_warden.png) (wide low horizontal hexagonal shield-petal anchor).
 
 ### 2.3 The Xenovir (Deep-Space Bio-Symbionts)
 - **Lineup Sheets:** [Units](xenovir_lineup.jpg) · [Buildings](xenovir_buildings_lineup.jpg)
@@ -88,7 +89,7 @@
 
 - **Key Art & Arena:** [sector09_keyart.jpg](sector09_keyart.jpg)
 - **Faction Structures / Organisms:** [buildings/BUILDINGS.md](buildings/BUILDINGS.md) (`buildings/` + `*_buildings_lineup.jpg`)
-- **Faction Units (`14` plates):** `units/` + `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg` (includes Strider Gantry concepts `vanguard_vulcan.png` and `vanguard_argus.png`)
+- **Faction Units (`16` plates):** `units/` + `vanguard_lineup.jpg`, `axiom_lineup.jpg`, `xenovir_lineup.jpg` (includes Strider Gantry concepts `vanguard_vulcan.png` and `vanguard_argus.png`, and Singularity Forge concepts `axiom_obelisk.png` and `axiom_warden.png`)
 - **Harvester Gathering (`9/9` plates):** `harvesting/` + [harvesting_lineup.jpg](harvesting_lineup.jpg)
 - **Character Portraits (`9` plates):** `portraits/` (referenced in [STORY.md](../../STORY.md))
 - **Environment Props (`5` plates):** `env/` (`env_relay_core.jpg`, `env_cliff_wall_a.jpg`, `env_cliff_wall_b.jpg`, `env_hangar_bunker.jpg`, `env_radar_dish.jpg`)

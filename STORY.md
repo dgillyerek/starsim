@@ -96,6 +96,8 @@ Now, in **2089**, the three races converge on Earth's shattered relay basins in 
   - **Tessera (`Form Shift` — Skirmish ↔ Relay):** Elegant bipedal-hovering command frames built around a suspended cyan octahedron core. In **Skirmish** form, Tesseras dart along flanks firing focused plasma lances; in **Relay** form, they unfold golden dorsal stabilizers to amplify Mesh-Link range and deliver long-distance precision fire.
   - **Nanite Weaver (`EMP Pulse` + Auto-Fabrication):** Levitating octahedral foundry-shrines ringed by counter-rotating golden gyroscopes. Weavers continuously print **Razor-Mites** from ambient slag mid-battle and discharge localized **EMP Pulses** that strip enemy shields and temporarily silence ability relays.
   - **Razor-Mite:** Needle-winged autonomous micro-drones printed directly on the battlefield. Individually fragile, they swarm across flanks at blinding speed to overwhelm isolated artillery and distract heavy walkers.
+  - **Prism Obelisk (`Refraction Beam`):** A tall, narrow floating tri-stave focusing spire commissioned by **Lattice-Zero's Compilers** and compiled vertically inside the **Singularity Forge's** central cyan well. Its three levitating obsidian-and-gold monolithic blades part beneath a hovering focusing halo ring to channel an escalating **Refraction Beam** of electric-cyan Resonance that melts heavy strider armor and Xenovir carapace while refracting secondary arcs onto nearby targets.
+  - **Sanctum Warden (`Harmonic Sanctuary`):** A wide, low floating hexagonal ring-citadel originally engineered by **Arbiter-09 ("Aletheia")'s Preservationists** as mobile orbital-defense shield anchors for Earth's Preserve domes, compiled horizontally inside the **Singularity Forge's** orbital rings. When activated, its six detached obsidian-and-gold shield-petals expand to project a synchronized cyan **Mesh-Link** **Harmonic Sanctuary** barrier that absorbs incoming fire and shares shield charge across nearby Axiom units.
 
 ### 3.3 The Xenovir (Deep-Space Bio-Symbionts)
 *Violet-obsidian chitin, translucent void-membranes, and cyan/magenta bioluminescence.*
@@ -349,6 +351,8 @@ Located in a scarred volcanic caldera along Earth's equatorial launch belt, **Se
 | **Vector Drone** | *"Node synchronized."* / *"Mesh-Link optimal."* | *"Adjusting vector."* / *"Neutralizing variance."* | **`Overclock Sync`:** *"Harmonic surge engaged."* |
 | **Tessera** | *"Awaiting consensus."* / *"Form stable."* | *"Repositioning frame."* / *"Target harmonized."* | **`Form Shift`:** *"Shifting to Relay lattice."* / *"Skirmish configuration."* |
 | **Nanite Weaver** | *"Fabrication bays active."* | *"Deploying foundry."* / *"Disassembling anomaly."* | **`EMP Pulse`:** *"Discharging silence wave."* |
+| **Prism Obelisk** | *"Aperture aligned."* / *"Resonance core primed."* | *"Focusing prism."* / *"Calculating refraction."* | **`Refraction Beam`:** *"Converging beam—decompiling armor."* |
+| **Sanctum Warden** | *"Perimeter petals locked."* / *"Harmonic field steady."* | *"Advancing sanctuary."* / *"Anchoring the lattice."* | **`Harmonic Sanctuary`:** *"Sanctuary deployed—sharing shield load."* |
 | **Arbiter-09 ("Aletheia")** | *"Preservation protocols active."* | *"Minimizing casualty curve."* | *"Extending defensive lattice."* |
 | **Lattice-Zero** | *"Latency unacceptable."* | *"Purge uncompiled variables."* | *"Override wave—compile all nodes."* |
 | **Nadia-7** | *"Preserve channels open."* | *"Protecting the cities."* | *"Routing civilian shelter mesh."* |
