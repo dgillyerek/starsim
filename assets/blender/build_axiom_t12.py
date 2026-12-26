@@ -275,12 +275,6 @@ def create_materials(fast_export=False):
             emission=(0.04, 0.80, 1.0),
             strength=1.72,
         ),
-        "crystal": make_emissive_mat(
-            "Axiom_Crystal",
-            color=(0.16, 0.80, 0.98),
-            emission=(0.12, 0.76, 0.98),
-            strength=1.25,
-        ),
     }
 
 
@@ -767,31 +761,6 @@ def build_pylons_and_arms(hull_objs, cyan_objs, mats):
 
 
 def build_hologram_and_rings(mats, center_z=0.70):
-    bm = bmesh.new()
-    r_eq = 0.118
-    h_top = 0.235
-    h_bot = 0.235
-    sides = 8
-    v_top = bm.verts.new((0.0, 0.0, h_top))
-    v_bot = bm.verts.new((0.0, 0.0, -h_bot))
-    eq = [bm.verts.new((
-        r_eq * math.cos(2.0 * math.pi * k / sides + math.pi / 8.0),
-        r_eq * math.sin(2.0 * math.pi * k / sides + math.pi / 8.0),
-        0.0
-    )) for k in range(sides)]
-    for k in range(sides):
-        nk = (k + 1) % sides
-        bm.faces.new([eq[k], eq[nk], v_top])
-        bm.faces.new([eq[nk], eq[k], v_bot])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    mesh = bpy.data.meshes.new("AxiomCompiler_Crystal_Mesh")
-    bm.to_mesh(mesh)
-    bm.free()
-    for p in mesh.polygons:
-        p.use_smooth = False
-    c_obj = add_obj("AxiomCompiler_Crystal", mesh, None, mats["crystal"])
-    c_obj.location = (0.0, 0.0, center_z)
-
     ring_objs = []
     ring_specs = [
         (0.142, 0.148, 0.0030, (math.radians(3.0), math.radians(-2.0), 0.0)),
@@ -805,7 +774,7 @@ def build_hologram_and_rings(mats, center_z=0.70):
         ring_objs.append(r_obj)
 
     holo_rings = join_objects(ring_objs, "AxiomCompiler_HoloRings")
-    return c_obj, holo_rings
+    return holo_rings
 
 
 def join_objects(objs, new_name):
@@ -944,9 +913,9 @@ def main():
 
     hull_mesh = join_objects(hull_objs, "AxiomCompiler_Hull")
     cyan_mesh = join_objects(cyan_objs, "AxiomCompiler_Cyan")
-    crystal_mesh, holo_rings = build_hologram_and_rings(mats, center_z=0.69)
+    holo_rings = build_hologram_and_rings(mats, center_z=0.69)
 
-    for ob in (hull_mesh, cyan_mesh, crystal_mesh, holo_rings):
+    for ob in (hull_mesh, cyan_mesh, holo_rings):
         ob.parent = root
     root.scale = (1.0, 1.0, 1.0)
     bpy.context.view_layer.update()

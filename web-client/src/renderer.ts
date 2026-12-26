@@ -432,6 +432,8 @@ interface TrainBayConfig {
   offset: [number, number, number];
   scaleMul: number;
   style: TrainBayStyle;
+  /** When true, omit solid architectural base/plinth/pylon meshes inside the existing building. */
+  embedded?: boolean;
 }
 
 const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
@@ -439,7 +441,7 @@ const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
   vanguard_armory: { offset: [0.42, 0.08, 0.0], scaleMul: 0.92, style: 'gantry' },
   vanguard_hq: { offset: [0.76, 0.08, 0.0], scaleMul: 0.85, style: 'gantry' },
   axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram' },
-  axiom_compiler: { offset: [0.36, 0.16, 0.0], scaleMul: 0.9, style: 'hologram' },
+  axiom_compiler: { offset: [0.0, 0.135, 0.0], scaleMul: 0.9, style: 'hologram', embedded: true },
   axiom_hq: { offset: [0.68, 0.18, 0.0], scaleMul: 0.84, style: 'hologram' },
   xenovir_pit: { offset: [0.0, 0.16, 0.0], scaleMul: 0.92, style: 'cocoon' },
   xenovir_polyp: { offset: [0.34, 0.12, 0.0], scaleMul: 0.9, style: 'cocoon' },
@@ -532,6 +534,40 @@ function isAxiomForgeFxMesh(mesh: THREE.Mesh): boolean {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   return mats.some((mat) => typeof mat?.name === 'string' && mat.name.startsWith('Axiom_Cyan'));
 }
+
+interface AxiomForgeRingPivot {
+  pivot: THREE.Group;
+  restNormal: THREE.Vector3;
+  openTiltRad: number;
+  spinSpeed: number;
+  spinAngle: number;
+  orbitSpeed: number;
+  orbitAngle: number;
+}
+
+interface AxiomForgeRig {
+  rings: AxiomForgeRingPivot[];
+  lightning?: THREE.Object3D;
+  lightningMaterials: Array<{
+    mat: THREE.MeshStandardMaterial;
+    baseOpacity: number;
+    baseEmissiveIntensity: number;
+  }>;
+  openBlend: number;
+  exitDirLocal: THREE.Vector3;
+  holdTimer: number;
+}
+
+const _forgeUp = new THREE.Vector3(0, 1, 0);
+const _forgeCurNormal = new THREE.Vector3();
+const _forgeOpenNormal = new THREE.Vector3();
+const _forgeTargetDir = new THREE.Vector3();
+const _forgeQOrbit = new THREE.Quaternion();
+const _forgeQSpin = new THREE.Quaternion();
+const _forgeQActive = new THREE.Quaternion();
+const _forgeQOpen = new THREE.Quaternion();
+const _forgeQAlign = new THREE.Quaternion();
+const _forgeQIdentity = new THREE.Quaternion();
 
 function buildingHpBarWidth(kind: number): number {
   if (kind === BuildingKind.CommandHQ) return 62;
@@ -854,7 +890,7 @@ function createAxiomHqCrystalLayers(crystalNode: THREE.Object3D, auraTex: THREE.
   }
 }
 
-/** Isolated Chassis Compiler viewer crystal colors / blending. */
+/** Isolated Chassis Compiler holo-ring colors / blending. */
 const AXIOM_COMPILER_CRYSTAL = {
   coreColor: '#9cfbff',
   midColor: '#28c8f5',
@@ -863,161 +899,6 @@ const AXIOM_COMPILER_CRYSTAL = {
   frontRidgeColor: '#e2ffff',
   coreBoost: 1.55,
 } as const;
-
-function createAxiomCompilerCrystalAuraTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const gradient = ctx.createRadialGradient(128, 128, 4, 128, 128, 124);
-  gradient.addColorStop(0.0, 'rgba(120, 250, 255, 0.36)');
-  gradient.addColorStop(0.35, 'rgba(36, 215, 255, 0.16)');
-  gradient.addColorStop(0.70, 'rgba(18, 165, 230, 0.05)');
-  gradient.addColorStop(1.0, 'rgba(0, 100, 180, 0.0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createAxiomCompilerCrystalLayers(crystalNode: THREE.Object3D, auraTex: THREE.CanvasTexture): void {
-  const backMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    side: THREE.BackSide,
-    uniforms: {
-      uDeepColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.edgeColor) },
-      uMidColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.midColor) },
-      uRidgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.ridgeColor) },
-    },
-    vertexShader: `
-      attribute vec3 aBary;
-      varying vec3 vBary;
-      varying vec3 vWorldPos;
-      void main() {
-        vBary = aBary;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uDeepColor;
-      uniform vec3 uMidColor;
-      uniform vec3 uRidgeColor;
-      varying vec3 vBary;
-      varying vec3 vWorldPos;
-      void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        vec3 d = fwidth(vBary);
-        vec3 a3 = smoothstep(vec3(0.0), d * 1.4, vBary);
-        float edge = 1.0 - min(min(a3.x, a3.y), a3.z);
-        vec3 col = mix(uDeepColor, uMidColor, 0.30 + 0.55 * ndv);
-        col = mix(col, uRidgeColor, edge * 0.45);
-        gl_FragColor = vec4(col, 0.42);
-      }
-    `,
-  });
-
-  const frontMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    side: THREE.FrontSide,
-    uniforms: {
-      uCoreColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.coreColor) },
-      uMidColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.midColor) },
-      uEdgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.edgeColor) },
-      uRidgeColor: { value: new THREE.Color(AXIOM_COMPILER_CRYSTAL.frontRidgeColor) },
-      uCoreBoost: { value: AXIOM_COMPILER_CRYSTAL.coreBoost },
-    },
-    vertexShader: `
-      attribute vec3 aBary;
-      varying vec3 vBary;
-      varying vec3 vWorldPos;
-      varying vec3 vLocalPos;
-      void main() {
-        vBary = aBary;
-        vLocalPos = position;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uCoreColor;
-      uniform vec3 uMidColor;
-      uniform vec3 uEdgeColor;
-      uniform vec3 uRidgeColor;
-      uniform float uCoreBoost;
-      varying vec3 vBary;
-      varying vec3 vWorldPos;
-      varying vec3 vLocalPos;
-      void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fres = pow(1.0 - ndv, 2.0);
-
-        vec3 d = fwidth(vBary);
-        vec3 a3 = smoothstep(vec3(0.0), d * 1.7, vBary);
-        float ridge = 1.0 - min(min(a3.x, a3.y), a3.z);
-
-        float rDist = length(vec3(vLocalPos.x * 1.15, vLocalPos.y * 0.72, vLocalPos.z * 1.15));
-        float core = exp(-rDist * rDist * 48.0);
-
-        float scan = 0.94 + 0.06 * sin(vLocalPos.y * 140.0);
-
-        vec3 col = mix(uEdgeColor, uMidColor, 0.35 + 0.65 * ndv);
-        col = mix(col, uCoreColor * uCoreBoost, core * 0.65);
-        col += uMidColor * fres * 0.42;
-        col = mix(col, uRidgeColor * 1.55, ridge * 0.82);
-        col *= scan;
-
-        float alpha = clamp(0.24 + 0.24 * fres + 0.26 * core + 0.38 * ridge, 0.0, 0.84);
-        gl_FragColor = vec4(col, alpha);
-      }
-    `,
-  });
-
-  const meshes: THREE.Mesh[] = [];
-  crystalNode.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) meshes.push(child as THREE.Mesh);
-  });
-  for (const cm of meshes) {
-    const baryGeom = addBarycentricCoords(cm.geometry);
-    cm.geometry = baryGeom;
-    cm.material = frontMat;
-    cm.castShadow = false;
-    cm.receiveShadow = false;
-    cm.renderOrder = 2;
-    cm.userData.axiomCompilerOwned = true;
-
-    const backMesh = new THREE.Mesh(baryGeom, backMat);
-    backMesh.renderOrder = 1;
-    backMesh.userData.axiomCompilerOwned = true;
-    cm.add(backMesh);
-
-    const auraSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: auraTex,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        depthTest: true,
-        fog: false,
-      }),
-    );
-    auraSprite.scale.set(0.58, 0.72, 1.0);
-    auraSprite.renderOrder = 3;
-    auraSprite.userData.axiomCompilerOwned = true;
-    cm.add(auraSprite);
-  }
-}
 
 function createAxiomCompilerHoloRingMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -1277,7 +1158,6 @@ export class RtsRenderer {
   private modelAnimations = new Map<number, THREE.AnimationClip[]>();
   private buildingPrefabs = new Map<string, THREE.Group>();
   private axiomHqCrystalAuraTex?: THREE.CanvasTexture;
-  private axiomCompilerCrystalAuraTex?: THREE.CanvasTexture;
   private axiomPylonCrystalAuraTex?: THREE.CanvasTexture;
   private resourcePrefabs = new Map<number, THREE.Group>();
   private harvestPrefabs = new Map<string, THREE.Group>();
@@ -1320,6 +1200,7 @@ export class RtsRenderer {
       gimbalOuter?: THREE.Object3D;
       gimbalInner?: THREE.Object3D;
       gantryRig?: VanguardGantryBuildingRig;
+      forgeRig?: AxiomForgeRig;
       baseRing: THREE.Mesh;
       footprint: THREE.Mesh;
       scaffold: THREE.Mesh;
@@ -1653,6 +1534,7 @@ export class RtsRenderer {
       targetW,
       team,
       buildingKey: buildingModelKey(faction, bldgKind) ?? undefined,
+      embedded: bay.embedded,
     });
   }
 
@@ -1768,6 +1650,7 @@ export class RtsRenderer {
     root: THREE.Group;
     trainPreview?: BuildingTrainPreview;
     gantryRig?: VanguardGantryBuildingRig;
+    forgeRig?: AxiomForgeRig;
     damageSmoke?: THREE.Sprite;
     damageEmber?: THREE.Sprite;
   }): void {
@@ -1779,6 +1662,12 @@ export class RtsRenderer {
     if (vis.trainPreview) {
       this.disposeTrainPreview(vis.trainPreview);
       vis.trainPreview = undefined;
+    }
+    if (vis.forgeRig) {
+      for (const entry of vis.forgeRig.lightningMaterials) {
+        entry.mat.dispose();
+      }
+      vis.forgeRig = undefined;
     }
     vis.damageSmoke?.material.dispose();
     vis.damageEmber?.material.dispose();
@@ -1811,13 +1700,6 @@ export class RtsRenderer {
       this.axiomHqCrystalAuraTex = createAxiomHqCrystalAuraTexture();
     }
     return this.axiomHqCrystalAuraTex;
-  }
-
-  private getAxiomCompilerCrystalAuraTex(): THREE.CanvasTexture {
-    if (!this.axiomCompilerCrystalAuraTex) {
-      this.axiomCompilerCrystalAuraTex = createAxiomCompilerCrystalAuraTexture();
-    }
-    return this.axiomCompilerCrystalAuraTex;
   }
 
   private getAxiomPylonCrystalAuraTex(): THREE.CanvasTexture {
@@ -3693,6 +3575,22 @@ export class RtsRenderer {
           this.spawnRing(x, z0 + 0.45, y, rad * 1.35, 0xffd875, 0.42);
           this.spawnSparkBurst(x, z0 + 0.55, y, 0xffd875, 10, 2.4, 12, 0.65);
           this.triggerLight(x, z0 + 1.0, y, 0x42eeff, 4.5, 0.28);
+          let bestForge: AxiomForgeRig | undefined;
+          let bestDist = Infinity;
+          for (const b of this.lastBuildings.values()) {
+            if (b.team !== team || b.kind !== BuildingKind.SingularityForge) continue;
+            const d = Math.hypot(x - b.x, y - b.y);
+            if (d <= b.radius * 1.25 && d < bestDist) {
+              const rig = this.buildingVisuals.get(b.id)?.forgeRig;
+              if (rig) {
+                bestDist = d;
+                bestForge = rig;
+              }
+            }
+          }
+          if (bestForge) {
+            bestForge.holdTimer = Math.max(bestForge.holdTimer, 0.65);
+          }
         } else if (faction === Faction.Vanguard) {
           this.spawnChevronPulse(x, z0 + 0.06, y, rad * 1.7, 0xff9d2e, 0.42);
           this.spawnSmokePuff(x - rad * 0.45, z0 + 0.25, y, 0xdce6f2, 0.22, 0.68, 0.55, 0.45);
@@ -4831,6 +4729,7 @@ export class RtsRenderer {
 
     this.syncResources(resData, resCount, elapsedSec, dt);
     this.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
+    this.updateSingularityForgeRigs(unitData, unitCount, dt);
     this.syncCommandOverlays(selectedIds, selectedBuildingId, queueData, queueCount);
 
     // Lowest unit id owns the siphon visual if two snapshots ever name the same node.
@@ -6076,7 +5975,7 @@ export class RtsRenderer {
     }
   }
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -6086,11 +5985,123 @@ export class RtsRenderer {
     let gimbalOuter: THREE.Object3D | undefined;
     let gimbalInner: THREE.Object3D | undefined;
     let gantryRig: VanguardGantryBuildingRig | undefined;
+    let forgeRig: AxiomForgeRig | undefined;
 
     const modelKey = buildingModelKey(faction, kind);
     const buildingPrefab = modelKey ? this.buildingPrefabs.get(modelKey) : undefined;
     if (buildingPrefab) {
       const model = buildingPrefab.clone(true);
+      if (modelKey === 'axiom_forge') {
+        model.updateMatrixWorld(true);
+        const outerRing = model.getObjectByName('AxiomForge_RingOuter');
+        const ringCenter = new THREE.Vector3(0, 1.12, 0);
+        if (outerRing) {
+          const ringBox = new THREE.Box3().setFromObject(outerRing);
+          if (!ringBox.isEmpty() && Number.isFinite(ringBox.min.y)) {
+            ringBox.getCenter(ringCenter);
+          }
+        }
+        const specs: Array<{
+          bodyName: string;
+          cyanName: string;
+          restNormal: THREE.Vector3;
+          openTiltDeg: number;
+          spinSpeed: number;
+          orbitSpeed: number;
+        }> = [
+          {
+            bodyName: 'AxiomForge_RingOuter',
+            cyanName: 'AxiomForge_RingOuterCyan',
+            restNormal: new THREE.Vector3(0.74, 0.19, 0.65).normalize(),
+            openTiltDeg: 26,
+            spinSpeed: 0.42,
+            orbitSpeed: 0.58,
+          },
+          {
+            bodyName: 'AxiomForge_RingMid',
+            cyanName: 'AxiomForge_RingMidCyan',
+            restNormal: new THREE.Vector3(0.50, 0.85, 0.14).normalize(),
+            openTiltDeg: 33,
+            spinSpeed: -0.58,
+            orbitSpeed: -0.76,
+          },
+          {
+            bodyName: 'AxiomForge_RingInner',
+            cyanName: 'AxiomForge_RingInnerCyan',
+            restNormal: new THREE.Vector3(-0.50, 0.85, 0.17).normalize(),
+            openTiltDeg: 40,
+            spinSpeed: 0.74,
+            orbitSpeed: 0.96,
+          },
+        ];
+        const rings: AxiomForgeRingPivot[] = [];
+        for (const spec of specs) {
+          const bodyNode = model.getObjectByName(spec.bodyName);
+          const cyanNode = model.getObjectByName(spec.cyanName);
+          if (!bodyNode && !cyanNode) continue;
+          const pivot = new THREE.Group();
+          pivot.position.copy(ringCenter);
+          model.add(pivot);
+          if (bodyNode) {
+            pivot.add(bodyNode);
+            bodyNode.position.sub(ringCenter);
+          }
+          if (cyanNode) {
+            pivot.add(cyanNode);
+            cyanNode.position.sub(ringCenter);
+          }
+          rings.push({
+            pivot,
+            restNormal: spec.restNormal,
+            openTiltRad: THREE.MathUtils.degToRad(spec.openTiltDeg),
+            spinSpeed: spec.spinSpeed,
+            spinAngle: 0,
+            orbitSpeed: spec.orbitSpeed,
+            orbitAngle: 0,
+          });
+        }
+        const lightning = model.getObjectByName('AxiomForge_Lightning') ?? undefined;
+        const lightningMaterials: AxiomForgeRig['lightningMaterials'] = [];
+        if (lightning) {
+          lightning.traverse((obj) => {
+            if (!(obj as THREE.Mesh).isMesh) return;
+            const mesh = obj as THREE.Mesh;
+            if (Array.isArray(mesh.material)) {
+              const cloned = mesh.material.map((m) => {
+                if (m instanceof THREE.MeshStandardMaterial) {
+                  const cm = m.clone();
+                  cm.transparent = true;
+                  lightningMaterials.push({
+                    mat: cm,
+                    baseOpacity: cm.opacity,
+                    baseEmissiveIntensity: cm.emissiveIntensity,
+                  });
+                  return cm;
+                }
+                return m;
+              });
+              mesh.material = cloned;
+            } else if (mesh.material instanceof THREE.MeshStandardMaterial) {
+              const cm = mesh.material.clone();
+              cm.transparent = true;
+              lightningMaterials.push({
+                mat: cm,
+                baseOpacity: cm.opacity,
+                baseEmissiveIntensity: cm.emissiveIntensity,
+              });
+              mesh.material = cm;
+            }
+          });
+        }
+        forgeRig = {
+          rings,
+          lightning,
+          lightningMaterials,
+          openBlend: 1,
+          exitDirLocal: new THREE.Vector3(1, 0, 0),
+          holdTimer: 0,
+        };
+      }
       model.scale.setScalar(radius);
       // Normalized GLBs face +X; west team looks toward the basin, east team is mirrored.
       model.rotation.y = team === 0 ? 0 : Math.PI;
@@ -6131,12 +6142,6 @@ export class RtsRenderer {
             mesh.receiveShadow = false;
           }
         });
-        const crystalNode = model.getObjectByName('AxiomCompiler_Crystal');
-        if (crystalNode) {
-          createAxiomCompilerCrystalLayers(crystalNode, this.getAxiomCompilerCrystalAuraTex());
-          orb = crystalNode;
-          orbBaseY = crystalNode.position.y;
-        }
         const holoRings = model.getObjectByName('AxiomCompiler_HoloRings');
         if (holoRings) {
           applyAxiomCompilerHoloRings(holoRings);
@@ -6483,7 +6488,99 @@ export class RtsRenderer {
     root.add(damageEmber);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, gantryRig, baseRing, footprint, scaffold, damageSmoke, damageEmber, team, kind, faction };
+    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, gantryRig, forgeRig, baseRing, footprint, scaffold, damageSmoke, damageEmber, team, kind, faction };
+  }
+
+  private updateSingularityForgeRigs(unitData: Float32Array, unitCount: number, dt: number): void {
+    for (const b of this.lastBuildings.values()) {
+      if (b.kind !== BuildingKind.SingularityForge) continue;
+      const rig = this.buildingVisuals.get(b.id)?.forgeRig;
+      if (!rig) continue;
+
+      const constructing = b.constructProgress < 0.999;
+      const training = !constructing && b.queueLen > 0;
+
+      if (rig.holdTimer > 0) {
+        rig.holdTimer = Math.max(0, rig.holdTimer - dt);
+      }
+
+      let foundWeaver = false;
+      let bestDistSq = Infinity;
+      let exitUx = 0;
+      let exitUy = 0;
+      let hasExitUnit = false;
+      for (let i = 0; i < unitCount; i++) {
+        const off = i * UNIT_STRIDE;
+        const team = Math.round(unitData[off + 1]);
+        if (team !== b.team) continue;
+        const ukind = Math.round(unitData[off + 2]);
+        const ux = unitData[off + 3];
+        const uy = unitData[off + 4];
+        const urad = unitData[off + 12];
+        const dx = ux - b.x;
+        const dy = uy - b.y;
+        const maxR = b.radius + urad + 0.55;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxR * maxR) continue;
+        const isWeaver = ukind === UnitKind.NaniteWeaver;
+        if ((isWeaver && !foundWeaver) || (isWeaver === foundWeaver && d2 < bestDistSq)) {
+          foundWeaver = isWeaver;
+          bestDistSq = d2;
+          exitUx = dx;
+          exitUy = dy;
+          hasExitUnit = true;
+        }
+      }
+
+      if (hasExitUnit) {
+        if (Math.hypot(exitUx, exitUy) > 0.08) {
+          const sign = b.team === 0 ? 1 : -1;
+          _forgeTargetDir.set(exitUx * sign, 0, exitUy * sign).normalize();
+          rig.exitDirLocal.lerp(_forgeTargetDir, Math.min(1, dt * 8.0)).normalize();
+        }
+      } else if (rig.openBlend > 0.95) {
+        _forgeTargetDir.set(1, 0, 0);
+        rig.exitDirLocal.lerp(_forgeTargetDir, Math.min(1, dt * 2.5)).normalize();
+      }
+
+      const forging = training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
+      const wantOpen = !forging;
+
+      const openRate = 2.4;
+      const closeRate = 1.6;
+      if (wantOpen) {
+        rig.openBlend = Math.min(1, rig.openBlend + dt * openRate);
+      } else {
+        rig.openBlend = Math.max(0, rig.openBlend - dt * closeRate);
+      }
+
+      const t = rig.openBlend * rig.openBlend * (3 - 2 * rig.openBlend);
+      const active = 1 - t;
+
+      for (const ring of rig.rings) {
+        ring.orbitAngle += dt * ring.orbitSpeed * active;
+        ring.spinAngle += dt * ring.spinSpeed * active;
+        _forgeQOrbit.setFromAxisAngle(_forgeUp, ring.orbitAngle);
+        _forgeQSpin.setFromAxisAngle(ring.restNormal, ring.spinAngle);
+        _forgeQActive.copy(_forgeQOrbit).multiply(_forgeQSpin);
+        _forgeCurNormal.copy(ring.restNormal).applyQuaternion(_forgeQOrbit);
+        const s = Math.sin(ring.openTiltRad);
+        const c = Math.cos(ring.openTiltRad);
+        _forgeOpenNormal.set(-rig.exitDirLocal.x * s, c, -rig.exitDirLocal.z * s).normalize();
+        _forgeQOpen.setFromUnitVectors(_forgeCurNormal, _forgeOpenNormal);
+        _forgeQAlign.copy(_forgeQIdentity).slerp(_forgeQOpen, t);
+        ring.pivot.quaternion.copy(_forgeQAlign).multiply(_forgeQActive);
+      }
+
+      if (rig.lightning) {
+        rig.lightning.visible = t < 0.96;
+        const fade = Math.max(0, 1 - t * 1.15);
+        for (const entry of rig.lightningMaterials) {
+          entry.mat.opacity = entry.baseOpacity * fade;
+          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity * fade;
+        }
+      }
+    }
   }
 
   private syncCommandOverlays(
@@ -6748,9 +6845,6 @@ export class RtsRenderer {
         } else if (faction === Faction.Axiom && kind === BuildingKind.CommandHQ && vis.orbBaseY !== undefined) {
           vis.orb.position.y = vis.orbBaseY + Math.sin(elapsedSec * 2.2 + id) * 0.035;
           vis.orb.rotation.y -= dt * 0.65;
-        } else if (faction === Faction.Axiom && kind === BuildingKind.ChassisCompiler && vis.orbBaseY !== undefined) {
-          vis.orb.position.y = vis.orbBaseY + Math.sin(elapsedSec * 2.4 + id) * 0.028;
-          vis.orb.rotation.y -= dt * 0.85;
         } else {
           vis.orb.rotation.y -= dt * 2.0;
         }

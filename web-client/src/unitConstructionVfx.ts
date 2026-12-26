@@ -10,6 +10,8 @@ export interface UnitConstructionRigOptions {
   targetW: number;
   team: number;
   buildingKey?: string;
+  /** When true, omit solid architectural base/plinth/pylon meshes so the rig integrates cleanly inside an existing building model. */
+  embedded?: boolean;
 }
 
 export interface UnitConstructionUpdateParams {
@@ -1258,6 +1260,7 @@ function createXenovirPetalShader(): THREE.ShaderMaterial {
 
 export function createUnitConstructionRig(options: UnitConstructionRigOptions): UnitConstructionRig {
   const { unitKind, style, prefab, targetW, team } = options;
+  const embedded = Boolean(options.embedded);
   const cache = getSharedCache();
   const root = new THREE.Group();
 
@@ -1731,45 +1734,47 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     const cyanEmissiveMat = new THREE.MeshBasicMaterial({ color: 0x4aefff });
     localMats.push(obsidianMat, goldMat, axiomDeckMat, cyanEmissiveMat);
 
-    // 3-Tier Stepped Monumental Obsidian & Gold Plinth
-    const outerBaseGeo = new THREE.CylinderGeometry(plinthR * 1.06, plinthR * 1.10, 0.07, 44);
-    const step1Geo = new THREE.CylinderGeometry(plinthR * 0.86, plinthR * 0.92, 0.11, 8);
-    const step2Geo = new THREE.CylinderGeometry(plinthR * 0.72, plinthR * 0.78, 0.10, 8);
-    const deckGeo = new THREE.CircleGeometry(plinthR * 0.71, 32);
-    localGeos.push(outerBaseGeo, step1Geo, step2Geo, deckGeo);
+    if (!embedded) {
+      // 3-Tier Stepped Monumental Obsidian & Gold Plinth
+      const outerBaseGeo = new THREE.CylinderGeometry(plinthR * 1.06, plinthR * 1.10, 0.07, 44);
+      const step1Geo = new THREE.CylinderGeometry(plinthR * 0.86, plinthR * 0.92, 0.11, 8);
+      const step2Geo = new THREE.CylinderGeometry(plinthR * 0.72, plinthR * 0.78, 0.10, 8);
+      const deckGeo = new THREE.CircleGeometry(plinthR * 0.71, 32);
+      localGeos.push(outerBaseGeo, step1Geo, step2Geo, deckGeo);
 
-    const outerBase = new THREE.Mesh(outerBaseGeo, obsidianMat);
-    outerBase.position.y = -0.02;
-    outerBase.receiveShadow = true;
-    root.add(outerBase);
+      const outerBase = new THREE.Mesh(outerBaseGeo, obsidianMat);
+      outerBase.position.y = -0.02;
+      outerBase.receiveShadow = true;
+      root.add(outerBase);
 
-    const step1 = new THREE.Mesh(step1Geo, obsidianMat);
-    step1.rotation.y = Math.PI / 8;
-    step1.position.y = 0.055;
-    step1.receiveShadow = true;
-    root.add(step1);
+      const step1 = new THREE.Mesh(step1Geo, obsidianMat);
+      step1.rotation.y = Math.PI / 8;
+      step1.position.y = 0.055;
+      step1.receiveShadow = true;
+      root.add(step1);
 
-    const step2 = new THREE.Mesh(step2Geo, obsidianMat);
-    step2.rotation.y = Math.PI / 8;
-    step2.position.y = 0.14;
-    step2.receiveShadow = true;
-    root.add(step2);
+      const step2 = new THREE.Mesh(step2Geo, obsidianMat);
+      step2.rotation.y = Math.PI / 8;
+      step2.position.y = 0.14;
+      step2.receiveShadow = true;
+      root.add(step2);
 
-    const deck = new THREE.Mesh(deckGeo, axiomDeckMat);
-    deck.rotation.x = -Math.PI / 2;
-    deck.position.y = 0.193;
-    deck.receiveShadow = true;
-    root.add(deck);
+      const deck = new THREE.Mesh(deckGeo, axiomDeckMat);
+      deck.rotation.x = -Math.PI / 2;
+      deck.position.y = 0.193;
+      deck.receiveShadow = true;
+      root.add(deck);
 
-    // 8 Brushed-Gold Stepped Buttress Ribs
-    const inlayGeo = new THREE.BoxGeometry(0.068, 0.08, plinthR * 0.30);
-    localGeos.push(inlayGeo);
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const inlay = new THREE.Mesh(inlayGeo, goldMat);
-      inlay.position.set(Math.sin(a) * plinthR * 0.75, 0.12, Math.cos(a) * plinthR * 0.75);
-      inlay.rotation.y = a;
-      root.add(inlay);
+      // 8 Brushed-Gold Stepped Buttress Ribs
+      const inlayGeo = new THREE.BoxGeometry(0.068, 0.08, plinthR * 0.30);
+      localGeos.push(inlayGeo);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const inlay = new THREE.Mesh(inlayGeo, goldMat);
+        inlay.position.set(Math.sin(a) * plinthR * 0.75, 0.12, Math.cos(a) * plinthR * 0.75);
+        inlay.rotation.y = a;
+        root.add(inlay);
+      }
     }
 
     // Razor-thin Recessed Outer Electric-Cyan Progress Arc
@@ -1789,70 +1794,74 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     state.progressRingMat = progMat;
     const progMesh = new THREE.Mesh(progGeo, progMat);
     progMesh.rotation.x = -Math.PI / 2;
-    progMesh.position.y = 0.022;
+    progMesh.position.y = embedded ? 0.015 : 0.022;
     root.add(progMesh);
 
-    // 4 Tall Sleek Hovering Faceted Obsidian & Gold Crystal Pylons
-    const pylons: THREE.Group[] = [];
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
-      const pg = new THREE.Group();
-      const body = new THREE.Mesh(cache.pylonGeo, obsidianMat);
-      body.scale.set(0.072, 0.30, 0.072);
-      pg.add(body);
+    if (!embedded) {
+      // 4 Tall Sleek Hovering Faceted Obsidian & Gold Crystal Pylons
+      const pylons: THREE.Group[] = [];
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+        const pg = new THREE.Group();
+        const body = new THREE.Mesh(cache.pylonGeo, obsidianMat);
+        body.scale.set(0.072, 0.30, 0.072);
+        pg.add(body);
 
-      const collar = new THREE.Mesh(cache.pylonCollarGeo, goldMat);
-      collar.rotation.x = Math.PI / 2;
-      collar.scale.setScalar(0.095);
-      pg.add(collar);
+        const collar = new THREE.Mesh(cache.pylonCollarGeo, goldMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.scale.setScalar(0.095);
+        pg.add(collar);
 
-      pg.position.set(Math.cos(a) * plinthR * 0.88, 0.42, Math.sin(a) * plinthR * 0.88);
-      root.add(pg);
-      pylons.push(pg);
+        pg.position.set(Math.cos(a) * plinthR * 0.88, 0.42, Math.sin(a) * plinthR * 0.88);
+        root.add(pg);
+        pylons.push(pg);
+      }
+      state.pylons = pylons;
+
+      // 4 Small Floating Gold Crystal Shards above gyro ring
+      const floatingShards: THREE.Mesh[] = [];
+      for (let i = 0; i < 4; i++) {
+        const sh = new THREE.Mesh(cache.pipDiamondGeo, goldMat);
+        sh.scale.set(0.030, 0.11, 0.030);
+        root.add(sh);
+        floatingShards.push(sh);
+      }
+      state.floatingShards = floatingShards;
     }
-    state.pylons = pylons;
-
-    // 4 Small Floating Gold Crystal Shards above gyro ring
-    const floatingShards: THREE.Mesh[] = [];
-    for (let i = 0; i < 4; i++) {
-      const sh = new THREE.Mesh(cache.pipDiamondGeo, goldMat);
-      sh.scale.set(0.030, 0.11, 0.030);
-      root.add(sh);
-      floatingShards.push(sh);
-    }
-    state.floatingShards = floatingShards;
 
     for (let i = 0; i < 5; i++) {
       const pip = new THREE.Mesh(cache.pipDiamondGeo, cyanEmissiveMat);
       pip.scale.set(0.032, 0.064, 0.032);
-      pip.position.set((i - 2) * 0.095, 0.14, plinthR * 1.04);
+      pip.position.set((i - 2) * 0.095, embedded ? 0.04 : 0.14, plinthR * 1.04);
       pip.visible = false;
       root.add(pip);
       state.queuePips.push(pip);
     }
 
-    // Sleek Outer/Lower Steady Brushed-Gold Gyroscopic Halo Ring
+    // Sleek Outer/Lower Steady Brushed-Gold Gyroscopic Halo Ring (standalone only)
     const haloR = Math.max(0.60, targetW * 0.80);
-    const outerHaloGroup = new THREE.Group();
-    const outerTorusGeo = new THREE.TorusGeometry(haloR, 0.017, 8, 48);
-    outerTorusGeo.rotateX(Math.PI / 2);
-    const outerCyanGeo = new THREE.TorusGeometry(haloR * 0.94, 0.007, 6, 48);
-    outerCyanGeo.rotateX(Math.PI / 2);
-    localGeos.push(outerTorusGeo, outerCyanGeo);
+    if (!embedded) {
+      const outerHaloGroup = new THREE.Group();
+      const outerTorusGeo = new THREE.TorusGeometry(haloR, 0.017, 8, 48);
+      outerTorusGeo.rotateX(Math.PI / 2);
+      const outerCyanGeo = new THREE.TorusGeometry(haloR * 0.94, 0.007, 6, 48);
+      outerCyanGeo.rotateX(Math.PI / 2);
+      localGeos.push(outerTorusGeo, outerCyanGeo);
 
-    outerHaloGroup.add(new THREE.Mesh(outerTorusGeo, goldMat));
-    outerHaloGroup.add(new THREE.Mesh(outerCyanGeo, cyanEmissiveMat));
+      outerHaloGroup.add(new THREE.Mesh(outerTorusGeo, goldMat));
+      outerHaloGroup.add(new THREE.Mesh(outerCyanGeo, cyanEmissiveMat));
 
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI * 2) / 6;
-      const node = new THREE.Mesh(cache.beaconGeo, cyanEmissiveMat);
-      node.scale.setScalar(0.025);
-      node.position.set(Math.cos(a) * haloR, 0, Math.sin(a) * haloR);
-      outerHaloGroup.add(node);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI * 2) / 6;
+        const node = new THREE.Mesh(cache.beaconGeo, cyanEmissiveMat);
+        node.scale.setScalar(0.025);
+        node.position.set(Math.cos(a) * haloR, 0, Math.sin(a) * haloR);
+        outerHaloGroup.add(node);
+      }
+      outerHaloGroup.position.y = modelHeight * 0.44;
+      root.add(outerHaloGroup);
+      state.outerHaloGroup = outerHaloGroup;
     }
-    outerHaloGroup.position.y = modelHeight * 0.44;
-    root.add(outerHaloGroup);
-    state.outerHaloGroup = outerHaloGroup;
 
     // Inner/Upper Scan-Frame Ring + Sleek Golden-Cyan Hexagonal Scan Plane
     const scanR = haloR * 0.90;
@@ -1863,7 +1872,18 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     scanDiscGeo.rotateX(-Math.PI / 2);
     localGeos.push(innerTorusGeo, scanDiscGeo);
 
-    innerScanGroup.add(new THREE.Mesh(innerTorusGeo, goldMat));
+    let scanRingMat: THREE.Material = goldMat;
+    if (embedded) {
+      scanRingMat = new THREE.MeshBasicMaterial({
+        color: 0x4aefff,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      localMats.push(scanRingMat);
+    }
+    innerScanGroup.add(new THREE.Mesh(innerTorusGeo, scanRingMat));
     const scanDiscMat = createAxiomHexScanShader();
     localMats.push(scanDiscMat);
     state.scanDiscMat = scanDiscMat;
