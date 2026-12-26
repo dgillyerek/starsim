@@ -875,7 +875,7 @@ export class BuildingManager {
         rig.holdTimer = Math.max(0, rig.holdTimer - dt);
       }
 
-      let foundWeaver = false;
+      let foundForgeUnit = false;
       let bestDistSq = Infinity;
       let exitUx = 0;
       let exitUy = 0;
@@ -893,9 +893,9 @@ export class BuildingManager {
         const maxR = b.radius + urad + 0.55;
         const d2 = dx * dx + dy * dy;
         if (d2 > maxR * maxR) continue;
-        const isWeaver = ukind === UnitKind.NaniteWeaver || ukind === UnitKind.PrismObelisk || ukind === UnitKind.SanctumWarden;
-        if ((isWeaver && !foundWeaver) || (isWeaver === foundWeaver && d2 < bestDistSq)) {
-          foundWeaver = isWeaver;
+        const isForgeUnit = ukind === UnitKind.NaniteWeaver || ukind === UnitKind.SanctumWarden;
+        if ((isForgeUnit && !foundForgeUnit) || (isForgeUnit === foundForgeUnit && d2 < bestDistSq)) {
+          foundForgeUnit = isForgeUnit;
           bestDistSq = d2;
           exitUx = dx;
           exitUy = dy;

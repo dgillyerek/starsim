@@ -12,8 +12,8 @@
 | **Vanguard Coalition** | **Orbital Drop-Pod Armory** | T1 + T2 Production | `Ranger`, `Aegis Enforcer` | [vanguard_t12_drop_armory.png](vanguard_t12_drop_armory.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
 | **Vanguard Coalition** | **Tether-Yard Strider Gantry** | T3 Elite Production | `Valkyrie Walker`, `Vulcan Siege Strider`, `Argus Faraday Strider` | [vanguard_t3_strider_gantry.png](vanguard_t3_strider_gantry.png) | [vanguard_buildings_lineup.jpg](../vanguard_buildings_lineup.jpg) |
 | **The Axiom Collective** | **Consensus Spire** | Home Base / HQ | `Fabricator Drone` (+ tech upgrades) | [axiom_hq_consensus_spire.png](axiom_hq_consensus_spire.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
-| **The Axiom Collective** | **Chassis Compiler** | T1 + T2 Production | `Vector Drone`, `Tessera` | [axiom_t12_chassis_compiler.png](axiom_t12_chassis_compiler.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
-| **The Axiom Collective** | **Singularity Forge** | T3 Elite Production | `Nanite Weaver` *(prints `Razor-Mites`)*, `Prism Obelisk`, `Sanctum Warden` | [axiom_t3_singularity_forge.png](axiom_t3_singularity_forge.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
+| **The Axiom Collective** | **Chassis Compiler** | T1 + T2 Production + Prism Obelisk | `Vector Drone`, `Tessera`, `Prism Obelisk` | [axiom_t12_chassis_compiler.png](axiom_t12_chassis_compiler.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
+| **The Axiom Collective** | **Singularity Forge** | T3 Elite Production | `Nanite Weaver` *(prints `Razor-Mites`)*, `Sanctum Warden` | [axiom_t3_singularity_forge.png](axiom_t3_singularity_forge.png) | [axiom_buildings_lineup.jpg](../axiom_buildings_lineup.jpg) |
 | **The Xenovir** | **Brood-Ark Heart** | Home Base / HQ | `Spore Forager` (+ tech upgrades) | [xenovir_hq_brood_ark.png](xenovir_hq_brood_ark.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
 | **The Xenovir** | **Chitin Gestation Polyp** | T1 + T2 Production | `Nyx Lasher`, `Vesper Slinger` | [xenovir_t12_gestation_polyp.png](xenovir_t12_gestation_polyp.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
 | **The Xenovir** | **Abyssal Chrysalis Pit** | T3 Elite Production | `Maw Leviathan`, `Veil Cantor`, `Umbra Bombard` *(concept)* | [xenovir_t3_chrysalis_pit.png](xenovir_t3_chrysalis_pit.png) | [xenovir_buildings_lineup.jpg](../xenovir_buildings_lineup.jpg) |
@@ -71,10 +71,10 @@
   - Massive **levitating electric-cyan crystalline octahedron core** cradled by two intersecting counter-rotating **brushed-gold gyroscopic halo rings** studded with tiny cyan optical relay nodes.
 - **RTS Readability:** Iconic symmetrical diamond-crystal silhouette—zero grime, zero exhaust, instantly readable as the Axiom central node.
 
-### 2.2 Chassis Compiler *(T1 + T2 Production)*
+### 2.2 Chassis Compiler *(T1 + T2 Production + Prism Obelisk)*
 - **Plate:** [axiom_t12_chassis_compiler.png](axiom_t12_chassis_compiler.png) (`1024×1024`)
-- **Produces:** `Vector Drone` (T1 hover interceptor) & `Tessera` (T2 hovering command/relay frame).
-- **Lore Rationale:** Both `Vector` and `Tessera` are sleek hovering precision constructs with zero legs or tread wear. Axiom doesn't stamp them through dirty doors; it laser-compiles their hulls in open air over a magnetic field pad so completed units glide straight into formation.
+- **Produces:** `Vector Drone` (T1 hover interceptor), `Tessera` (T2 hovering command/relay frame) & `Prism Obelisk` (T3 vertical tri-stave anti-armor focusing spire — [plate](../units/axiom_obelisk.png)).
+- **Lore Rationale:** `Vector`, `Tessera`, and `Prism Obelisk` are sleek hovering precision constructs with zero legs or tread wear. Axiom doesn't stamp them through dirty doors; it laser-compiles their hulls in open air over a magnetic field pad so completed units glide straight into formation.
 - **Visual Breakdown:**
   - Circular reflective black-glass hover-pad inlaid with concentric cyan rings and brushed-gold spokes.
   - Three sleek angled obsidian-and-gold prongs curving asymmetrically inward around a floating translucent **cyan holographic octahedron assembly prism**.
@@ -83,7 +83,7 @@
 
 ### 2.3 Singularity Forge *(T3 Elite Production)*
 - **Plate:** [axiom_t3_singularity_forge.png](axiom_t3_singularity_forge.png) (`1024×1024`)
-- **Produces:** `Nanite Weaver` (T3 floating octahedral foundry-shrine that auto-prints `Razor-Mites`), `Prism Obelisk` (T3 vertical tri-stave anti-armor focusing spire — [plate](../units/axiom_obelisk.png)) & `Sanctum Warden` (T3 floating hexagonal shield-petal Mesh-Link anchor — [plate](../units/axiom_warden.png)).
+- **Produces:** `Nanite Weaver` (T3 floating octahedral foundry-shrine that auto-prints `Razor-Mites`) & `Sanctum Warden` (T3 floating hexagonal shield-petal Mesh-Link anchor — [plate](../units/axiom_warden.png)).
 - **Lore Rationale:** Because the `Nanite Weaver` is itself a levitating octahedral micro-factory wrapped in counter-rotating gyroscopes and EMP capacitors, producing one requires an orbital magnetic containment shrine capable of compressing raw Alloy, Flux, and Resonance straight into self-assembling matter.
 - **Visual Breakdown:**
   - Recessed octagonal obsidian Resonance pedestal inlaid with gold geometric circuits and a bright cyan vertical forging well.
