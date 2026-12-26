@@ -9,6 +9,7 @@ export interface UnitConstructionRigOptions {
   prefab: THREE.Object3D;
   targetW: number;
   team: number;
+  buildingKey?: string;
 }
 
 export interface UnitConstructionUpdateParams {
@@ -23,6 +24,7 @@ export interface UnitConstructionUpdateParams {
 export interface UnitConstructionRig {
   kind: number;
   style: TrainBayStyle;
+  embeddedGantry?: boolean;
   root: THREE.Group;
   solidModel: THREE.Object3D;
   upperModel?: THREE.Object3D;
@@ -51,6 +53,9 @@ interface RigInternalState {
   progressRingMat?: THREE.ShaderMaterial;
   queuePips: THREE.Mesh[];
   // Vanguard
+  embeddedGantry?: boolean;
+  underGrateMat?: THREE.ShaderMaterial;
+  rectProgressMat?: THREE.ShaderMaterial;
   arms?: VanguardArmRig[];
   weldSeamRing?: THREE.Mesh;
   weldSeamMat?: THREE.ShaderMaterial;
@@ -681,6 +686,138 @@ function createProgressArcShader(
   });
 }
 
+export function createVanguardWeldFlashSprite(): THREE.Sprite {
+  const cache = getSharedCache();
+  const mat = new THREE.SpriteMaterial({
+    map: cache.starburstTex,
+    color: 0xffc870,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.setScalar(0.24);
+  sp.visible = false;
+  return sp;
+}
+
+function createRectProgressStripShader(halfX: number, halfZ: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uProgress: { value: 0.0 },
+      uTime: { value: 0.0 },
+      uHalfX: { value: halfX },
+      uHalfZ: { value: halfZ },
+      uColorStart: { value: new THREE.Color(0xff8414) },
+      uColorEnd: { value: new THREE.Color(0xffdf82) },
+      uTrackColor: { value: new THREE.Color(0x161c24) },
+    },
+    vertexShader: `
+      varying vec2 vLocal;
+      void main() {
+        vLocal = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uProgress;
+      uniform float uTime;
+      uniform float uHalfX;
+      uniform float uHalfZ;
+      uniform vec3 uColorStart;
+      uniform vec3 uColorEnd;
+      uniform vec3 uTrackColor;
+      varying vec2 vLocal;
+
+      void main() {
+        vec2 d = abs(vLocal) - vec2(uHalfX, uHalfZ);
+        float sdf = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+        // Sleek perimeter strip hugging the rectangular steel grate curb
+        float band = 1.0 - smoothstep(0.018, 0.036, abs(sdf));
+        if (band < 0.02) discard;
+
+        // Compute normalized clockwise perimeter parameter t in [0, 1] starting from front-center
+        float perim = 4.0 * (uHalfX + uHalfZ);
+        float dist = 0.0;
+        if (abs(vLocal.y - (-uHalfZ)) <= abs(vLocal.x - uHalfX) && vLocal.y <= 0.0 && abs(vLocal.x) <= uHalfX + 0.05) {
+          // Front edge (y = -halfZ), moving left-to-right from x=0
+          dist = (vLocal.x >= 0.0) ? vLocal.x : (perim + vLocal.x);
+        } else if (vLocal.x > 0.0 && abs(vLocal.y) <= uHalfZ + 0.05) {
+          // Right edge
+          dist = uHalfX + (vLocal.y + uHalfZ);
+        } else if (vLocal.y > 0.0 && abs(vLocal.x) <= uHalfX + 0.05) {
+          // Back edge
+          dist = uHalfX + 2.0 * uHalfZ + (uHalfX - vLocal.x);
+        } else {
+          // Left edge
+          dist = 3.0 * uHalfX + 2.0 * uHalfZ + (uHalfZ - vLocal.y);
+        }
+        float t = clamp(dist / perim, 0.0, 1.0);
+        float p = clamp(uProgress, 0.0, 1.0);
+
+        float filled = smoothstep(p + 0.008, p - 0.008, t);
+        float head = exp(-abs(t - p) * 48.0) * step(0.02, p) * step(p, 0.995);
+        float pulse = 0.90 + 0.10 * sin(uTime * 5.0 + t * 22.0);
+
+        // Subtle segmented industrial tick marks along the rail
+        float ticks = 0.84 + 0.16 * smoothstep(0.35, 0.65, sin(t * 96.0 * 3.14159));
+
+        vec3 fillCol = mix(uColorStart, uColorEnd, t) * (1.28 * pulse * ticks);
+        vec3 col = mix(uTrackColor * 0.9, fillCol, filled) + vec3(1.0, 0.95, 0.78) * head * 1.45;
+        float alpha = band * mix(0.38, 0.92, filled) + band * head * 0.4;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+function createUnderGrateGlowShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uIntensity: { value: 0.0 },
+      uAmber: { value: new THREE.Color(0xff8a24) },
+      uCyan: { value: new THREE.Color(0x28c8ff) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform vec3 uAmber;
+      uniform vec3 uCyan;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 c = (vUv - 0.5) * 2.0;
+        float edgeX = smoothstep(1.0, 0.68, abs(c.x));
+        float edgeY = smoothstep(1.0, 0.68, abs(c.y));
+        float rectMask = edgeX * edgeY;
+        float centerRad = length(c * vec2(1.0, 0.92));
+        float core = exp(-centerRad * centerRad * 2.1);
+        float scan = 0.85 + 0.15 * sin(uTime * 3.8 - centerRad * 8.0);
+        vec3 col = mix(uAmber * 0.65, uCyan * 0.72, 0.38 + 0.25 * sin(uTime * 1.9)) * core * scan;
+        float alpha = rectMask * core * uIntensity * 0.52;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 function createVanguardBlueprintShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -1177,6 +1314,8 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
   // VANGUARD COALITION
   // ==========================================================================
   if (style === 'gantry') {
+    const isEmbeddedGantry = options.buildingKey === 'vanguard_gantry';
+    state.embeddedGantry = isEmbeddedGantry;
     const padR = Math.max(0.82, targetW * 1.04);
 
     const blueprintMat = createVanguardBlueprintShader(upperClipPlane);
@@ -1197,6 +1336,70 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     });
     root.add(upperModel);
 
+    if (isEmbeddedGantry) {
+      // Integrated Strider Gantry bay: keep the real rectangular steel grate floor visible!
+      // Light up the recessed sub-deck pit underneath the 3D steel grating slats.
+      const underGrateGeo = new THREE.PlaneGeometry(1.86, 2.02);
+      localGeos.push(underGrateGeo);
+      const underGrateMat = createUnderGrateGlowShader();
+      localMats.push(underGrateMat);
+      state.underGrateMat = underGrateMat;
+      const underGrateMesh = new THREE.Mesh(underGrateGeo, underGrateMat);
+      underGrateMesh.rotation.x = -Math.PI / 2;
+      underGrateMesh.position.y = -0.024;
+      root.add(underGrateMesh);
+
+      // Sleek rectangular bay perimeter progress strip hugging the real steel grate curb
+      const rectHalfX = 0.935;
+      const rectHalfZ = 1.025;
+      const rectProgGeo = new THREE.PlaneGeometry(rectHalfX * 2.0 + 0.14, rectHalfZ * 2.0 + 0.14);
+      localGeos.push(rectProgGeo);
+      const rectProgMat = createRectProgressStripShader(rectHalfX, rectHalfZ);
+      localMats.push(rectProgMat);
+      state.rectProgressMat = rectProgMat;
+      const rectProgMesh = new THREE.Mesh(rectProgGeo, rectProgMat);
+      rectProgMesh.rotation.x = -Math.PI / 2;
+      rectProgMesh.position.y = 0.009;
+      root.add(rectProgMesh);
+
+      // Subtle amber glow boosts aligned directly over the Strider Gantry's 4 real corner bollards
+      const beaconGlowMat = new THREE.SpriteMaterial({
+        map: cache.softGlowTex,
+        color: 0xff9a28,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      localMats.push(beaconGlowMat);
+      const beaconSprites: THREE.Sprite[] = [];
+      const cornerCoords: [number, number][] = [
+        [-0.983, -0.864],
+        [ 0.983, -0.864],
+        [-0.983,  0.864],
+        [ 0.983,  0.864],
+      ];
+      for (const [bx, bz] of cornerCoords) {
+        const glow = new THREE.Sprite(beaconGlowMat);
+        glow.position.set(bx, 0.048, bz);
+        glow.scale.setScalar(0.26);
+        root.add(glow);
+        beaconSprites.push(glow);
+      }
+      state.beaconSprites = beaconSprites;
+
+      // 5 sleek queue LED pips tucked along the front steel grate curb
+      const pipMat = new THREE.MeshBasicMaterial({ color: 0xff9d2e });
+      localMats.push(pipMat);
+      for (let i = 0; i < 5; i++) {
+        const pip = new THREE.Mesh(cache.pipBoxGeo, pipMat);
+        pip.scale.set(0.065, 0.020, 0.028);
+        pip.position.set((i - 2) * 0.11, 0.016, rectHalfZ + 0.045);
+        pip.visible = false;
+        root.add(pip);
+        state.queuePips.push(pip);
+      }
+    } else {
     const gunmetalMat = new THREE.MeshStandardMaterial({
       color: 0x46484b,
       roughness: 0.66,
@@ -1404,6 +1607,8 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     }
     state.arms = arms;
 
+    }
+
     // Tight glowing orange-hot weld seam belt hugging torso during mid-assembly (p > 0.35)
     const seamGeo = new THREE.TorusGeometry(targetW * 0.135, 0.013, 8, 32);
     seamGeo.rotateX(Math.PI / 2);
@@ -1447,12 +1652,17 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     state.sparkSeeds = sparkSeeds;
 
     // Hydraulic Floor Exhaust Grates + Wispy White Steam Plumes (p >= 0.94)
+    if (!isEmbeddedGantry) {
+      const ventDarkMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.64, metalness: 0.48 });
+      localMats.push(ventDarkMat);
     const ventGeo = new THREE.BoxGeometry(0.16, 0.04, 0.12);
     localGeos.push(ventGeo);
     for (const side of [-1, 1]) {
-      const vent = new THREE.Mesh(ventGeo, darkSteelMat);
+      const vent = new THREE.Mesh(ventGeo, ventDarkMat);
       vent.position.set(side * padR * 0.74, 0.055, 0.06);
       root.add(vent);
+    }
+
     }
 
     const steamCount = 20;
@@ -1923,6 +2133,7 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
   return {
     kind: unitKind,
     style,
+    embeddedGantry: state.embeddedGantry,
     root,
     solidModel,
     upperModel,
@@ -2004,6 +2215,16 @@ export function updateUnitConstructionRig(
       st.progressRingMat.uniforms.uProgress.value = p;
       st.progressRingMat.uniforms.uTime.value = elapsedSec;
     }
+    if (st.rectProgressMat) {
+      st.rectProgressMat.uniforms.uProgress.value = p;
+      st.rectProgressMat.uniforms.uTime.value = elapsedSec;
+    }
+    if (st.underGrateMat) {
+      const fadeIn = Math.min(1, p / 0.08);
+      const fadeOut = p > 0.94 ? Math.max(0, (1.0 - p) / 0.06) : 1.0;
+      st.underGrateMat.uniforms.uTime.value = elapsedSec;
+      st.underGrateMat.uniforms.uIntensity.value = fadeIn * (0.65 + 0.35 * fadeOut);
+    }
 
     const weldingActive = p > 0.04 && p < 0.94;
     const retractT = p >= 0.91 ? Math.min(1, (p - 0.91) / 0.05) : 0;
@@ -2077,8 +2298,9 @@ export function updateUnitConstructionRig(
         const side = st.steamSeeds[i * 3 + 0];
         const phase = (st.steamSeeds[i * 3 + 1] + elapsedSec * 0.58) % 1.0;
         const drift = st.steamSeeds[i * 3 + 2];
+        const ventX = st.embeddedGantry ? 0.84 : padR * 0.74;
         sp.position.set(
-          side * padR * 0.74 + drift * phase * 1.1 + side * phase * 0.05,
+          side * ventX + drift * phase * 1.1 + side * phase * 0.05,
           0.08 + phase * rig.modelHeight * 0.62,
           0.06 + Math.sin(elapsedSec * 2.5 + i) * 0.03 * phase,
         );
