@@ -22,6 +22,12 @@ function nextFrame(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  if (new URLSearchParams(window.location.search).has('constructionPreview')) {
+    const { runConstructionPreviewMode } = await import('./constructionPreview');
+    await runConstructionPreviewMode();
+    return;
+  }
+
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
   const hpLayer = document.getElementById('hp-layer') as HTMLDivElement;
   const selBox = document.getElementById('selection-box') as HTMLDivElement;
