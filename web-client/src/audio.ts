@@ -97,6 +97,10 @@ export class SoundEngine {
         if (!this.canPlay('obelisk_beam', 55)) return;
         this.playTone(t, 'sine', 980, 220, 0.12, 0.18);
         this.playTone(t, 'triangle', 1480, 420, 0.08, 0.10);
+      } else if (kind === UnitKind.SanctumWarden) {
+        if (!this.canPlay('warden_pulse', 48)) return;
+        this.playTone(t, 'sine', 620, 180, 0.10, 0.16);
+        this.playTone(t, 'triangle', 1240, 360, 0.07, 0.09);
       } else if (
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||

@@ -13,6 +13,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.Tessera]: 1.02,
   [UnitKind.NaniteWeaver]: 1.42,
   [UnitKind.PrismObelisk]: 1.22,
+  [UnitKind.SanctumWarden]: 1.82,
   [UnitKind.RazorMite]: 0.42,
   [UnitKind.NyxLasher]: 0.74,
   [UnitKind.VesperSlinger]: 1.0,
@@ -33,6 +34,7 @@ export function attackStyleForKind(kind: number): AttackStyle {
     kind === UnitKind.Tessera ||
     kind === UnitKind.NaniteWeaver ||
     kind === UnitKind.PrismObelisk ||
+    kind === UnitKind.SanctumWarden ||
     kind === UnitKind.VesperSlinger
   ) {
     return 'hover';
@@ -128,6 +130,7 @@ export function factionForUnitKind(kind: number): number {
     kind === UnitKind.NaniteWeaver ||
     kind === UnitKind.RazorMite ||
     kind === UnitKind.PrismObelisk ||
+    kind === UnitKind.SanctumWarden ||
     kind === UnitKind.FabricatorDrone
   ) {
     return Faction.Axiom;
@@ -152,6 +155,7 @@ export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Tessera]: '/assets/models/axiom_tessera.glb',
   [UnitKind.NaniteWeaver]: '/assets/models/axiom_weaver.glb',
   [UnitKind.PrismObelisk]: '/assets/models/axiom_obelisk.glb',
+  [UnitKind.SanctumWarden]: '/assets/models/axiom_warden.glb',
   [UnitKind.RazorMite]: '/assets/models/axiom_mite.glb',
   [UnitKind.NyxLasher]: '/assets/models/xenovir_nyx.glb',
   [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper.glb',
@@ -286,7 +290,7 @@ export const HARVEST_MODEL_PATHS: Record<string, string> = {
 
 export const FACTION_UNIT_KINDS: Record<number, number[]> = {
   [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.Vulcan, UnitKind.Argus, UnitKind.ScavengerRig],
-  [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.PrismObelisk, UnitKind.RazorMite, UnitKind.FabricatorDrone],
+  [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.PrismObelisk, UnitKind.SanctumWarden, UnitKind.RazorMite, UnitKind.FabricatorDrone],
   [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.SporeForager],
 };
 

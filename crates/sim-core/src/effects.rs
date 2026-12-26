@@ -311,6 +311,7 @@ pub fn zone_kind_name(k: ZoneKind) -> &'static str {
         ZoneKind::PhalanxAura => "PhalanxAura",
         ZoneKind::RelayAura => "RelayAura",
         ZoneKind::FaradayAura => "FaradayAura",
+        ZoneKind::SanctuaryAura => "SanctuaryAura",
     }
 }
 
@@ -320,6 +321,7 @@ pub fn parse_zone_kind(s: &str) -> Option<ZoneKind> {
         "PhalanxAura" => Some(ZoneKind::PhalanxAura),
         "RelayAura" => Some(ZoneKind::RelayAura),
         "FaradayAura" => Some(ZoneKind::FaradayAura),
+        "SanctuaryAura" => Some(ZoneKind::SanctuaryAura),
         _ => None,
     }
 }

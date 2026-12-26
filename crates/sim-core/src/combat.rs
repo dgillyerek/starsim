@@ -52,7 +52,7 @@ pub fn step_combat_and_orders(
 ) {
     let n = units.len();
 
-    // 0. Update GroundZones & per-unit aura flags (BioBloom, PhalanxAura, RelayAura, FaradayAura)
+    // 0. Update GroundZones & per-unit aura flags (BioBloom, PhalanxAura, RelayAura, FaradayAura, SanctuaryAura)
     zones.retain_mut(|z| {
         if z.ticks_left <= 1 {
             false
@@ -68,6 +68,7 @@ pub fn step_combat_and_orders(
         u.in_phalanx_aura = false;
         u.in_relay_aura = false;
         u.in_faraday_aura = false;
+        u.in_sanctuary_aura = false;
     }
 
     for z in zones.iter() {
@@ -101,6 +102,11 @@ pub fn step_combat_and_orders(
                     ZoneKind::FaradayAura => {
                         if u.team == z.team {
                             u.in_faraday_aura = true;
+                        }
+                    }
+                    ZoneKind::SanctuaryAura => {
+                        if u.team == z.team && u.faction == Faction::Axiom {
+                            u.in_sanctuary_aura = true;
                         }
                     }
                 }
@@ -240,15 +246,30 @@ pub fn step_combat_and_orders(
                     ticks_left: 16,
                 });
             }
+            if units[i].kind == UnitKind::SanctumWarden && units[i].buff_ticks > 0 {
+                zones.push(GroundZone {
+                    kind: ZoneKind::SanctuaryAura,
+                    team: units[i].team,
+                    x: units[i].x,
+                    y: units[i].y,
+                    z: units[i].z,
+                    radius: Fx::from_ratio(36, 10),
+                    ticks_left: 16,
+                });
+            }
         }
 
-        // Shield regen (boosted by RelayAura and Axiom Mesh-Links!)
+        // Shield regen (boosted by RelayAura, SanctuaryAura, and Axiom Mesh-Links!)
         let max_shield = units[i].kind.stats().max_shield;
         if max_shield.0 > 0 {
             if units[i].shield_regen_delay > 0 {
                 units[i].shield_regen_delay -= 1;
             } else if units[i].shield < max_shield {
-                let rate = if units[i].in_relay_aura { 6 } else { 2 };
+                let rate = if units[i].in_relay_aura || units[i].in_sanctuary_aura {
+                    6
+                } else {
+                    2
+                };
                 units[i].shield = units[i]
                     .shield
                     .add(Fx::from_ratio(rate, 60))
@@ -1118,6 +1139,9 @@ pub fn apply_damage(
         mod_dmg = mod_dmg.mul(Fx::from_ratio(55, 100));
     } else if u.in_phalanx_aura {
         mod_dmg = mod_dmg.mul(Fx::from_ratio(72, 100));
+    }
+    if u.in_sanctuary_aura {
+        mod_dmg = mod_dmg.mul(Fx::from_ratio(70, 100)); // Harmonic Sanctuary absorbs incoming fire
     }
 
     let mut rem = mod_dmg;

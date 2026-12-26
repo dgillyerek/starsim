@@ -1140,3 +1140,50 @@ use crate::*;
             BuildingKind::SingularityForge
         );
     }
+
+    #[test]
+    fn test_singularity_forge_trains_sanctum_warden() {
+        let mut sim = Simulation::new(1, 0, 809);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 200;
+        let forge_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
+            .expect("Axiom starts with a Singularity Forge")
+            .id;
+        let compiler_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+            .expect("Axiom starts with a Chassis Compiler")
+            .id;
+
+        assert!(sim.cmd_train_at(0, UnitKind::SanctumWarden as u8, forge_id));
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::SanctumWarden as u8, compiler_id),
+            "Sanctum Warden must not queue on the Chassis Compiler while the Forge is alive"
+        );
+        assert!(
+            sim.cmd_train(0, UnitKind::SanctumWarden as u8),
+            "global train should route Sanctum Warden onto the Singularity Forge"
+        );
+
+        let forge = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == forge_id)
+            .unwrap();
+        assert_eq!(forge.train_queue[0], UnitKind::SanctumWarden);
+        assert!(forge.train_queue.iter().any(|k| *k == UnitKind::SanctumWarden));
+        assert_eq!(
+            BuildingKind::producer_for(Faction::Axiom, UnitKind::SanctumWarden),
+            BuildingKind::SingularityForge
+        );
+        assert_eq!(UnitKind::SanctumWarden.cost().alloy, 140);
+        assert_eq!(UnitKind::SanctumWarden.cost().flux, 80);
+        assert_eq!(UnitKind::SanctumWarden.cost().resonance, 55);
+        assert_eq!(UnitKind::SanctumWarden.cost().train_ticks, 420);
+        assert_eq!(UnitKind::SanctumWarden.supply_cost(), 4);
+    }

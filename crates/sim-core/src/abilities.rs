@@ -241,6 +241,52 @@ impl Simulation {
                     });
                 }
 
+                // Axiom Sanctum Warden: Harmonic Sanctuary (absorb fire + share shield charge)
+                UnitKind::SanctumWarden => {
+                    let ux = self.units[idx].x;
+                    let uy = self.units[idx].y;
+                    let uz = self.units[idx].z;
+                    let aura_r = Fx::from_ratio(36, 10);
+                    {
+                        let u = &mut self.units[idx];
+                        u.buff_ticks = 300;
+                        u.ability_cooldown = cd;
+                        let max_s = u.kind.stats().max_shield;
+                        u.shield = u.shield.add(Fx::from_int(24)).min(max_s);
+                    }
+                    self.zones.push(GroundZone {
+                        kind: ZoneKind::SanctuaryAura,
+                        team,
+                        x: ux,
+                        y: uy,
+                        z: uz,
+                        radius: aura_r,
+                        ticks_left: 300,
+                    });
+                    for ally in self.units.iter_mut() {
+                        if !ally.alive || ally.team != team || ally.faction != Faction::Axiom {
+                            continue;
+                        }
+                        if Fx::within_dist(ally.x.sub(ux), ally.y.sub(uy), aura_r) {
+                            let max_s = ally.kind.stats().max_shield;
+                            if max_s.0 > 0 {
+                                ally.shield = ally.shield.add(Fx::from_int(18)).min(max_s);
+                            }
+                            ally.in_sanctuary_aura = true;
+                        }
+                    }
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::DashOrBuff,
+                        team,
+                        x: ux,
+                        y: uy,
+                        tx: ux,
+                        ty: uy,
+                        radius: aura_r,
+                        value: Fx::from_int(8),
+                    });
+                }
+
                 // Axiom NaniteWeaver: EMP Pulse (strips shields & silences enemy buffs/abilities)
                 UnitKind::NaniteWeaver => {
                     let ux = self.units[idx].x;

@@ -217,6 +217,12 @@ export class VfxSystem {
           this.spawnLightningArc(x, z0 + 1.22, y, tx, z1 + 0.5, ty, 0x9af8ff, 0.16);
           this.spawnHexRipple(tx, z1 + 0.2, ty, 0.72, 0x52f4ff, 0.2);
           this.triggerLight(x, z0 + 1.4, y, 0x52f4ff, 3.2, 0.12);
+        } else if (uk === UnitKind.SanctumWarden) {
+          this.spawnFlashSprite(x, z0 + 0.62, y, 0xdffaff, 0.28, 1.15, 0.11);
+          this.spawnHexRipple(x, z0 + 0.18, y, 0.92, 0x52f4ff, 0.22);
+          this.spawnLightningArc(x, z0 + 0.48, y, tx, z1 + 0.5, ty, 0x9af8ff, 0.14);
+          this.spawnHexRipple(tx, z1 + 0.16, ty, 0.64, 0x62f4ff, 0.18);
+          this.triggerLight(x, z0 + 0.7, y, 0x52f4ff, 2.8, 0.11);
         } else if (faction === Faction.Axiom) {
           this.spawnFlashSprite(x, z0 + 0.72, y, 0x9af8ff, 0.24, 1.05, 0.11);
           this.spawnHexRipple(x, z0 + 0.45, y, 0.68, 0x52f4ff, 0.18);
@@ -299,7 +305,7 @@ export class VfxSystem {
       } else if (kind === SimEventKind.UnitDied) {
         const diedKind = Math.round(data[off + 7] ?? -1);
         const faction =
-          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.PrismObelisk
+          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.SanctumWarden
             ? factionForUnitKind(diedKind)
             : this.factionForTeam(team);
         this.spawnFactionDeath(faction, x, tx, y, rad);

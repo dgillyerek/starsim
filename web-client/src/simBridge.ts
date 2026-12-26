@@ -27,6 +27,7 @@ export const UnitKind = {
   NaniteWeaver: 5,
   RazorMite: 6,
   PrismObelisk: 15,
+  SanctumWarden: 16,
   NyxLasher: 7,
   VesperSlinger: 8,
   MawLeviathan: 9,
@@ -73,7 +74,7 @@ export function producerKindForUnit(faction: number, unitKind: number): number {
       : BuildingKind.DropArmory;
   }
   if (faction === Faction.Axiom) {
-    return unitKind === UnitKind.NaniteWeaver || unitKind === UnitKind.PrismObelisk
+    return unitKind === UnitKind.NaniteWeaver || unitKind === UnitKind.PrismObelisk || unitKind === UnitKind.SanctumWarden
       ? BuildingKind.SingularityForge
       : BuildingKind.ChassisCompiler;
   }
@@ -166,6 +167,7 @@ export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
     { kind: UnitKind.Tessera, name: 'Tessera', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
     { kind: UnitKind.NaniteWeaver, name: 'Nanite Weaver', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
     { kind: UnitKind.PrismObelisk, name: 'Prism Obelisk', hotkey: '5', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.SanctumWarden, name: 'Sanctum Warden', hotkey: '6', alloy: 140, flux: 80, resonance: 55 },
   ],
   [Faction.Xenovir]: [
     { kind: UnitKind.SporeForager, name: 'Spore Forager', hotkey: '1', alloy: 50, flux: 0, resonance: 0 },
@@ -180,6 +182,7 @@ export const ZoneKind = {
   PhalanxAura: 1,
   RelayAura: 2,
   FaradayAura: 3,
+  SanctuaryAura: 4,
 } as const;
 
 export const SimEventKind = {

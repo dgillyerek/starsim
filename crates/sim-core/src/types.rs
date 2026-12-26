@@ -57,6 +57,8 @@ pub enum UnitKind {
     RazorMite = 6,
     /// T3 vertical tri-stave anti-armor focusing spire trained at the Singularity Forge.
     PrismObelisk = 15,
+    /// T3 floating hexagonal shield-petal Mesh-Link anchor trained at the Singularity Forge.
+    SanctumWarden = 16,
     // The Xenovir (Deep-Space Aliens)
     NyxLasher = 7,
     VesperSlinger = 8,
@@ -88,6 +90,7 @@ impl UnitKind {
             5 => Some(Self::NaniteWeaver),
             6 => Some(Self::RazorMite),
             15 => Some(Self::PrismObelisk),
+            16 => Some(Self::SanctumWarden),
             7 => Some(Self::NyxLasher),
             8 => Some(Self::VesperSlinger),
             9 => Some(Self::MawLeviathan),
@@ -111,6 +114,7 @@ impl UnitKind {
             | Self::NaniteWeaver
             | Self::RazorMite
             | Self::PrismObelisk
+            | Self::SanctumWarden
             | Self::FabricatorDrone => Faction::Axiom,
             Self::NyxLasher | Self::VesperSlinger | Self::MawLeviathan | Self::SporeForager => {
                 Faction::Xenovir
@@ -125,6 +129,7 @@ impl UnitKind {
                 | Self::Tessera
                 | Self::NaniteWeaver
                 | Self::PrismObelisk
+                | Self::SanctumWarden
                 | Self::VesperSlinger
                 | Self::FabricatorDrone
         )
@@ -165,6 +170,7 @@ impl UnitKind {
                 Self::Tessera,
                 Self::NaniteWeaver,
                 Self::PrismObelisk,
+                Self::SanctumWarden,
             ],
             Faction::Xenovir => &[
                 Self::SporeForager,
@@ -182,7 +188,10 @@ impl UnitKind {
 
     /// T3 Singularity Forge combat constructs.
     pub const fn is_axiom_forge_unit(self) -> bool {
-        matches!(self, Self::NaniteWeaver | Self::PrismObelisk)
+        matches!(
+            self,
+            Self::NaniteWeaver | Self::PrismObelisk | Self::SanctumWarden
+        )
     }
 
     pub const fn cost(self) -> UnitCost {
@@ -210,6 +219,7 @@ impl UnitKind {
             | Self::Argus
             | Self::NaniteWeaver
             | Self::PrismObelisk
+            | Self::SanctumWarden
             | Self::MawLeviathan => UnitCost {
                 alloy: 140,
                 flux: 80,
@@ -236,6 +246,7 @@ impl UnitKind {
             | Self::Argus
             | Self::NaniteWeaver
             | Self::PrismObelisk
+            | Self::SanctumWarden
             | Self::MawLeviathan => 4,
         }
     }
@@ -423,6 +434,26 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 900,
                 ability_cooldown_ticks: 540, // 9s Refraction Beam
+                can_stack: false,
+            },
+            UnitKind::SanctumWarden => UnitStats {
+                max_hp: Fx::from_int(155),
+                max_shield: Fx::from_int(145),
+                armor: Fx::from_int(2),
+                speed: Fx::from_ratio(240, 100), // 2.40 u/s wide hovering citadel
+                radius: Fx::from_ratio(78, 100), // 0.78 — wide hexagonal chassis
+                range: Fx::from_ratio(68, 10),   // 6.8 harmonic pulse
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_int(10),
+                damage: Fx::from_int(12),
+                splash_radius: Fx::from_ratio(70, 100), // 0.70 harmonic ripple
+                damage_point: 3,
+                backswing: 11,
+                cooldown: 52, // 0.87s pulse cycle
+                projectile_speed: Fx::from_int(32),
+                accel_ticks: 2,
+                turn_per_tick: 780,
+                ability_cooldown_ticks: 600, // 10s Harmonic Sanctuary
                 can_stack: false,
             },
             UnitKind::RazorMite => UnitStats {
@@ -678,7 +709,7 @@ pub enum BuildingKind {
     StriderGantry = 4,
     /// Axiom T1/T2 production: Vector Drone + Tessera.
     ChassisCompiler = 5,
-    /// Axiom T3 production: Nanite Weaver, Prism Obelisk.
+    /// Axiom T3 production: Nanite Weaver, Prism Obelisk, Sanctum Warden.
     SingularityForge = 6,
     /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
     GestationPolyp = 7,
@@ -1115,6 +1146,7 @@ pub struct Unit {
     pub in_phalanx_aura: bool,
     pub in_relay_aura: bool,
     pub in_faraday_aura: bool,
+    pub in_sanctuary_aura: bool,
     pub alive: bool,
     pub leash_x: Fx,
     pub leash_y: Fx,
@@ -1187,6 +1219,7 @@ impl Unit {
             in_phalanx_aura: false,
             in_relay_aura: false,
             in_faraday_aura: false,
+            in_sanctuary_aura: false,
             alive: true,
             leash_x: x,
             leash_y: y,
@@ -1335,6 +1368,7 @@ pub enum ZoneKind {
     PhalanxAura = 1,
     RelayAura = 2,
     FaradayAura = 3,
+    SanctuaryAura = 4,
 }
 
 #[derive(Copy, Clone, Debug)]

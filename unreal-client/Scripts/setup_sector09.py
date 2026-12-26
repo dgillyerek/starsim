@@ -22,6 +22,7 @@ UNIT_NAMES = [
     (13, "vanguard_vulcan"),
     (14, "vanguard_argus"),
     (15, "axiom_obelisk"),
+    (16, "axiom_warden"),
 ]
 
 # BuildingKind -> normalized faction production GLBs.
