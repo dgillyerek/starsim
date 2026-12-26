@@ -28,7 +28,7 @@
 
 ---
 
-## 2. Factions, Unit Kinds (`0..14`), 3-Resource Economy & Showcase Level
+## 2. Factions, Unit Kinds (`0..15`), 3-Resource Economy & Showcase Level
 
 ### Three Original Futuristic Factions & Complete Unit Table (`60 Hz` Simulation)
 > *Fire Rate = `60 / cooldown`, Base DPS = `Damage × Fire Rate`. High ground grants **`+1.25` range**.*
@@ -52,6 +52,7 @@
 | `3` | **Vector Drone** | T1 Core | 45 / 45 | 0 | 7 *(+3 ≥3 links)* | 0.63s (1.58/s) | 11.1 | 6.0 | 3.65 | Hover | 65A | 3.5s | `axiom_vector` | **Overclock Sync** (`8s` CD): `+18` shield + 3s buff |
 | `4` | **Tessera** | T2 Tech | 100 / 110 | 1 | 15 *(+4 Relay)* | 0.87s (1.15/s) | 17.3 | 6.5 *(8.5 Relay)* | 3.30 | Hover | 95A 45F | 5.0s | `axiom_tessera` | **Form Shift** (`3s` CD): Relay mode (`+2.0` rng, `+4` dmg, `+18%` ROF, `4.2u` shield aura) |
 | `5` | **Nanite Weaver** | T3 Elite | 110 / 90 | 1 | 8 | 0.73s (1.36/s) | 10.9 *(+Mites)* | 6.2 | 2.70 | Hover | 140A 80F 55R | 7.0s | `axiom_weaver` | **EMP Pulse** (`9s` CD): `3.6u` `-65` shields & `3.5s` silence; auto-prints Mites (`3.5s`) |
+| `15` | **Prism Obelisk** | T3 Anti-Armor | 100 / 115 | 1 | 22 *(0.95 splash)* | 1.07s (0.94/s) | 20.6 *(AoE)* | 9.6 | 2.55 | Hover | 140A 80F 55R | 7.0s | `axiom_obelisk` | **Refraction Beam** (`9s` CD): escalating focus, `+47%` ROF, `+0.55` splash, armor/carapace melt (4s) |
 | `6` | **Razor-Mite** | Fabricated | 22 / 10 | 0 | 5 | 0.47s (2.14/s) | 10.7 | 0.65 *(melee)* | 4.90 | Ground | Free *(Weaver)* | Auto | `axiom_mite` | Autonomous micro swarm drone (cap 24/team) |
 
 #### The Xenovir (`2`, Deep-Space Aliens)
@@ -70,7 +71,7 @@
   - **Plasma Flux (`Flux`)** — high-energy vent fuel for T2/T3 units and upgrades. Normalized GLB: `resource_plasma_flux`.
   - **Resonance Crystal (`Resonance`)** — contested Relay shards for T3 elites and all global tech upgrades. Normalized GLB: `resource_resonance_crystal`.
   - Normalized resource GLBs are grounded at `Y=0`, centered on X/Z, and scale by `resource.radius` (extent `2.0`). Web client adds subtle plasma vapor over Flux vents.
-- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue; trains faction harvesters), **Vanguard Drop Armory** (`1100 HP`, T1 Ranger + T2 Aegis), **Vanguard Strider Gantry** (`1300 HP`, T3 Valkyrie + Vulcan + Argus), **Axiom Chassis Compiler** (`1100 HP / 280 Shd`, T1 Vector Drone + T2 Tessera), **Axiom Singularity Forge** (`1300 HP / 320 Shd`, T3 Nanite Weaver), **Xenovir Chitin Gestation Polyp** (`1100 HP`, T1 Nyx Lasher + T2 Vesper Slinger), **Xenovir Abyssal Chrysalis Pit** (`1300 HP`, T3 Maw Leviathan), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom). Normalized building GLBs (Vanguard `vanguard_hq_ares_lander` / `vanguard_t12_drop_armory` / `vanguard_t3_strider_gantry`; Axiom `axiom_hq_consensus_spire` / `axiom_t12_chassis_compiler` / `axiom_t3_singularity_forge`; Xenovir `xenovir_hq_brood_ark` / `xenovir_t12_gestation_polyp` / `xenovir_t3_chrysalis_pit`) are grounded at `Y=0`, face `+X`, and scale by `building.radius` (extent `2.0`). If a T1/T2 or T3 production building is destroyed, training falls back to Command HQ.
+- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue; trains faction harvesters), **Vanguard Drop Armory** (`1100 HP`, T1 Ranger + T2 Aegis), **Vanguard Strider Gantry** (`1300 HP`, T3 Valkyrie + Vulcan + Argus), **Axiom Chassis Compiler** (`1100 HP / 280 Shd`, T1 Vector Drone + T2 Tessera), **Axiom Singularity Forge** (`1300 HP / 320 Shd`, T3 Nanite Weaver + Prism Obelisk), **Xenovir Chitin Gestation Polyp** (`1100 HP`, T1 Nyx Lasher + T2 Vesper Slinger), **Xenovir Abyssal Chrysalis Pit** (`1300 HP`, T3 Maw Leviathan), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom). Normalized building GLBs (Vanguard `vanguard_hq_ares_lander` / `vanguard_t12_drop_armory` / `vanguard_t3_strider_gantry`; Axiom `axiom_hq_consensus_spire` / `axiom_t12_chassis_compiler` / `axiom_t3_singularity_forge`; Xenovir `xenovir_hq_brood_ark` / `xenovir_t12_gestation_polyp` / `xenovir_t3_chrysalis_pit`) are grounded at `Y=0`, face `+X`, and scale by `building.radius` (extent `2.0`). If a T1/T2 or T3 production building is destroyed, training falls back to Command HQ.
 - **HQ Global Tech Upgrades (Lv 1–3, Cost `70A 45F 35R` × level):** **Weapons** (`+15%` DMG/lvl), **Armor** (`+1` flat armor/lvl), **Overdrive** (`+10%` speed & `-15%` ability CD/lvl).
 
 ### Showcase Level: `Sector 09 — Orbital Relay Basin` (`120 × 84` 1:1 Concept Layout)

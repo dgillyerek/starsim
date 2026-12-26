@@ -55,6 +55,8 @@ pub enum UnitKind {
     Tessera = 4,
     NaniteWeaver = 5,
     RazorMite = 6,
+    /// T3 vertical tri-stave anti-armor focusing spire trained at the Singularity Forge.
+    PrismObelisk = 15,
     // The Xenovir (Deep-Space Aliens)
     NyxLasher = 7,
     VesperSlinger = 8,
@@ -85,6 +87,7 @@ impl UnitKind {
             4 => Some(Self::Tessera),
             5 => Some(Self::NaniteWeaver),
             6 => Some(Self::RazorMite),
+            15 => Some(Self::PrismObelisk),
             7 => Some(Self::NyxLasher),
             8 => Some(Self::VesperSlinger),
             9 => Some(Self::MawLeviathan),
@@ -107,6 +110,7 @@ impl UnitKind {
             | Self::Tessera
             | Self::NaniteWeaver
             | Self::RazorMite
+            | Self::PrismObelisk
             | Self::FabricatorDrone => Faction::Axiom,
             Self::NyxLasher | Self::VesperSlinger | Self::MawLeviathan | Self::SporeForager => {
                 Faction::Xenovir
@@ -120,6 +124,7 @@ impl UnitKind {
             Self::VectorDrone
                 | Self::Tessera
                 | Self::NaniteWeaver
+                | Self::PrismObelisk
                 | Self::VesperSlinger
                 | Self::FabricatorDrone
         )
@@ -159,6 +164,7 @@ impl UnitKind {
                 Self::VectorDrone,
                 Self::Tessera,
                 Self::NaniteWeaver,
+                Self::PrismObelisk,
             ],
             Faction::Xenovir => &[
                 Self::SporeForager,
@@ -172,6 +178,11 @@ impl UnitKind {
     /// T3 Strider Gantry combat walkers.
     pub const fn is_vanguard_strider(self) -> bool {
         matches!(self, Self::Valkyrie | Self::Vulcan | Self::Argus)
+    }
+
+    /// T3 Singularity Forge combat constructs.
+    pub const fn is_axiom_forge_unit(self) -> bool {
+        matches!(self, Self::NaniteWeaver | Self::PrismObelisk)
     }
 
     pub const fn cost(self) -> UnitCost {
@@ -198,6 +209,7 @@ impl UnitKind {
             | Self::Vulcan
             | Self::Argus
             | Self::NaniteWeaver
+            | Self::PrismObelisk
             | Self::MawLeviathan => UnitCost {
                 alloy: 140,
                 flux: 80,
@@ -223,6 +235,7 @@ impl UnitKind {
             | Self::Vulcan
             | Self::Argus
             | Self::NaniteWeaver
+            | Self::PrismObelisk
             | Self::MawLeviathan => 4,
         }
     }
@@ -390,6 +403,26 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 820,
                 ability_cooldown_ticks: 540, // 9s EMP Pulse
+                can_stack: false,
+            },
+            UnitKind::PrismObelisk => UnitStats {
+                max_hp: Fx::from_int(100),
+                max_shield: Fx::from_int(115),
+                armor: Fx::from_int(1),
+                speed: Fx::from_ratio(255, 100), // 2.55 u/s hovering focusing spire
+                radius: Fx::from_ratio(54, 100), // 0.54 — tall narrow tri-stave
+                range: Fx::from_ratio(96, 10),   // 9.6 refraction beam
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_ratio(118, 10),
+                damage: Fx::from_int(22),
+                splash_radius: Fx::from_ratio(95, 100), // 0.95 secondary refraction arcs
+                damage_point: 4,
+                backswing: 12,
+                cooldown: 64, // 1.07s beam cycle
+                projectile_speed: Fx::from_int(44),
+                accel_ticks: 2,
+                turn_per_tick: 900,
+                ability_cooldown_ticks: 540, // 9s Refraction Beam
                 can_stack: false,
             },
             UnitKind::RazorMite => UnitStats {
@@ -645,7 +678,7 @@ pub enum BuildingKind {
     StriderGantry = 4,
     /// Axiom T1/T2 production: Vector Drone + Tessera.
     ChassisCompiler = 5,
-    /// Axiom T3 production: Nanite Weaver.
+    /// Axiom T3 production: Nanite Weaver, Prism Obelisk.
     SingularityForge = 6,
     /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
     GestationPolyp = 7,
@@ -779,7 +812,7 @@ impl BuildingKind {
                 }
             }
             Faction::Axiom => {
-                if matches!(kind, UnitKind::NaniteWeaver) {
+                if kind.is_axiom_forge_unit() {
                     Self::SingularityForge
                 } else {
                     Self::ChassisCompiler
@@ -1237,6 +1270,9 @@ impl Unit {
         }
         if self.kind == UnitKind::Argus && self.buff_ticks > 0 {
             cd = (cd * 72) / 100; // Faraday Overdrive flak surge
+        }
+        if self.kind == UnitKind::PrismObelisk && self.buff_ticks > 0 {
+            cd = (cd * 68) / 100; // Refraction Beam cadence surge
         }
         cd.max(4) as u16
     }

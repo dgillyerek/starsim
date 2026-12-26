@@ -241,9 +241,9 @@ mod production;
     #[test]
     fn test_catalog_export_and_overlay_mod() {
         let mut cat = DataCatalog::default_catalog();
-        assert_eq!(cat.units.len(), 15);
+        assert_eq!(cat.units.len(), 16);
         assert_eq!(cat.buildings.len(), 9);
-        assert_eq!(cat.abilities.len(), 11);
+        assert_eq!(cat.abilities.len(), 12);
         let exported = cat.to_json();
         assert!(exported.contains("\"vanguard_ranger\""));
         assert!(exported.contains("\"Thruster Dash\""));
@@ -251,15 +251,15 @@ mod production;
         let overlay = r#"{
             "units": [
                 {"id": 0, "max_hp": 120, "damage": 14},
-                {"id": 15, "name": "Orbital Sniper", "faction": 0, "max_hp": 65, "damage": 40, "range": 12.5}
+                {"id": 16, "name": "Orbital Sniper", "faction": 0, "max_hp": 65, "damage": 40, "range": 12.5}
             ]
         }"#;
         cat.apply_overlay_json(overlay)
             .expect("overlay should parse");
         assert_eq!(cat.unit(0).unwrap().stats.max_hp, Fx::from_int(120));
         assert_eq!(cat.unit(0).unwrap().stats.damage, Fx::from_int(14));
-        assert_eq!(cat.unit(15).unwrap().name, "Orbital Sniper");
-        assert_eq!(cat.unit(15).unwrap().stats.range, Fx::from_ratio(125, 10));
+        assert_eq!(cat.unit(16).unwrap().name, "Orbital Sniper");
+        assert_eq!(cat.unit(16).unwrap().stats.range, Fx::from_ratio(125, 10));
         assert!(
             cat.unit(UnitKind::ScavengerRig as u16)
                 .unwrap()

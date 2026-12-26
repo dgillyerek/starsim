@@ -1,7 +1,7 @@
 //! Data-driven catalog replacing hardcoded unit/building/ability assumptions.
 //!
-//! `DataCatalog::default_catalog()` reproduces the exact current 15 units (`0..14`),
-//! 9 buildings (`0..8`), and 11 faction signature abilities as serializable data.
+//! `DataCatalog::default_catalog()` reproduces the exact current 16 units (`0..15`),
+//! 9 buildings (`0..8`), and 12 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
 use crate::effects::{BehaviorDef, EffectDef};
@@ -281,9 +281,30 @@ impl DataCatalog {
                     },
                 ]),
             },
+            // 11: Prism Obelisk — Refraction Beam
+            AbilityDef {
+                id: AbilityDefId(11),
+                name: "Refraction Beam".to_string(),
+                cooldown_ticks: 540,
+                effect: EffectDef::Composite(vec![
+                    EffectDef::ResetWeaponCooldown,
+                    EffectDef::ApplyBehavior {
+                        behavior: BehaviorDef {
+                            id: 7,
+                            duration_ticks: 240,
+                            speed_mult_pct: 100,
+                            rof_mult_pct: 68,
+                            damage_taken_pct: 100,
+                            silence: false,
+                            emit_zone: None,
+                            emit_zone_radius: Fx::ZERO,
+                        },
+                    },
+                ]),
+            },
         ];
 
-        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 15] = [
+        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 16] = [
             (UnitKind::Ranger, "Ranger", "vanguard_ranger", Some(0)),
             (UnitKind::Aegis, "Aegis Enforcer", "vanguard_aegis", Some(1)),
             (
@@ -348,6 +369,12 @@ impl DataCatalog {
                 "Argus Faraday Strider",
                 "vanguard_argus",
                 Some(10),
+            ),
+            (
+                UnitKind::PrismObelisk,
+                "Prism Obelisk",
+                "axiom_obelisk",
+                Some(11),
             ),
         ];
 

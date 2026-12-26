@@ -948,6 +948,7 @@ export class UnitManager {
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||
         kind === UnitKind.NaniteWeaver ||
+        kind === UnitKind.PrismObelisk ||
         kind === UnitKind.VesperSlinger ||
         kind === UnitKind.FabricatorDrone
           ? Math.sin(elapsedSec * 4.2 + id) * 0.04
@@ -1532,6 +1533,7 @@ export class UnitManager {
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||
         kind === UnitKind.NaniteWeaver ||
+        kind === UnitKind.PrismObelisk ||
         kind === UnitKind.RazorMite;
       const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99);
       const hpDom = this.getOrCreateHpBar(id, team, hasShield);

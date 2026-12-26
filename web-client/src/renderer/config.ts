@@ -12,6 +12,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.VectorDrone]: 0.78,
   [UnitKind.Tessera]: 1.02,
   [UnitKind.NaniteWeaver]: 1.42,
+  [UnitKind.PrismObelisk]: 1.22,
   [UnitKind.RazorMite]: 0.42,
   [UnitKind.NyxLasher]: 0.74,
   [UnitKind.VesperSlinger]: 1.0,
@@ -31,6 +32,7 @@ export function attackStyleForKind(kind: number): AttackStyle {
     kind === UnitKind.VectorDrone ||
     kind === UnitKind.Tessera ||
     kind === UnitKind.NaniteWeaver ||
+    kind === UnitKind.PrismObelisk ||
     kind === UnitKind.VesperSlinger
   ) {
     return 'hover';
@@ -120,7 +122,16 @@ export function factionForUnitKind(kind: number): number {
   ) {
     return Faction.Vanguard;
   }
-  if (kind <= UnitKind.RazorMite || kind === UnitKind.FabricatorDrone) return Faction.Axiom;
+  if (
+    kind === UnitKind.VectorDrone ||
+    kind === UnitKind.Tessera ||
+    kind === UnitKind.NaniteWeaver ||
+    kind === UnitKind.RazorMite ||
+    kind === UnitKind.PrismObelisk ||
+    kind === UnitKind.FabricatorDrone
+  ) {
+    return Faction.Axiom;
+  }
   return Faction.Xenovir;
 }
 
@@ -140,6 +151,7 @@ export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.VectorDrone]: '/assets/models/axiom_vector.glb',
   [UnitKind.Tessera]: '/assets/models/axiom_tessera.glb',
   [UnitKind.NaniteWeaver]: '/assets/models/axiom_weaver.glb',
+  [UnitKind.PrismObelisk]: '/assets/models/axiom_obelisk.glb',
   [UnitKind.RazorMite]: '/assets/models/axiom_mite.glb',
   [UnitKind.NyxLasher]: '/assets/models/xenovir_nyx.glb',
   [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper.glb',
@@ -274,7 +286,7 @@ export const HARVEST_MODEL_PATHS: Record<string, string> = {
 
 export const FACTION_UNIT_KINDS: Record<number, number[]> = {
   [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.Vulcan, UnitKind.Argus, UnitKind.ScavengerRig],
-  [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.RazorMite, UnitKind.FabricatorDrone],
+  [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.PrismObelisk, UnitKind.RazorMite, UnitKind.FabricatorDrone],
   [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.SporeForager],
 };
 

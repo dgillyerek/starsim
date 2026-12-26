@@ -775,6 +775,7 @@ const ABILITY_LABELS: Record<number, string> = {
   [UnitKind.VectorDrone]: 'Overclock Sync',
   [UnitKind.Tessera]: 'Form Shift',
   [UnitKind.NaniteWeaver]: 'EMP Pulse',
+  [UnitKind.PrismObelisk]: 'Refraction Beam',
   [UnitKind.NyxLasher]: 'Shadow Pounce',
   [UnitKind.VesperSlinger]: 'Spore Surge',
   [UnitKind.MawLeviathan]: 'Bio-Nova',

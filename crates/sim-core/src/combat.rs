@@ -181,6 +181,9 @@ pub fn step_combat_and_orders(
         }
         if units[i].buff_ticks > 0 {
             units[i].buff_ticks -= 1;
+            if units[i].buff_ticks == 0 && units[i].kind == UnitKind::PrismObelisk {
+                units[i].form_mode = 0;
+            }
         }
         if units[i].emp_silenced_ticks > 0 {
             units[i].emp_silenced_ticks -= 1;
@@ -657,6 +660,9 @@ pub fn step_combat_and_orders(
                         events,
                         &mut pending_hits,
                     );
+                    if units[i].kind == UnitKind::PrismObelisk && units[i].buff_ticks > 0 {
+                        units[i].form_mode = units[i].form_mode.saturating_add(1).min(4);
+                    }
                     units[i].weapon_cooldown = units[i].effective_cooldown();
                     units[i].attack_phase = if stats.backswing > 0 {
                         AttackPhase::Backswing {
@@ -747,6 +753,9 @@ pub fn step_combat_and_orders(
                                     value: dmg,
                                 });
                                 pending_building_hits.push((bi, dmg));
+                                if units[i].kind == UnitKind::PrismObelisk && units[i].buff_ticks > 0 {
+                                    units[i].form_mode = units[i].form_mode.saturating_add(1).min(4);
+                                }
                                 units[i].weapon_cooldown = units[i].effective_cooldown();
                                 units[i].attack_phase = if stats.backswing > 0 {
                                     AttackPhase::Backswing {
@@ -936,6 +945,10 @@ fn scaled_unit_damage(att: &Unit, economies: &[TeamEconomy]) -> Fx {
     if att.kind == UnitKind::Tessera && att.form_mode == 1 {
         dmg = dmg.add(Fx::from_int(4)); // Relay Disruptor Lance bonus
     }
+    if att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0 {
+        let stacks = att.form_mode.max(1) as i32;
+        dmg = dmg.add(Fx::from_int(3 * stacks)); // escalating Refraction Beam
+    }
     let w_lvl = economies[att.team as usize].weapon_level as i32;
     if w_lvl > 0 {
         dmg = dmg.mul(Fx::from_ratio(100 + w_lvl * 15, 100));
@@ -1050,6 +1063,8 @@ fn fire_weapon(
             damage: dmg,
             splash_radius: if att.kind == UnitKind::Vulcan && att.buff_ticks > 0 {
                 stats.splash_radius.add(Fx::from_ratio(6, 10))
+            } else if att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0 {
+                stats.splash_radius.add(Fx::from_ratio(55, 100))
             } else {
                 stats.splash_radius
             },
@@ -1075,6 +1090,14 @@ pub fn apply_damage(
     kill_counts: &mut [u32],
     attacker_id: u32,
 ) {
+    let refraction_melt = if attacker_id != 0 {
+        units.iter().find(|a| a.id == attacker_id).is_some_and(|att| {
+            att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0
+        })
+    } else {
+        false
+    };
+
     let u = &mut units[unit_idx];
     if !u.alive {
         return;
@@ -1085,6 +1108,12 @@ pub fn apply_damage(
 
     // Phalanx damage reduction (Aegis active or nearby Aegis Phalanx aura)
     let mut mod_dmg = raw_damage;
+    if refraction_melt {
+        let armored = u.kind.stats().armor.0 > 0 || u.faction == Faction::Xenovir;
+        if armored {
+            mod_dmg = mod_dmg.add(Fx::from_int(8)); // melt strider armor / Xenovir carapace
+        }
+    }
     if u.kind == UnitKind::Aegis && u.buff_ticks > 0 {
         mod_dmg = mod_dmg.mul(Fx::from_ratio(55, 100));
     } else if u.in_phalanx_aura {

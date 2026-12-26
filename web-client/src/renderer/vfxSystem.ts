@@ -211,6 +211,12 @@ export class VfxSystem {
           this.spawnTracer(x - 0.12, z0 + 0.7, y, tx, z1 + 0.5, ty, 0xffc45a, 0.08, 0.85);
           this.spawnTracer(x + 0.12, z0 + 0.7, y, tx, z1 + 0.5, ty, 0xffd27a, 0.08, 0.85);
           this.triggerLight(x, z0 + 0.85, y, 0xffc45a, 2.4, 0.07);
+        } else if (uk === UnitKind.PrismObelisk) {
+          this.spawnFlashSprite(x, z0 + 1.35, y, 0xdffaff, 0.32, 1.25, 0.12);
+          this.spawnTracer(x, z0 + 1.28, y, tx, z1 + 0.55, ty, 0x62f4ff, 0.16, 1.35);
+          this.spawnLightningArc(x, z0 + 1.22, y, tx, z1 + 0.5, ty, 0x9af8ff, 0.16);
+          this.spawnHexRipple(tx, z1 + 0.2, ty, 0.72, 0x52f4ff, 0.2);
+          this.triggerLight(x, z0 + 1.4, y, 0x52f4ff, 3.2, 0.12);
         } else if (faction === Faction.Axiom) {
           this.spawnFlashSprite(x, z0 + 0.72, y, 0x9af8ff, 0.24, 1.05, 0.11);
           this.spawnHexRipple(x, z0 + 0.45, y, 0.68, 0x52f4ff, 0.18);
@@ -293,7 +299,7 @@ export class VfxSystem {
       } else if (kind === SimEventKind.UnitDied) {
         const diedKind = Math.round(data[off + 7] ?? -1);
         const faction =
-          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.Argus
+          diedKind >= UnitKind.Ranger && diedKind <= UnitKind.PrismObelisk
             ? factionForUnitKind(diedKind)
             : this.factionForTeam(team);
         this.spawnFactionDeath(faction, x, tx, y, rad);

@@ -222,6 +222,25 @@ impl Simulation {
                     });
                 }
 
+                // Axiom Prism Obelisk: Refraction Beam (escalating anti-armor focus + splash arcs)
+                UnitKind::PrismObelisk => {
+                    let u = &mut self.units[idx];
+                    u.buff_ticks = 240;
+                    u.weapon_cooldown = 0;
+                    u.form_mode = 1;
+                    u.ability_cooldown = cd;
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::DashOrBuff,
+                        team,
+                        x: u.x,
+                        y: u.y,
+                        tx: u.x,
+                        ty: u.y,
+                        radius: Fx::from_ratio(18, 10),
+                        value: Fx::from_int(7),
+                    });
+                }
+
                 // Axiom NaniteWeaver: EMP Pulse (strips shields & silences enemy buffs/abilities)
                 UnitKind::NaniteWeaver => {
                     let ux = self.units[idx].x;
