@@ -224,9 +224,9 @@ use crate::*;
             1,
             "T1 Nyx Lasher should queue on the Gestation Polyp"
         );
-        sim.economies[0].alloy = 400;
-        sim.economies[0].flux = 200;
-        sim.economies[0].resonance = 80;
+        sim.economies[0].alloy = 600;
+        sim.economies[0].flux = 240;
+        sim.economies[0].resonance = 160;
         assert!(sim.cmd_train(0, UnitKind::MawLeviathan as u8));
         assert_eq!(
             sim.buildings
@@ -237,6 +237,17 @@ use crate::*;
                 .len(),
             1,
             "T3 Maw Leviathan should queue on the Chrysalis Pit"
+        );
+        assert!(sim.cmd_train(0, UnitKind::VeilCantor as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::ChrysalisPit && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            2,
+            "T3 Veil Cantor should queue on the Chrysalis Pit"
         );
         assert!(sim.cmd_train(0, UnitKind::SporeForager as u8));
         assert_eq!(
@@ -1186,4 +1197,47 @@ use crate::*;
         assert_eq!(UnitKind::SanctumWarden.cost().resonance, 55);
         assert_eq!(UnitKind::SanctumWarden.cost().train_ticks, 420);
         assert_eq!(UnitKind::SanctumWarden.supply_cost(), 4);
+    }
+
+    #[test]
+    fn test_chrysalis_pit_trains_veil_cantor() {
+        let mut sim = Simulation::new(2, 1, 810);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 200;
+        let pit_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::ChrysalisPit && b.team == 0)
+            .expect("Xenovir starts with a Chrysalis Pit")
+            .id;
+        let polyp_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::GestationPolyp && b.team == 0)
+            .expect("Xenovir starts with a Gestation Polyp")
+            .id;
+
+        assert!(sim.cmd_train_at(0, UnitKind::VeilCantor as u8, pit_id));
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::VeilCantor as u8, polyp_id),
+            "Veil Cantor must not queue on the Gestation Polyp while the Pit is alive"
+        );
+        assert!(
+            sim.cmd_train(0, UnitKind::VeilCantor as u8),
+            "global train should route Veil Cantor onto the Chrysalis Pit"
+        );
+
+        let pit = sim.buildings.iter().find(|b| b.id == pit_id).unwrap();
+        assert_eq!(pit.train_queue[0], UnitKind::VeilCantor);
+        assert!(pit.train_queue.iter().any(|k| *k == UnitKind::VeilCantor));
+        assert_eq!(
+            BuildingKind::producer_for(Faction::Xenovir, UnitKind::VeilCantor),
+            BuildingKind::ChrysalisPit
+        );
+        assert_eq!(UnitKind::VeilCantor.cost().alloy, 140);
+        assert_eq!(UnitKind::VeilCantor.cost().flux, 80);
+        assert_eq!(UnitKind::VeilCantor.cost().resonance, 55);
+        assert_eq!(UnitKind::VeilCantor.cost().train_ticks, 420);
+        assert_eq!(UnitKind::VeilCantor.supply_cost(), 4);
     }

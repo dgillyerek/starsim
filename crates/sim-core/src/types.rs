@@ -63,6 +63,8 @@ pub enum UnitKind {
     NyxLasher = 7,
     VesperSlinger = 8,
     MawLeviathan = 9,
+    /// T3 serpentine membrane-sail Bio-Choir support trained at the Chrysalis Pit.
+    VeilCantor = 17,
     // Faction Harvesters (Asymmetric 3-Resource Gatherers)
     ScavengerRig = 10,    // Vanguard: heavy armored shuttle mining rig
     FabricatorDrone = 11, // Axiom: hovering drone that deploys wireless Siphon Pylons
@@ -94,6 +96,7 @@ impl UnitKind {
             7 => Some(Self::NyxLasher),
             8 => Some(Self::VesperSlinger),
             9 => Some(Self::MawLeviathan),
+            17 => Some(Self::VeilCantor),
             10 => Some(Self::ScavengerRig),
             11 => Some(Self::FabricatorDrone),
             12 => Some(Self::SporeForager),
@@ -116,9 +119,11 @@ impl UnitKind {
             | Self::PrismObelisk
             | Self::SanctumWarden
             | Self::FabricatorDrone => Faction::Axiom,
-            Self::NyxLasher | Self::VesperSlinger | Self::MawLeviathan | Self::SporeForager => {
-                Faction::Xenovir
-            }
+            Self::NyxLasher
+            | Self::VesperSlinger
+            | Self::MawLeviathan
+            | Self::VeilCantor
+            | Self::SporeForager => Faction::Xenovir,
         }
     }
 
@@ -177,8 +182,14 @@ impl UnitKind {
                 Self::NyxLasher,
                 Self::VesperSlinger,
                 Self::MawLeviathan,
+                Self::VeilCantor,
             ],
         }
+    }
+
+    /// T3 Abyssal Chrysalis Pit combat organisms.
+    pub const fn is_xenovir_pit_unit(self) -> bool {
+        matches!(self, Self::MawLeviathan | Self::VeilCantor)
     }
 
     /// T3 Strider Gantry combat walkers.
@@ -220,7 +231,8 @@ impl UnitKind {
             | Self::NaniteWeaver
             | Self::PrismObelisk
             | Self::SanctumWarden
-            | Self::MawLeviathan => UnitCost {
+            | Self::MawLeviathan
+            | Self::VeilCantor => UnitCost {
                 alloy: 140,
                 flux: 80,
                 resonance: 55,
@@ -247,7 +259,8 @@ impl UnitKind {
             | Self::NaniteWeaver
             | Self::PrismObelisk
             | Self::SanctumWarden
-            | Self::MawLeviathan => 4,
+            | Self::MawLeviathan
+            | Self::VeilCantor => 4,
         }
     }
 
@@ -538,6 +551,26 @@ impl UnitKind {
                 ability_cooldown_ticks: 540, // 9s Bio-Nova
                 can_stack: false,
             },
+            UnitKind::VeilCantor => UnitStats {
+                max_hp: Fx::from_int(175),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(1),
+                speed: Fx::from_ratio(245, 100), // 2.45 u/s serpentine support
+                radius: Fx::from_ratio(70, 100), // 0.70 — coiled tendril-root footprint
+                range: Fx::from_ratio(64, 10),   // 6.4 harmonic choir pulse
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_ratio(95, 10),
+                damage: Fx::from_int(11),
+                splash_radius: Fx::from_ratio(85, 100), // 0.85 resonant splash
+                damage_point: 3,
+                backswing: 10,
+                cooldown: 48, // 0.80s pulse cycle
+                projectile_speed: Fx::from_int(28),
+                accel_ticks: 2,
+                turn_per_tick: 820,
+                ability_cooldown_ticks: 600, // 10s Choir Resonance
+                can_stack: false,
+            },
 
             // --- HARVESTERS ---
             UnitKind::ScavengerRig => UnitStats {
@@ -713,7 +746,7 @@ pub enum BuildingKind {
     SingularityForge = 6,
     /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
     GestationPolyp = 7,
-    /// Xenovir T3 production: Maw Leviathan.
+    /// Xenovir T3 production: Maw Leviathan, Veil Cantor.
     ChrysalisPit = 8,
 }
 
@@ -850,7 +883,7 @@ impl BuildingKind {
                 }
             }
             Faction::Xenovir => {
-                if matches!(kind, UnitKind::MawLeviathan) {
+                if kind.is_xenovir_pit_unit() {
                     Self::ChrysalisPit
                 } else {
                     Self::GestationPolyp

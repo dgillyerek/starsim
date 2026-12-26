@@ -18,6 +18,7 @@ export const UNIT_TARGET_WIDTH: Record<number, number> = {
   [UnitKind.NyxLasher]: 0.74,
   [UnitKind.VesperSlinger]: 1.0,
   [UnitKind.MawLeviathan]: 2.43,
+  [UnitKind.VeilCantor]: 1.78,
   [UnitKind.ScavengerRig]: 1.17,
   [UnitKind.FabricatorDrone]: 1.14,
   [UnitKind.SporeForager]: 1.17,
@@ -160,6 +161,7 @@ export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.NyxLasher]: '/assets/models/xenovir_nyx.glb',
   [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper.glb',
   [UnitKind.MawLeviathan]: '/assets/models/xenovir_maw.glb',
+  [UnitKind.VeilCantor]: '/assets/models/xenovir_cantor.glb',
   [UnitKind.ScavengerRig]: '/assets/models/vanguard_scavenger.glb',
   [UnitKind.FabricatorDrone]: '/assets/models/axiom_fabricator.glb',
   [UnitKind.SporeForager]: '/assets/models/xenovir_forager.glb',
@@ -291,7 +293,7 @@ export const HARVEST_MODEL_PATHS: Record<string, string> = {
 export const FACTION_UNIT_KINDS: Record<number, number[]> = {
   [Faction.Vanguard]: [UnitKind.Ranger, UnitKind.Aegis, UnitKind.Valkyrie, UnitKind.Vulcan, UnitKind.Argus, UnitKind.ScavengerRig],
   [Faction.Axiom]: [UnitKind.VectorDrone, UnitKind.Tessera, UnitKind.NaniteWeaver, UnitKind.PrismObelisk, UnitKind.SanctumWarden, UnitKind.RazorMite, UnitKind.FabricatorDrone],
-  [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.SporeForager],
+  [Faction.Xenovir]: [UnitKind.NyxLasher, UnitKind.VesperSlinger, UnitKind.MawLeviathan, UnitKind.VeilCantor, UnitKind.SporeForager],
 };
 
 export const FACTION_BUILDING_KEYS: Record<number, string[]> = {

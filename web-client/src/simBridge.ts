@@ -31,6 +31,7 @@ export const UnitKind = {
   NyxLasher: 7,
   VesperSlinger: 8,
   MawLeviathan: 9,
+  VeilCantor: 17,
   ScavengerRig: 10,
   FabricatorDrone: 11,
   SporeForager: 12,
@@ -78,7 +79,9 @@ export function producerKindForUnit(faction: number, unitKind: number): number {
       ? BuildingKind.SingularityForge
       : BuildingKind.ChassisCompiler;
   }
-  return unitKind === UnitKind.MawLeviathan ? BuildingKind.ChrysalisPit : BuildingKind.GestationPolyp;
+  return unitKind === UnitKind.MawLeviathan || unitKind === UnitKind.VeilCantor
+    ? BuildingKind.ChrysalisPit
+    : BuildingKind.GestationPolyp;
 }
 
 export function isConstructableBuilding(kind: number): boolean {
@@ -174,6 +177,7 @@ export const FACTION_ROSTERS: Record<number, TrainOption[]> = {
     { kind: UnitKind.NyxLasher, name: 'Nyx Lasher', hotkey: '2', alloy: 65, flux: 0, resonance: 0 },
     { kind: UnitKind.VesperSlinger, name: 'Vesper Slinger', hotkey: '3', alloy: 95, flux: 45, resonance: 0 },
     { kind: UnitKind.MawLeviathan, name: 'Maw Leviathan', hotkey: '4', alloy: 140, flux: 80, resonance: 55 },
+    { kind: UnitKind.VeilCantor, name: 'Veil Cantor', hotkey: '5', alloy: 140, flux: 80, resonance: 55 },
   ],
 };
 

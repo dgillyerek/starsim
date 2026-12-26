@@ -101,6 +101,10 @@ export class SoundEngine {
         if (!this.canPlay('warden_pulse', 48)) return;
         this.playTone(t, 'sine', 620, 180, 0.10, 0.16);
         this.playTone(t, 'triangle', 1240, 360, 0.07, 0.09);
+      } else if (kind === UnitKind.VeilCantor) {
+        if (!this.canPlay('cantor_choir', 52)) return;
+        this.playTone(t, 'sine', 540, 160, 0.12, 0.17);
+        this.playTone(t, 'triangle', 1080, 320, 0.08, 0.10);
       } else if (
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||

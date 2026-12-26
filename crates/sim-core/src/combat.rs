@@ -257,6 +257,17 @@ pub fn step_combat_and_orders(
                     ticks_left: 16,
                 });
             }
+            if units[i].kind == UnitKind::VeilCantor && units[i].buff_ticks > 0 {
+                zones.push(GroundZone {
+                    kind: ZoneKind::BioBloom,
+                    team: units[i].team,
+                    x: units[i].x,
+                    y: units[i].y,
+                    z: units[i].z,
+                    radius: Fx::from_ratio(36, 10),
+                    ticks_left: 16,
+                });
+            }
         }
 
         // Shield regen (boosted by RelayAura, SanctuaryAura, and Axiom Mesh-Links!)
@@ -281,6 +292,23 @@ pub fn step_combat_and_orders(
         if units[i].in_bloom {
             let max_hp = units[i].kind.stats().max_hp;
             units[i].hp = units[i].hp.add(Fx::from_ratio(3, 60)).min(max_hp);
+        }
+        if units[i].alive && units[i].faction == Faction::Xenovir {
+            let ux = units[i].x;
+            let uy = units[i].y;
+            let team = units[i].team;
+            let choir_r = Fx::from_ratio(36, 10);
+            let in_choir = units.iter().any(|c| {
+                c.alive
+                    && c.team == team
+                    && c.kind == UnitKind::VeilCantor
+                    && c.buff_ticks > 0
+                    && Fx::within_dist(c.x.sub(ux), c.y.sub(uy), choir_r)
+            });
+            if in_choir {
+                let max_hp = units[i].kind.stats().max_hp;
+                units[i].hp = units[i].hp.add(Fx::from_ratio(3, 60)).min(max_hp);
+            }
         }
         if units[i].in_enemy_bloom && tick % 15 == 0 {
             // 4 DPS -> 1 damage every 15 ticks

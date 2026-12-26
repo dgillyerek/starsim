@@ -1,7 +1,7 @@
 //! Data-driven catalog replacing hardcoded unit/building/ability assumptions.
 //!
-//! `DataCatalog::default_catalog()` reproduces the exact current 17 units (`0..16`),
-//! 9 buildings (`0..8`), and 13 faction signature abilities as serializable data.
+//! `DataCatalog::default_catalog()` reproduces the exact current 18 units (`0..17`),
+//! 9 buildings (`0..8`), and 14 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
 use crate::effects::{BehaviorDef, EffectDef};
@@ -328,9 +328,35 @@ impl DataCatalog {
                     },
                 ]),
             },
+            // 13: Veil Cantor — Choir Resonance
+            AbilityDef {
+                id: AbilityDefId(13),
+                name: "Choir Resonance".to_string(),
+                cooldown_ticks: 600,
+                effect: EffectDef::Composite(vec![
+                    EffectDef::CreateZone {
+                        kind: ZoneKind::BioBloom,
+                        radius: Fx::from_ratio(36, 10),
+                        duration_ticks: 300,
+                        clamp_range: Fx::ZERO,
+                    },
+                    EffectDef::ApplyBehavior {
+                        behavior: BehaviorDef {
+                            id: 9,
+                            duration_ticks: 300,
+                            speed_mult_pct: 100,
+                            rof_mult_pct: 100,
+                            damage_taken_pct: 100,
+                            silence: false,
+                            emit_zone: Some(ZoneKind::BioBloom),
+                            emit_zone_radius: Fx::from_ratio(36, 10),
+                        },
+                    },
+                ]),
+            },
         ];
 
-        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 17] = [
+        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 18] = [
             (UnitKind::Ranger, "Ranger", "vanguard_ranger", Some(0)),
             (UnitKind::Aegis, "Aegis Enforcer", "vanguard_aegis", Some(1)),
             (
@@ -407,6 +433,12 @@ impl DataCatalog {
                 "Sanctum Warden",
                 "axiom_warden",
                 Some(12),
+            ),
+            (
+                UnitKind::VeilCantor,
+                "Veil Cantor",
+                "xenovir_cantor",
+                Some(13),
             ),
         ];
 
