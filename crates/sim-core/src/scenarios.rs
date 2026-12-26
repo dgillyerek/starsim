@@ -579,7 +579,7 @@ pub fn step_ai_director(
             let desired = if harvester_count + queued_harvesters < 4 {
                 roster[0]
             } else if (tick / 60) % 5 == 0 {
-                t3_kind // T3 elite (Vanguard cycles Valkyrie / Vulcan / Argus; Axiom cycles Weaver / Obelisk)
+                t3_kind // T3 elite (Vanguard cycles Valkyrie / Vulcan / Argus; Axiom cycles Weaver / Obelisk / Warden)
             } else if (tick / 60) % 2 == 0 {
                 roster[2] // T2 tech
             } else {

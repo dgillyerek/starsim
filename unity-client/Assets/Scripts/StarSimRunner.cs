@@ -11,7 +11,7 @@ namespace StarSim
     {
         public uint playerFaction = 0; // 0=Vanguard, 1=Axiom, 2=Xenovir
         public uint enemyFaction = 2;
-        public GameObject[] unitPrefabs = new GameObject[16];
+        public GameObject[] unitPrefabs = new GameObject[17];
         /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry,
         /// 5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit.
         /// Vanguard: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
@@ -30,7 +30,7 @@ namespace StarSim
         {
             1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.464f,
             0.546f, 1.359f, 0.653f, 0.580f, 0.823f, 0.728f,
-            0.702f, 1.134f, 1.335f,
+            0.702f, 1.134f, 1.335f, 0.656f,
         };
 
         private const float TickSec = 1f / 60f;

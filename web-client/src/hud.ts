@@ -63,6 +63,7 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.Tessera]: 'Tessera',
   [UnitKind.NaniteWeaver]: 'Nanite Weaver',
   [UnitKind.PrismObelisk]: 'Prism Obelisk',
+  [UnitKind.SanctumWarden]: 'Sanctum Warden',
   [UnitKind.RazorMite]: 'Razor-Mite',
   [UnitKind.NyxLasher]: 'Nyx Lasher',
   [UnitKind.VesperSlinger]: 'Vesper Slinger',
@@ -80,6 +81,7 @@ function unitSupplyCost(kind: number): number {
     kind === UnitKind.Argus ||
     kind === UnitKind.NaniteWeaver ||
     kind === UnitKind.PrismObelisk ||
+    kind === UnitKind.SanctumWarden ||
     kind === UnitKind.MawLeviathan
   ) {
     return 4;
@@ -103,6 +105,7 @@ const ABILITY_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.Tessera]: '/assets/icons/ab_tessera.png',
   [UnitKind.NaniteWeaver]: '/assets/icons/ab_weaver.png',
   [UnitKind.PrismObelisk]: '/assets/icons/ab_obelisk.png',
+  [UnitKind.SanctumWarden]: '/assets/icons/ab_warden.png',
   [UnitKind.NyxLasher]: '/assets/icons/ab_nyx.png',
   [UnitKind.VesperSlinger]: '/assets/icons/ab_vesper.png',
   [UnitKind.MawLeviathan]: '/assets/icons/ab_maw.png',
@@ -120,6 +123,7 @@ const UNIT_ICON_BY_KIND: Record<number, string> = {
   [UnitKind.Tessera]: '/assets/icons/unit_tessera.png',
   [UnitKind.NaniteWeaver]: '/assets/icons/unit_weaver.png',
   [UnitKind.PrismObelisk]: '/assets/icons/unit_obelisk.png',
+  [UnitKind.SanctumWarden]: '/assets/icons/unit_warden.png',
   [UnitKind.SporeForager]: '/assets/icons/unit_forager.png',
   [UnitKind.NyxLasher]: '/assets/icons/unit_nyx.png',
   [UnitKind.VesperSlinger]: '/assets/icons/unit_vesper.png',

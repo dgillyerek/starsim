@@ -235,6 +235,12 @@ export class OverlayManager {
         mat.opacity = 0.30;
         mat.blending = THREE.AdditiveBlending;
         mat.needsUpdate = true;
+      } else if (zkind === ZoneKind.SanctuaryAura) {
+        mat.map = this.getVfxHexTex();
+        mat.color.setHex(0x62f4ff);
+        mat.opacity = 0.32;
+        mat.blending = THREE.AdditiveBlending;
+        mat.needsUpdate = true;
       } else {
         mat.map = this.getVfxHexTex();
         mat.color.setHex(0x47f5ff);

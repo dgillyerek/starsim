@@ -727,3 +727,92 @@ use crate::*;
             "Refraction Beam should start the escalating focus stack"
         );
     }
+
+    #[test]
+    fn test_sanctum_warden_harmonic_sanctuary_shares_shields() {
+        let mut sim = Simulation::new(1, 0, 24);
+        sim.units.clear();
+        sim.obstacles.clear();
+        sim.buildings.clear();
+
+        sim.units.push(Unit::new(
+            1,
+            0,
+            UnitKind::SanctumWarden,
+            Fx::ZERO,
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            2,
+            0,
+            UnitKind::VectorDrone,
+            Fx::from_ratio(12, 10),
+            Fx::ZERO,
+            Fx::ZERO,
+            0,
+        ));
+        sim.units.push(Unit::new(
+            3,
+            1,
+            UnitKind::Ranger,
+            Fx::from_int(5),
+            Fx::ZERO,
+            Fx::ZERO,
+            2048,
+        ));
+        sim.units[0].order = Order::AttackTarget { target_id: 3 };
+        sim.intents.resize(sim.units.len(), empty_intent());
+
+        let ranger_hp = UnitKind::Ranger.stats().max_hp;
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(
+            sim.units[2].hp < ranger_hp || !sim.units[2].alive,
+            "Sanctum Warden pulse should damage the targeted Ranger"
+        );
+
+        sim.units[1].alive = true;
+        sim.units[1].hp = UnitKind::VectorDrone.stats().max_hp;
+        sim.units[1].shield = Fx::from_int(10);
+        sim.units[1].x = Fx::from_ratio(12, 10);
+        sim.units[1].y = Fx::ZERO;
+        sim.units[0].shield = Fx::from_int(40);
+        sim.units[0].ability_cooldown = 0;
+        sim.cmd_ability(0, &[1], Fx::ZERO, Fx::ZERO);
+        assert!(
+            sim.units[0].buff_ticks > 0,
+            "Harmonic Sanctuary should prime the Sanctum Warden"
+        );
+        assert!(
+            sim.zones
+                .iter()
+                .any(|z| z.kind == crate::types::ZoneKind::SanctuaryAura),
+            "Harmonic Sanctuary should emit a Sanctuary aura"
+        );
+        assert!(
+            sim.units[1].shield > Fx::from_int(10),
+            "Harmonic Sanctuary should share shield charge with nearby Axiom allies"
+        );
+
+        let ally_hp_before = sim.units[1].hp;
+        let ally_shield_before = sim.units[1].shield;
+        crate::combat::apply_damage(
+            1,
+            Fx::from_int(20),
+            &mut sim.units,
+            &sim.economies,
+            &mut sim.events,
+            &mut sim.kill_counts,
+            3,
+        );
+        let absorbed = ally_shield_before
+            .sub(sim.units[1].shield)
+            .add(ally_hp_before.sub(sim.units[1].hp));
+        assert!(
+            absorbed < Fx::from_int(20),
+            "Sanctuary aura should absorb part of incoming fire"
+        );
+    }

@@ -776,6 +776,7 @@ const ABILITY_LABELS: Record<number, string> = {
   [UnitKind.Tessera]: 'Form Shift',
   [UnitKind.NaniteWeaver]: 'EMP Pulse',
   [UnitKind.PrismObelisk]: 'Refraction Beam',
+  [UnitKind.SanctumWarden]: 'Harmonic Sanctuary',
   [UnitKind.NyxLasher]: 'Shadow Pounce',
   [UnitKind.VesperSlinger]: 'Spore Surge',
   [UnitKind.MawLeviathan]: 'Bio-Nova',
