@@ -2907,9 +2907,10 @@ export class RtsRenderer {
         gltf.scene.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
-            m.castShadow = true;
-            m.receiveShadow = true;
             const mats = Array.isArray(m.material) ? m.material : [m.material];
+            const isTransparent = mats.some((mat) => mat.transparent === true);
+            m.castShadow = !isTransparent;
+            m.receiveShadow = !isTransparent;
             for (const mat of mats) {
               if (seenMats.has(mat)) continue;
               seenMats.add(mat);
@@ -6313,8 +6314,10 @@ export class RtsRenderer {
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          const isTransparent = mats.some((mat) => mat.transparent === true);
+          m.castShadow = !isTransparent;
+          m.receiveShadow = !isTransparent;
         }
       });
       core.add(model);
