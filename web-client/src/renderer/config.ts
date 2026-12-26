@@ -175,7 +175,7 @@ export const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
   axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram', embedded: true },
   axiom_compiler: { offset: [0.0, 0.135, 0.0], scaleMul: 0.9, style: 'hologram', embedded: true },
   axiom_hq: { offset: [0.68, 0.18, 0.0], scaleMul: 0.84, style: 'hologram' },
-  xenovir_pit: { offset: [0.0, 0.16, 0.0], scaleMul: 0.92, style: 'cocoon' },
+  xenovir_pit: { offset: [0.0, 0.15, 0.0], scaleMul: 0.92, style: 'cocoon', embedded: true },
   xenovir_polyp: { offset: [0.34, 0.12, 0.0], scaleMul: 0.9, style: 'cocoon' },
   xenovir_hq: { offset: [0.66, 0.14, 0.0], scaleMul: 0.85, style: 'cocoon' },
 };

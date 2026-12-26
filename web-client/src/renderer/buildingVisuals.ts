@@ -139,11 +139,17 @@ export class BuildingManager {
       kind === BuildingKind.SingularityForge ||
       kind === BuildingKind.ChrysalisPit;
     const isAxiomHq = faction === Faction.Axiom && kind === BuildingKind.CommandHQ;
-    const height = radius * (isAxiomHq ? 0.93 : isHq ? 0.92 : isT3 ? 0.78 : 0.64);
+    const isPit = kind === BuildingKind.ChrysalisPit;
+    const height = radius * (isAxiomHq ? 0.93 : isHq ? 0.92 : isPit ? 0.22 : isT3 ? 0.78 : 0.64);
     // Viewer crystal bounce is 0.78 / 1.05 / decay 2.3 at GLB scale 1; HQ radius scales those units.
-    const intensity = isAxiomHq ? 0.78 * radius * radius : isHq ? 3.6 : isT3 ? 2.9 : 2.5;
+    const intensity = isAxiomHq ? 0.78 * radius * radius : isHq ? 3.6 : isPit ? 1.55 : isT3 ? 2.9 : 2.5;
     if (isAxiomHq) color = 0x24dcff;
-    const distance = isAxiomHq ? Math.max(2.4, 1.05 * radius) : Math.max(6.5, radius * 2.55);
+    if (isPit) color = 0xc45cff;
+    const distance = isAxiomHq
+      ? Math.max(2.4, 1.05 * radius)
+      : isPit
+        ? Math.max(1.8, radius * 0.92)
+        : Math.max(6.5, radius * 2.55);
     const decay = isAxiomHq ? 2.3 : 2;
     const light = new THREE.PointLight(color, intensity, distance, decay);
     light.position.set(0, height, 0);
@@ -171,6 +177,7 @@ export class BuildingManager {
     faction: number,
     bldgKind: number,
     team: number,
+    bayRadius?: number,
   ): BuildingTrainPreview | null {
     const prefab = this.modelPrefabs.get(unitKind);
     if (!prefab) return null;
@@ -185,6 +192,7 @@ export class BuildingManager {
       team,
       buildingKey: buildingModelKey(faction, bldgKind) ?? undefined,
       embedded: bay.embedded,
+      bayRadius,
     });
   }
 
@@ -236,7 +244,14 @@ export class BuildingManager {
   }
 
   private syncBuildingTrainPreview(
-    vis: { root: THREE.Group; trainPreview?: BuildingTrainPreview; gantryRig?: VanguardGantryBuildingRig },
+    vis: {
+      root: THREE.Group;
+      trainPreview?: BuildingTrainPreview;
+      gantryRig?: VanguardGantryBuildingRig;
+      pitBlend?: number;
+      pitHoldKind?: number;
+      pitHoldProgress?: number;
+    },
     faction: number,
     bldgKind: number,
     team: number,
@@ -255,7 +270,36 @@ export class BuildingManager {
     if (vis.gantryRig) {
       this.updateVanguardGantryRig(vis.gantryRig, isActivelyTraining, trainProgress, elapsedSec, dt);
     }
-    if (!isActivelyTraining) {
+
+    const isPit = bldgKind === BuildingKind.ChrysalisPit;
+    if (isPit) {
+      const targetBlend = isActivelyTraining ? 1 : 0;
+      const current = vis.pitBlend ?? 0;
+      const ramp = dt > 0 ? Math.min(1, dt * 2.7) : 1;
+      vis.pitBlend = current + (targetBlend - current) * ramp;
+      if (Math.abs(targetBlend - vis.pitBlend) < 0.004) vis.pitBlend = targetBlend;
+      if (isActivelyTraining) {
+        vis.pitHoldKind = trainKind;
+        vis.pitHoldProgress = trainProgress;
+      }
+    }
+
+    const pitFading = isPit && (vis.pitBlend ?? 0) > 0.002;
+    if (!isActivelyTraining && !pitFading) {
+      if (vis.trainPreview) {
+        this.disposeTrainPreview(vis.trainPreview);
+        vis.trainPreview = undefined;
+      }
+      if (isPit) {
+        vis.pitHoldKind = undefined;
+        vis.pitHoldProgress = undefined;
+      }
+      return;
+    }
+
+    const previewKind = isActivelyTraining ? trainKind : (vis.pitHoldKind ?? trainKind);
+    const previewProgress = isActivelyTraining ? trainProgress : (vis.pitHoldProgress ?? trainProgress);
+    if (previewKind < 0) {
       if (vis.trainPreview) {
         this.disposeTrainPreview(vis.trainPreview);
         vis.trainPreview = undefined;
@@ -264,12 +308,12 @@ export class BuildingManager {
     }
 
     const bay = this.getTrainBayConfig(faction, bldgKind);
-    if (!vis.trainPreview || vis.trainPreview.kind !== trainKind) {
+    if (!vis.trainPreview || vis.trainPreview.kind !== previewKind) {
       if (vis.trainPreview) {
         this.disposeTrainPreview(vis.trainPreview);
         vis.trainPreview = undefined;
       }
-      const created = this.createTrainPreview(trainKind, faction, bldgKind, team);
+      const created = this.createTrainPreview(previewKind, faction, bldgKind, team, bldgRadius);
       if (!created) return;
       vis.trainPreview = created;
       vis.root.add(created.root);
@@ -283,11 +327,12 @@ export class BuildingManager {
     preview.root.position.set(ox, oy, oz);
 
     updateUnitConstructionRig(preview, {
-      progress: trainProgress,
+      progress: previewProgress,
       queueLen,
       elapsedSec,
       dt,
       worldBaseY: bldgZ + oy,
+      appearT: isPit ? (vis.pitBlend ?? 0) : 1,
       spawnSpark: (sx, sy, sz, col, count = 3) => {
         this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
       },
@@ -346,7 +391,7 @@ export class BuildingManager {
   }
 
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number; pitBlend?: number } {
     const root = new THREE.Group();
     const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
     const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
@@ -792,6 +837,8 @@ export class BuildingManager {
     footprint.rotation.x = -Math.PI / 2;
     footprint.scale.setScalar(radius * (faction === Faction.Xenovir ? 1.28 : 1.12));
     footprint.position.y = 0.03;
+    // Chrysalis Pit already has a detailed GLB crater; the mycelium disc reads as a flat pink ground splash.
+    footprint.visible = kind !== BuildingKind.ChrysalisPit;
     root.add(footprint);
 
     const baseRing = new THREE.Mesh(
@@ -859,7 +906,25 @@ export class BuildingManager {
     root.add(damageEmber);
 
     this.buildingGroup.add(root);
-    return { root, spin, orb, orbBaseY, gimbalOuter, gimbalInner, gantryRig, forgeRig, baseRing, footprint, scaffold, damageSmoke, damageEmber, team, kind, faction };
+    return {
+      root,
+      spin,
+      orb,
+      orbBaseY,
+      gimbalOuter,
+      gimbalInner,
+      gantryRig,
+      forgeRig,
+      baseRing,
+      footprint,
+      scaffold,
+      damageSmoke,
+      damageEmber,
+      team,
+      kind,
+      faction,
+      pitBlend: kind === BuildingKind.ChrysalisPit ? 0 : undefined,
+    };
   }
 
   updateSingularityForgeRigs(unitData: Float32Array, unitCount: number, dt: number): void {
@@ -1047,11 +1112,13 @@ export class BuildingManager {
       vis.root.scale.set(1, rise, 1);
       vis.scaffold.scale.set(radius * 1.15, Math.max(0.35, rise * 1.6), radius * 1.15);
       (vis.scaffold.material as THREE.MeshBasicMaterial).opacity = constructing ? 0.28 + 0.2 * (1 - constructProgress) : 0;
-      (vis.footprint.material as THREE.MeshBasicMaterial).opacity = constructing
-        ? 0.55 + 0.3 * constructProgress
-        : faction === Faction.Xenovir
-          ? 0.72 + Math.sin(elapsedSec * 2.4 + id) * 0.08
-          : 0.88;
+      if (vis.footprint.visible) {
+        (vis.footprint.material as THREE.MeshBasicMaterial).opacity = constructing
+          ? 0.55 + 0.3 * constructProgress
+          : faction === Faction.Xenovir
+            ? 0.72 + Math.sin(elapsedSec * 2.4 + id) * 0.08
+            : 0.88;
+      }
       const damaged = !constructing && hpRatio < 0.72;
       vis.damageSmoke.visible = damaged;
       vis.damageEmber.visible = damaged;
