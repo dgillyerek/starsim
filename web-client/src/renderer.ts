@@ -6,6 +6,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
+  createUnitConstructionRig,
+  disposeUnitConstructionRig,
+  updateUnitConstructionRig,
+  type TrainBayStyle,
+  type UnitConstructionRig,
+} from './unitConstructionVfx';
+import {
   ArenaBounds,
   BUILDING_STRIDE,
   BuildingKind,
@@ -419,8 +426,6 @@ const MODEL_PATHS: Record<number, string> = {
   [UnitKind.SporeForager]: '/assets/models/xenovir_forager.glb',
 };
 
-type TrainBayStyle = 'gantry' | 'hologram' | 'cocoon';
-
 interface TrainBayConfig {
   /** Normalized offset relative to building radius: [forwardX, upY, sideZ]. */
   offset: [number, number, number];
@@ -440,28 +445,7 @@ const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
   xenovir_hq: { offset: [0.66, 0.14, 0.0], scaleMul: 0.85, style: 'cocoon' },
 };
 
-interface BuildingTrainPreview {
-  kind: number;
-  style: TrainBayStyle;
-  root: THREE.Group;
-  solidModel: THREE.Object3D;
-  upperModel?: THREE.Object3D;
-  upperShaderMat?: THREE.ShaderMaterial;
-  scanRing: THREE.Mesh;
-  scanFlare?: THREE.Sprite;
-  scanCoreDisc?: THREE.Mesh;
-  basePadRing?: THREE.Mesh;
-  baseGlowDisc?: THREE.Mesh;
-  projectionBeam?: THREE.Mesh;
-  motes?: THREE.Points;
-  moteSeeds?: Float32Array;
-  cocoon?: THREE.Mesh;
-  clipPlane: THREE.Plane;
-  upperClipPlane: THREE.Plane;
-  baseModelY: number;
-  modelHeight: number;
-  sparkTimer: number;
-}
+type BuildingTrainPreview = UnitConstructionRig;
 
 const BUILDING_MODEL_PATHS: Record<string, string> = {
   vanguard_hq: '/assets/models/vanguard_hq_ares_lander.glb',
@@ -1619,24 +1603,7 @@ export class RtsRenderer {
   }
 
   private disposeTrainPreview(preview: BuildingTrainPreview): void {
-    preview.root.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (m.isMesh || (obj as THREE.Sprite).isSprite || (obj as THREE.Points).isPoints) {
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        for (const mat of mats) {
-          if (mat) mat.dispose();
-        }
-      }
-    });
-    if (preview.projectionBeam) {
-      preview.projectionBeam.geometry.dispose();
-    }
-    if (preview.motes) {
-      preview.motes.geometry.dispose();
-    }
-    if (preview.root.parent) {
-      preview.root.parent.remove(preview.root);
-    }
+    disposeUnitConstructionRig(preview);
   }
 
   private getTrainBayConfig(faction: number, kind: number): TrainBayConfig {
@@ -1659,288 +1626,14 @@ export class RtsRenderer {
     if (!prefab) return null;
 
     const bay = this.getTrainBayConfig(faction, bldgKind);
-    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-    const upperClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const root = new THREE.Group();
     const targetW = (UNIT_TARGET_WIDTH[unitKind] ?? 0.9) * bay.scaleMul;
-
-    const solidModel = SkeletonUtils.clone(prefab);
-    solidModel.updateMatrixWorld(true);
-    const rawBox = new THREE.Box3().setFromObject(solidModel);
-    const rawSize = rawBox.getSize(new THREE.Vector3());
-    const maxHoriz = Math.max(0.01, rawSize.x, rawSize.z);
-    const s = targetW / maxHoriz;
-    const baseModelY = -rawBox.min.y * s;
-    solidModel.scale.setScalar(s);
-    solidModel.position.y = baseModelY;
-    solidModel.rotation.y = team === 0 ? 0 : Math.PI;
-    solidModel.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const cloned = srcMats.map((m) => {
-          const cm = m.clone();
-          cm.clippingPlanes = [clipPlane];
-          cm.clipShadows = true;
-          cm.needsUpdate = true;
-          return cm;
-        });
-        mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
-      }
-    });
-    root.add(solidModel);
-
-    // Non-wireframe upper half: primer steel for Vanguard, Fresnel ice-cyan crystal glass for Axiom.
-    let upperModel: THREE.Object3D | undefined;
-    let upperShaderMat: THREE.ShaderMaterial | undefined;
-    if (bay.style === 'gantry' || bay.style === 'hologram') {
-      let upperMat: THREE.Material;
-      if (bay.style === 'gantry') {
-        upperMat = new THREE.MeshStandardMaterial({
-          color: 0x2b333e,
-          roughness: 0.72,
-          metalness: 0.68,
-          clippingPlanes: [upperClipPlane],
-          clipShadows: true,
-        });
-      } else {
-        upperShaderMat = new THREE.ShaderMaterial({
-          uniforms: {
-            uSeamY: { value: 0 },
-            uTime: { value: 0 },
-          },
-          vertexShader: `
-            varying vec3 vWorldPos;
-            varying vec3 vWorldNormal;
-            void main() {
-              vec4 wp = modelMatrix * vec4(position, 1.0);
-              vWorldPos = wp.xyz;
-              vWorldNormal = normalize(mat3(modelMatrix) * normal);
-              gl_Position = projectionMatrix * viewMatrix * wp;
-            }
-          `,
-          fragmentShader: `
-            uniform float uSeamY;
-            uniform float uTime;
-            varying vec3 vWorldPos;
-            varying vec3 vWorldNormal;
-            void main() {
-              if (vWorldPos.y < uSeamY) discard;
-              vec3 viewDir = normalize(cameraPosition - vWorldPos);
-              float fresnel = pow(1.0 - abs(dot(normalize(vWorldNormal), viewDir)), 2.1);
-              float distAbove = max(0.0, vWorldPos.y - uSeamY);
-              float seamBand = exp(-distAbove * 14.0);
-              float pulse = 0.92 + 0.08 * sin(uTime * 3.5 + vWorldPos.y * 8.0);
-              vec3 interior = vec3(0.16, 0.68, 0.92);
-              vec3 rim = vec3(0.84, 0.98, 1.0);
-              vec3 goldSeam = vec3(1.0, 0.90, 0.58) * seamBand * 0.75;
-              vec3 col = mix(interior, rim, fresnel) * pulse + goldSeam;
-              float alpha = clamp(0.16 + fresnel * 0.68 + seamBand * 0.45, 0.0, 0.95);
-              gl_FragColor = vec4(col, alpha);
-            }
-          `,
-          transparent: true,
-          depthWrite: false,
-          side: THREE.FrontSide,
-        });
-        upperMat = upperShaderMat;
-      }
-      upperModel = SkeletonUtils.clone(prefab);
-      upperModel.scale.setScalar(s);
-      upperModel.position.y = baseModelY;
-      upperModel.rotation.y = team === 0 ? 0 : Math.PI;
-      upperModel.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.material = upperMat;
-          mesh.castShadow = bay.style === 'gantry';
-          mesh.receiveShadow = bay.style === 'gantry';
-        }
-      });
-      root.add(upperModel);
-    }
-
-    const modelHeight = Math.max(0.65, rawSize.y * s);
-    // Restrained scan ring ONLY for Axiom hard-light printing (hidden for Vanguard & Xenovir).
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x62f2ff,
-      map: this.getVfxRingTex(),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const scanRing = new THREE.Mesh(this.quadGeo, ringMat);
-    scanRing.rotation.x = -Math.PI / 2;
-    scanRing.scale.setScalar(Math.max(0.36, targetW * 0.58));
-    scanRing.visible = bay.style === 'hologram';
-    root.add(scanRing);
-
-    let scanFlare: THREE.Sprite | undefined;
-    let scanCoreDisc: THREE.Mesh | undefined;
-    let basePadRing: THREE.Mesh | undefined;
-    let baseGlowDisc: THREE.Mesh | undefined;
-    let projectionBeam: THREE.Mesh | undefined;
-    let motes: THREE.Points | undefined;
-    let moteSeeds: Float32Array | undefined;
-
-    if (bay.style === 'hologram') {
-      scanCoreDisc = new THREE.Mesh(
-        this.quadGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0xffe6a3,
-          map: this.getVfxGlowTex(),
-          transparent: true,
-          opacity: 0.36,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-        }),
-      );
-      scanCoreDisc.rotation.x = -Math.PI / 2;
-      scanCoreDisc.scale.setScalar(targetW * 0.72);
-      root.add(scanCoreDisc);
-
-      scanFlare = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.getVfxStreakTex(),
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.92,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      scanFlare.scale.set(targetW * 2.35, targetW * 0.42, 1);
-      root.add(scanFlare);
-
-      basePadRing = new THREE.Mesh(
-        this.quadGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x46ecff,
-          map: this.getVfxRingTex(),
-          transparent: true,
-          opacity: 0.78,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-        }),
-      );
-      basePadRing.rotation.x = -Math.PI / 2;
-      basePadRing.position.y = 0.03;
-      basePadRing.scale.setScalar(targetW * 0.85);
-      root.add(basePadRing);
-
-      baseGlowDisc = new THREE.Mesh(
-        this.quadGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x9cf7ff,
-          map: this.getVfxGlowTex(),
-          transparent: true,
-          opacity: 0.52,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-        }),
-      );
-      baseGlowDisc.rotation.x = -Math.PI / 2;
-      baseGlowDisc.position.y = 0.02;
-      baseGlowDisc.scale.setScalar(targetW * 0.78);
-      root.add(baseGlowDisc);
-
-      projectionBeam = new THREE.Mesh(
-        new THREE.CylinderGeometry(targetW * 0.40, targetW * 0.24, 1, 20, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0x3ce4ff,
-          transparent: true,
-          opacity: 0.13,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-        }),
-      );
-      projectionBeam.position.y = 0.25;
-      root.add(projectionBeam);
-
-      const MOTE_COUNT = 28;
-      const motePositions = new Float32Array(MOTE_COUNT * 3);
-      const moteColors = new Float32Array(MOTE_COUNT * 3);
-      moteSeeds = new Float32Array(MOTE_COUNT * 4);
-      const goldColor = new THREE.Color(0xffd46a);
-      const cyanColor = new THREE.Color(0x7cf4ff);
-      for (let i = 0; i < MOTE_COUNT; i++) {
-        moteSeeds[i * 4 + 0] = Math.random() * Math.PI * 2;
-        moteSeeds[i * 4 + 1] = Math.random();
-        moteSeeds[i * 4 + 2] = Math.random();
-        moteSeeds[i * 4 + 3] = 0.28 + Math.random() * 0.36;
-        const c = Math.random() < 0.6 ? goldColor : cyanColor;
-        moteColors[i * 3 + 0] = c.r;
-        moteColors[i * 3 + 1] = c.g;
-        moteColors[i * 3 + 2] = c.b;
-      }
-      const moteGeo = new THREE.BufferGeometry();
-      moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
-      moteGeo.setAttribute('color', new THREE.BufferAttribute(moteColors, 3));
-      motes = new THREE.Points(
-        moteGeo,
-        new THREE.PointsMaterial({
-          map: this.getVfxGlowTex(),
-          size: Math.max(0.08, targetW * 0.11),
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.88,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          sizeAttenuation: true,
-        }),
-      );
-      root.add(motes);
-    }
-
-    let cocoon: THREE.Mesh | undefined;
-    if (bay.style === 'cocoon') {
-      const sacMat = new THREE.MeshStandardMaterial({
-        color: 0x2a143e,
-        emissive: 0x16b88e,
-        emissiveIntensity: 0.48,
-        roughness: 0.25,
-        metalness: 0.08,
-        transparent: true,
-        opacity: 0.68,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      cocoon = new THREE.Mesh(this.domeGeo, sacMat);
-      cocoon.position.y = modelHeight * 0.48;
-      cocoon.scale.set(targetW * 0.58, modelHeight * 0.58, targetW * 0.58);
-      root.add(cocoon);
-    }
-
-    return {
-      kind: unitKind,
+    return createUnitConstructionRig({
+      unitKind,
       style: bay.style,
-      root,
-      solidModel,
-      upperModel,
-      upperShaderMat,
-      scanRing,
-      scanFlare,
-      scanCoreDisc,
-      basePadRing,
-      baseGlowDisc,
-      projectionBeam,
-      motes,
-      moteSeeds,
-      cocoon,
-      clipPlane,
-      upperClipPlane,
-      baseModelY,
-      modelHeight,
-      sparkTimer: 0,
-    };
+      prefab,
+      targetW,
+      team,
+    });
   }
 
   private syncBuildingTrainPreview(
@@ -1955,6 +1648,7 @@ export class RtsRenderer {
     active: boolean,
     trainKind: number,
     trainProgress: number,
+    queueLen: number,
     elapsedSec: number,
     dt: number,
   ): void {
@@ -1985,118 +1679,18 @@ export class RtsRenderer {
     const oz = bay.offset[2] * bldgRadius * facingDir;
     preview.root.position.set(ox, oy, oz);
 
-    const p = Math.max(0.02, Math.min(1.0, trainProgress));
-    const targetW = (UNIT_TARGET_WIDTH[trainKind] ?? 0.9) * bay.scaleMul;
-    let seamLocalY = p * preview.modelHeight;
-    let seamWorldY = bldgZ + oy + seamLocalY;
-
-    if (preview.style === 'hologram') {
-      const hoverOffset = 0.09 + Math.sin(elapsedSec * 2.8) * 0.04;
-      preview.solidModel.position.y = preview.baseModelY + hoverOffset;
-      if (preview.upperModel) {
-        preview.upperModel.position.y = preview.baseModelY + hoverOffset;
-      }
-      seamLocalY = hoverOffset + p * preview.modelHeight;
-      seamWorldY = bldgZ + oy + seamLocalY;
-      preview.clipPlane.normal.set(0, -1, 0);
-      preview.clipPlane.constant = seamWorldY;
-      preview.upperClipPlane.normal.set(0, 1, 0);
-      preview.upperClipPlane.constant = -seamWorldY;
-      if (preview.upperShaderMat) {
-        preview.upperShaderMat.uniforms.uSeamY.value = seamWorldY;
-        preview.upperShaderMat.uniforms.uTime.value = elapsedSec;
-      }
-
-      preview.scanRing.visible = true;
-      preview.scanRing.position.y = seamLocalY;
-      const pulse = 0.96 + Math.sin(elapsedSec * 7.5) * 0.05;
-      preview.scanRing.scale.setScalar(Math.max(0.36, targetW * 0.58) * pulse);
-      preview.scanRing.rotation.z += dt * 1.8;
-
-      if (preview.scanCoreDisc) {
-        preview.scanCoreDisc.position.y = seamLocalY;
-        preview.scanCoreDisc.scale.setScalar(targetW * 0.72 * (0.95 + Math.sin(elapsedSec * 6.0) * 0.05));
-      }
-      if (preview.scanFlare) {
-        preview.scanFlare.position.y = seamLocalY;
-        const shimmer = 1.0 + Math.sin(elapsedSec * 9.0) * 0.06;
-        preview.scanFlare.scale.set(targetW * 2.35 * shimmer, targetW * 0.42, 1);
-      }
-      if (preview.basePadRing) {
-        preview.basePadRing.rotation.z -= dt * 0.55;
-        preview.basePadRing.scale.setScalar(targetW * 0.85 * (0.96 + Math.sin(elapsedSec * 3.2) * 0.04));
-      }
-      if (preview.projectionBeam) {
-        const beamH = Math.max(0.05, seamLocalY);
-        preview.projectionBeam.scale.y = beamH;
-        preview.projectionBeam.position.y = beamH * 0.5;
-      }
-      if (preview.motes && preview.moteSeeds) {
-        const posAttr = preview.motes.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const arr = posAttr.array as Float32Array;
-        const seeds = preview.moteSeeds;
-        const count = seeds.length / 4;
-        for (let i = 0; i < count; i++) {
-          const baseAngle = seeds[i * 4 + 0];
-          const radiusNorm = seeds[i * 4 + 1];
-          const phase = seeds[i * 4 + 2];
-          const speed = seeds[i * 4 + 3];
-          const t = (elapsedSec * speed + phase) % 1.0;
-          const ang = baseAngle + elapsedSec * (0.35 + speed * 0.5);
-          const rad = targetW * (0.28 + radiusNorm * 0.45);
-          arr[i * 3 + 0] = Math.cos(ang) * rad;
-          arr[i * 3 + 1] = seamLocalY - 0.10 + t * 0.52;
-          arr[i * 3 + 2] = Math.sin(ang) * rad;
-        }
-        posAttr.needsUpdate = true;
-      }
-    } else {
-      preview.clipPlane.normal.set(0, -1, 0);
-      preview.clipPlane.constant = seamWorldY;
-      preview.upperClipPlane.normal.set(0, 1, 0);
-      preview.upperClipPlane.constant = -seamWorldY;
-      preview.scanRing.visible = false;
-    }
-
-    if (preview.cocoon) {
-      const throb = 0.94 + Math.sin(elapsedSec * 4.4) * 0.06;
-      preview.cocoon.scale.set(
-        targetW * 0.58 * throb,
-        preview.modelHeight * 0.58 * throb,
-        targetW * 0.58 * throb,
-      );
-      (preview.cocoon.material as THREE.MeshStandardMaterial).opacity = 0.16 + (1 - p) * 0.56;
-    }
-
-    if (preview.style === 'gantry') {
-      preview.sparkTimer -= dt;
-      if (preview.sparkTimer <= 0) {
-        preview.sparkTimer = 0.16 + Math.random() * 0.12;
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const weldX = bldgX + ox + (Math.random() - 0.5) * targetW * 0.5;
-        const weldZ = bldgY + oz + side * targetW * 0.28;
-        const armX = bldgX + ox + side * targetW * 0.62;
-        const armY = bldgZ + oy + preview.modelHeight * 0.95;
-        const armZ = bldgY + oz + side * targetW * 0.58;
-        this.spawnTracer(armX, armY, armZ, weldX, seamWorldY, weldZ, 0xffe2a0, 0.08, 0.45);
-        this.spawnFlashSprite(weldX, seamWorldY, weldZ, 0xfff1c8, 0.1, 0.34, 0.07);
-        this.spawnSparkBurst(weldX, seamWorldY, weldZ, 0xffb84a, 2, 2.2, 12, 0.55);
-      }
-    } else if (preview.style === 'hologram') {
-      preview.sparkTimer -= dt;
-      if (preview.sparkTimer <= 0) {
-        preview.sparkTimer = 0.22 + Math.random() * 0.1;
-        this.spawnHexRipple(bldgX + ox, bldgZ + oy + 0.04, bldgY + oz, targetW * 0.7, 0x52f4ff, 0.22);
-        this.spawnSparkBurst(bldgX + ox, seamWorldY, bldgY + oz, 0xffd15c, 2, 1.6, 8, 0.45);
-      }
-    } else if (preview.style === 'cocoon') {
-      preview.sparkTimer -= dt;
-      if (preview.sparkTimer <= 0) {
-        preview.sparkTimer = 0.28 + Math.random() * 0.12;
-        this.spawnMappedPulse(bldgX + ox, bldgZ + 0.04, bldgY + oz, targetW * 0.85, 0x7dffd4, 0.3, this.getVfxMyceliumTex());
-        this.spawnSmokePuff(bldgX + ox, bldgZ + oy + preview.modelHeight * 0.4, bldgY + oz, 0x7a2cff, 0.18, 0.5, 0.32, 0.18);
-      }
-    }
+    updateUnitConstructionRig(preview, {
+      progress: trainProgress,
+      queueLen,
+      elapsedSec,
+      dt,
+      worldBaseY: bldgZ + oy,
+      spawnSpark: (sx, sy, sz, col, count = 3) => {
+        this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+      },
+    });
+    void bldgX;
+    void bldgY;
   }
 
   private disposeBuildingVisual(vis: {
@@ -3493,6 +3087,7 @@ export class RtsRenderer {
     return this.vfxRingTex;
   }
 
+  // @ts-ignore kept for future VFX reuse
   private getVfxStreakTex(): THREE.CanvasTexture {
     if (!this.vfxStreakTex) {
       const w = 256;
@@ -4016,9 +3611,23 @@ export class RtsRenderer {
       } else if (kind === SimEventKind.UnitTrained) {
         const faction = this.factionForTeam(team);
         const col = this.selectionColorForFaction(faction);
-        if (faction === Faction.Axiom) this.spawnHexRipple(x, z0, y, rad * 1.6, col, 0.35);
-        else if (faction === Faction.Vanguard) this.spawnChevronPulse(x, z0, y, rad * 1.6, col, 0.35);
-        else this.spawnMappedPulse(x, z0, y, rad * 1.6, col, 0.35, this.getVfxMyceliumTex());
+        if (faction === Faction.Axiom) {
+          this.spawnHexRipple(x, z0 + 0.08, y, rad * 1.85, 0x42eeff, 0.45);
+          this.spawnRing(x, z0 + 0.45, y, rad * 1.35, 0xffd875, 0.42);
+          this.spawnSparkBurst(x, z0 + 0.55, y, 0xffd875, 10, 2.4, 12, 0.65);
+          this.triggerLight(x, z0 + 1.0, y, 0x42eeff, 4.5, 0.28);
+        } else if (faction === Faction.Vanguard) {
+          this.spawnChevronPulse(x, z0 + 0.06, y, rad * 1.7, 0xff9d2e, 0.42);
+          this.spawnSmokePuff(x - rad * 0.45, z0 + 0.25, y, 0xdce6f2, 0.22, 0.68, 0.55, 0.45);
+          this.spawnSmokePuff(x + rad * 0.45, z0 + 0.25, y, 0xdce6f2, 0.22, 0.68, 0.55, 0.45);
+          this.triggerLight(x, z0 + 0.9, y, 0xff9d2e, 3.8, 0.24);
+        } else {
+          this.spawnMappedPulse(x, z0 + 0.06, y, rad * 1.8, 0xe84aff, 0.48, this.getVfxMyceliumTex());
+          this.spawnSmokePuff(x, z0 + 0.45, y, 0x4cf2ff, 0.26, 0.85, 0.58, 0.42);
+          this.spawnSparkBurst(x, z0 + 0.55, y, 0xe84aff, 12, 2.2, 10, 0.72);
+          this.triggerLight(x, z0 + 0.9, y, 0xe84aff, 4.2, 0.30);
+        }
+        void col;
       }
     }
   }
@@ -6999,6 +6608,7 @@ export class RtsRenderer {
         !constructing && queueLen > 0,
         activeTrainKind,
         trainProgress,
+        queueLen,
         elapsedSec,
         dt,
       );
