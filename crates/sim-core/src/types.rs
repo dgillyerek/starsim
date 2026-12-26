@@ -46,6 +46,10 @@ pub enum UnitKind {
     Ranger = 0,
     Aegis = 1,
     Valkyrie = 2,
+    /// T3 quadruped siege mortar walker trained at the Strider Gantry.
+    Vulcan = 13,
+    /// T3 Faraday-cage anti-swarm support walker trained at the Strider Gantry.
+    Argus = 14,
     // The Axiom Collective (AI Robots)
     VectorDrone = 3,
     Tessera = 4,
@@ -75,6 +79,8 @@ impl UnitKind {
             0 => Some(Self::Ranger),
             1 => Some(Self::Aegis),
             2 => Some(Self::Valkyrie),
+            13 => Some(Self::Vulcan),
+            14 => Some(Self::Argus),
             3 => Some(Self::VectorDrone),
             4 => Some(Self::Tessera),
             5 => Some(Self::NaniteWeaver),
@@ -91,7 +97,12 @@ impl UnitKind {
 
     pub const fn faction(self) -> Faction {
         match self {
-            Self::Ranger | Self::Aegis | Self::Valkyrie | Self::ScavengerRig => Faction::Vanguard,
+            Self::Ranger
+            | Self::Aegis
+            | Self::Valkyrie
+            | Self::Vulcan
+            | Self::Argus
+            | Self::ScavengerRig => Faction::Vanguard,
             Self::VectorDrone
             | Self::Tessera
             | Self::NaniteWeaver
@@ -133,27 +144,34 @@ impl UnitKind {
         }
     }
 
-    pub const fn trainable_roster(faction: Faction) -> [Self; 4] {
+    pub const fn trainable_roster(faction: Faction) -> &'static [Self] {
         match faction {
-            Faction::Vanguard => [
+            Faction::Vanguard => &[
                 Self::ScavengerRig,
                 Self::Ranger,
                 Self::Aegis,
                 Self::Valkyrie,
+                Self::Vulcan,
+                Self::Argus,
             ],
-            Faction::Axiom => [
+            Faction::Axiom => &[
                 Self::FabricatorDrone,
                 Self::VectorDrone,
                 Self::Tessera,
                 Self::NaniteWeaver,
             ],
-            Faction::Xenovir => [
+            Faction::Xenovir => &[
                 Self::SporeForager,
                 Self::NyxLasher,
                 Self::VesperSlinger,
                 Self::MawLeviathan,
             ],
         }
+    }
+
+    /// T3 Strider Gantry combat walkers.
+    pub const fn is_vanguard_strider(self) -> bool {
+        matches!(self, Self::Valkyrie | Self::Vulcan | Self::Argus)
     }
 
     pub const fn cost(self) -> UnitCost {
@@ -176,7 +194,11 @@ impl UnitKind {
                 resonance: 0,
                 train_ticks: 300,
             },
-            Self::Valkyrie | Self::NaniteWeaver | Self::MawLeviathan => UnitCost {
+            Self::Valkyrie
+            | Self::Vulcan
+            | Self::Argus
+            | Self::NaniteWeaver
+            | Self::MawLeviathan => UnitCost {
                 alloy: 140,
                 flux: 80,
                 resonance: 55,
@@ -197,7 +219,11 @@ impl UnitKind {
             Self::ScavengerRig | Self::FabricatorDrone | Self::SporeForager => 1,
             Self::Ranger | Self::VectorDrone | Self::NyxLasher | Self::RazorMite => 1,
             Self::Aegis | Self::Tessera | Self::VesperSlinger => 2,
-            Self::Valkyrie | Self::NaniteWeaver | Self::MawLeviathan => 4,
+            Self::Valkyrie
+            | Self::Vulcan
+            | Self::Argus
+            | Self::NaniteWeaver
+            | Self::MawLeviathan => 4,
         }
     }
 
@@ -262,6 +288,46 @@ impl UnitKind {
                 accel_ticks: 2,
                 turn_per_tick: 620,
                 ability_cooldown_ticks: 480, // 8s Overcharge Rail
+                can_stack: false,
+            },
+            UnitKind::Vulcan => UnitStats {
+                max_hp: Fx::from_int(175),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(2),
+                speed: Fx::from_ratio(195, 100), // 1.95 u/s quadruped siege
+                radius: Fx::from_ratio(82, 100), // 0.82 — wide four-leg footprint
+                range: Fx::from_ratio(132, 10),  // 13.2 mass-driver mortar
+                min_range: Fx::from_ratio(32, 10),
+                aggro_range: Fx::from_ratio(145, 10),
+                damage: Fx::from_int(28),
+                splash_radius: Fx::from_ratio(18, 10), // 1.8 siege splash
+                damage_point: 6,
+                backswing: 16,
+                cooldown: 96, // 1.60s mortar cycle
+                projectile_speed: Fx::from_int(18),
+                accel_ticks: 3,
+                turn_per_tick: 540,
+                ability_cooldown_ticks: 540, // 9s Anchor Barrage
+                can_stack: false,
+            },
+            UnitKind::Argus => UnitStats {
+                max_hp: Fx::from_int(210),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(2),
+                speed: Fx::from_ratio(235, 100), // 2.35 u/s support strider
+                radius: Fx::from_ratio(68, 100), // 0.68 — stocky biped
+                range: Fx::from_ratio(62, 10),   // 6.2 twin rotary flak
+                min_range: Fx::ZERO,
+                aggro_range: Fx::from_ratio(95, 10),
+                damage: Fx::from_int(9),
+                splash_radius: Fx::from_ratio(115, 100), // 1.15 flak burst vs swarms
+                damage_point: 2,
+                backswing: 6,
+                cooldown: 22, // rapid rotary autocannons
+                projectile_speed: Fx::from_int(40),
+                accel_ticks: 2,
+                turn_per_tick: 780,
+                ability_cooldown_ticks: 600, // 10s Faraday Overdrive
                 can_stack: false,
             },
 
@@ -575,7 +641,7 @@ pub enum BuildingKind {
     BloomTendril = 2,
     /// Vanguard T1/T2 production: Ranger + Aegis.
     DropArmory = 3,
-    /// Vanguard T3 production: Valkyrie Walker.
+    /// Vanguard T3 production: Valkyrie Walker, Vulcan Siege Strider, Argus Faraday Strider.
     StriderGantry = 4,
     /// Axiom T1/T2 production: Vector Drone + Tessera.
     ChassisCompiler = 5,
@@ -706,7 +772,7 @@ impl BuildingKind {
         }
         match faction {
             Faction::Vanguard => {
-                if matches!(kind, UnitKind::Valkyrie) {
+                if kind.is_vanguard_strider() {
                     Self::StriderGantry
                 } else {
                     Self::DropArmory
@@ -1015,6 +1081,7 @@ pub struct Unit {
     pub in_enemy_bloom: bool,
     pub in_phalanx_aura: bool,
     pub in_relay_aura: bool,
+    pub in_faraday_aura: bool,
     pub alive: bool,
     pub leash_x: Fx,
     pub leash_y: Fx,
@@ -1086,6 +1153,7 @@ impl Unit {
             in_enemy_bloom: false,
             in_phalanx_aura: false,
             in_relay_aura: false,
+            in_faraday_aura: false,
             alive: true,
             leash_x: x,
             leash_y: y,
@@ -1137,6 +1205,9 @@ impl Unit {
         if self.kind == UnitKind::Aegis && self.buff_ticks > 0 {
             spd = spd.mul(Fx::from_ratio(65, 100)); // Phalanx braced movement
         }
+        if self.kind == UnitKind::Vulcan && self.buff_ticks > 0 {
+            spd = spd.mul(Fx::from_ratio(40, 100)); // Anchor Barrage spades locked
+        }
         if self.kind == UnitKind::Tessera && self.form_mode == 1 {
             spd = spd.mul(Fx::from_ratio(58, 100)); // Relay mode slower
         }
@@ -1160,6 +1231,12 @@ impl Unit {
         }
         if self.kind == UnitKind::Tessera && self.form_mode == 1 {
             cd = (cd * 82) / 100;
+        }
+        if self.kind == UnitKind::Vulcan && self.buff_ticks > 0 {
+            cd = (cd * 70) / 100; // Anchor Barrage fire-for-effect
+        }
+        if self.kind == UnitKind::Argus && self.buff_ticks > 0 {
+            cd = (cd * 72) / 100; // Faraday Overdrive flak surge
         }
         cd.max(4) as u16
     }
@@ -1221,6 +1298,7 @@ pub enum ZoneKind {
     BioBloom = 0,
     PhalanxAura = 1,
     RelayAura = 2,
+    FaradayAura = 3,
 }
 
 #[derive(Copy, Clone, Debug)]

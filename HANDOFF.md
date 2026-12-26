@@ -28,7 +28,7 @@
 
 ---
 
-## 2. Factions, Unit Kinds (`0..12`), 3-Resource Economy & Showcase Level
+## 2. Factions, Unit Kinds (`0..14`), 3-Resource Economy & Showcase Level
 
 ### Three Original Futuristic Factions & Complete Unit Table (`60 Hz` Simulation)
 > *Fire Rate = `60 / cooldown`, Base DPS = `Damage × Fire Rate`. High ground grants **`+1.25` range**.*
@@ -40,6 +40,8 @@
 | `0` | **Ranger** | T1 Core | 52 / 0 | 0 | 6 | 0.43s (2.31/s) | 13.8 | 5.6 *(hitscan)* | 3.25 | Ground | 65A | 3.5s | `vanguard_ranger` | **Thruster Dash** (`6s` CD): 4.2u dash + `+45%` spd, `+35%` ROF (4s) |
 | `1` | **Aegis Enforcer** | T2 Heavy | 155 / 0 | 2 | 11 | 0.70s (1.43/s) | 15.7 | 3.5 *(hitscan)* | 2.65 | Ground | 95A 45F | 5.0s | `vanguard_aegis` | **Lock Phalanx** (`10s` CD): `-45%` self dmg + `3.0u` `-28%` ally aura |
 | `2` | **Valkyrie Walker** | T3 Elite | 190 / 0 | 1 | 32 *(pierce)* | 1.83s (0.55/s) | 17.5/tgt | 10.5 *(min 2.0)* | 2.25 | Ground | 140A 80F 55R | 7.0s | `vanguard_valkyrie` | **Overcharge Rail** (`8s` CD): instant weapon cooldown reset |
+| `13` | **Vulcan Siege Strider** | T3 Siege | 175 / 0 | 2 | 28 *(1.8 splash)* | 1.60s (0.63/s) | 17.5 *(AoE)* | 13.2 *(min 3.2)* | 1.95 | Ground | 140A 80F 55R | 7.0s | `vanguard_vulcan` | **Anchor Barrage** (`9s` CD): spades lock, `+43%` ROF, `+0.6` splash (4s) |
+| `14` | **Argus Faraday Strider** | T3 Support | 210 / 0 | 2 | 9 *(1.15 splash)* | 0.37s (2.73/s) | 24.5 *(AoE)* | 6.2 | 2.35 | Ground | 140A 80F 55R | 7.0s | `vanguard_argus` | **Faraday Overdrive** (`10s` CD): `3.4u` EMP buffer + Mesh-Link disrupt, `+39%` flak ROF (5s) |
 
 #### The Axiom Collective (`1`, AI Robots)
 *Passive: **Mesh-Link** cuts weapon cooldown by `6%` per nearby Axiom unit (up to `-30%`); shields regen after `4s` out of combat.*
@@ -68,7 +70,7 @@
   - **Plasma Flux (`Flux`)** — high-energy vent fuel for T2/T3 units and upgrades. Normalized GLB: `resource_plasma_flux`.
   - **Resonance Crystal (`Resonance`)** — contested Relay shards for T3 elites and all global tech upgrades. Normalized GLB: `resource_resonance_crystal`.
   - Normalized resource GLBs are grounded at `Y=0`, centered on X/Z, and scale by `resource.radius` (extent `2.0`). Web client adds subtle plasma vapor over Flux vents.
-- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue; trains faction harvesters), **Vanguard Drop Armory** (`1100 HP`, T1 Ranger + T2 Aegis), **Vanguard Strider Gantry** (`1300 HP`, T3 Valkyrie), **Axiom Chassis Compiler** (`1100 HP / 280 Shd`, T1 Vector Drone + T2 Tessera), **Axiom Singularity Forge** (`1300 HP / 320 Shd`, T3 Nanite Weaver), **Xenovir Chitin Gestation Polyp** (`1100 HP`, T1 Nyx Lasher + T2 Vesper Slinger), **Xenovir Abyssal Chrysalis Pit** (`1300 HP`, T3 Maw Leviathan), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom). Normalized building GLBs (Vanguard `vanguard_hq_ares_lander` / `vanguard_t12_drop_armory` / `vanguard_t3_strider_gantry`; Axiom `axiom_hq_consensus_spire` / `axiom_t12_chassis_compiler` / `axiom_t3_singularity_forge`; Xenovir `xenovir_hq_brood_ark` / `xenovir_t12_gestation_polyp` / `xenovir_t3_chrysalis_pit`) are grounded at `Y=0`, face `+X`, and scale by `building.radius` (extent `2.0`). If a T1/T2 or T3 production building is destroyed, training falls back to Command HQ.
+- **Structures:** **Command HQ** (`1800 HP`, Axiom `+500 Shield`, 6-slot production queue; trains faction harvesters), **Vanguard Drop Armory** (`1100 HP`, T1 Ranger + T2 Aegis), **Vanguard Strider Gantry** (`1300 HP`, T3 Valkyrie + Vulcan + Argus), **Axiom Chassis Compiler** (`1100 HP / 280 Shd`, T1 Vector Drone + T2 Tessera), **Axiom Singularity Forge** (`1300 HP / 320 Shd`, T3 Nanite Weaver), **Xenovir Chitin Gestation Polyp** (`1100 HP`, T1 Nyx Lasher + T2 Vesper Slinger), **Xenovir Abyssal Chrysalis Pit** (`1300 HP`, T3 Maw Leviathan), **Axiom Siphon Pylon** (`220 HP / 140 Shd`, `35A`), **Xenovir Bloom Tendril** (`280 HP`, `25A`, passive regen + `5.5u` Bio-Bloom). Normalized building GLBs (Vanguard `vanguard_hq_ares_lander` / `vanguard_t12_drop_armory` / `vanguard_t3_strider_gantry`; Axiom `axiom_hq_consensus_spire` / `axiom_t12_chassis_compiler` / `axiom_t3_singularity_forge`; Xenovir `xenovir_hq_brood_ark` / `xenovir_t12_gestation_polyp` / `xenovir_t3_chrysalis_pit`) are grounded at `Y=0`, face `+X`, and scale by `building.radius` (extent `2.0`). If a T1/T2 or T3 production building is destroyed, training falls back to Command HQ.
 - **HQ Global Tech Upgrades (Lv 1–3, Cost `70A 45F 35R` × level):** **Weapons** (`+15%` DMG/lvl), **Armor** (`+1` flat armor/lvl), **Overdrive** (`+10%` speed & `-15%` ability CD/lvl).
 
 ### Showcase Level: `Sector 09 — Orbital Relay Basin` (`120 × 84` 1:1 Concept Layout)

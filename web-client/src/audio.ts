@@ -85,6 +85,14 @@ export class SoundEngine {
         if (!this.canPlay('rail_rifle', 32)) return;
         this.playNoiseBurst(t, 0.04, 2100, 1.5, 0.14);
         this.playTone(t, 'sawtooth', 320, 110, 0.045, 0.11);
+      } else if (kind === UnitKind.Argus) {
+        if (!this.canPlay('argus_flak', 28)) return;
+        this.playNoiseBurst(t, 0.035, 2400, 1.7, 0.12);
+        this.playTone(t, 'square', 280, 90, 0.04, 0.09);
+      } else if (kind === UnitKind.Vulcan) {
+        if (!this.canPlay('vulcan_mortar', 70)) return;
+        this.playNoiseBurst(t, 0.14, 520, 0.8, 0.24);
+        this.playTone(t, 'sine', 140, 42, 0.16, 0.22);
       } else if (
         kind === UnitKind.VectorDrone ||
         kind === UnitKind.Tessera ||

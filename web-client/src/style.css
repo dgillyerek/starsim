@@ -718,6 +718,14 @@ body,
   border-color: rgba(255, 178, 72, 0.55);
 }
 
+.unit-pill.kind-13 {
+  border-color: rgba(255, 146, 64, 0.6);
+}
+
+.unit-pill.kind-14 {
+  border-color: rgba(212, 137, 58, 0.6);
+}
+
 .muted-hint {
   color: var(--muted);
   font-size: 11.5px;

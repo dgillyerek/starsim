@@ -1486,7 +1486,7 @@ export class UnitManager {
         if (vis.activeActionName === 'walk' && vis.actions.walk) {
           const simSpeed = Math.hypot(x - px, y - py) * 20;
           vis.actions.walk.timeScale =
-            kind === UnitKind.Valkyrie
+            kind === UnitKind.Valkyrie || kind === UnitKind.Vulcan || kind === UnitKind.Argus
               ? THREE.MathUtils.clamp(simSpeed * 0.28, 1.0, 1.45)
               : THREE.MathUtils.clamp(simSpeed * 0.36, 1.2, 1.75);
         }

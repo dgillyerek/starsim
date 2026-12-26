@@ -1,15 +1,13 @@
 //! Data-driven catalog replacing hardcoded unit/building/ability assumptions.
 //!
-//! `DataCatalog::default_catalog()` reproduces the exact current 13 units (`0..12`),
-//! 9 buildings (`0..8`), and 9 faction signature abilities as serializable data.
+//! `DataCatalog::default_catalog()` reproduces the exact current 15 units (`0..14`),
+//! 9 buildings (`0..8`), and 11 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
 use crate::effects::{BehaviorDef, EffectDef};
 use crate::fixed::Fx;
 use crate::json::{parse_json, write_fx, write_json_str, JsonValue};
-use crate::types::{
-    BuildingKind, Faction, UnitCost, UnitKind, UnitStats, ZoneKind,
-};
+use crate::types::{BuildingKind, Faction, UnitCost, UnitKind, UnitStats, ZoneKind};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct UnitDefId(pub u16);
@@ -236,22 +234,121 @@ impl DataCatalog {
                     },
                 ]),
             },
+            // 9: Vulcan — Anchor Barrage
+            AbilityDef {
+                id: AbilityDefId(9),
+                name: "Anchor Barrage".to_string(),
+                cooldown_ticks: 540,
+                effect: EffectDef::Composite(vec![
+                    EffectDef::ResetWeaponCooldown,
+                    EffectDef::ApplyBehavior {
+                        behavior: BehaviorDef {
+                            id: 5,
+                            duration_ticks: 240,
+                            speed_mult_pct: 40,
+                            rof_mult_pct: 70,
+                            damage_taken_pct: 100,
+                            silence: false,
+                            emit_zone: None,
+                            emit_zone_radius: Fx::ZERO,
+                        },
+                    },
+                ]),
+            },
+            // 10: Argus — Faraday Overdrive
+            AbilityDef {
+                id: AbilityDefId(10),
+                name: "Faraday Overdrive".to_string(),
+                cooldown_ticks: 600,
+                effect: EffectDef::Composite(vec![
+                    EffectDef::ApplyBehavior {
+                        behavior: BehaviorDef {
+                            id: 6,
+                            duration_ticks: 300,
+                            speed_mult_pct: 100,
+                            rof_mult_pct: 72,
+                            damage_taken_pct: 100,
+                            silence: false,
+                            emit_zone: Some(ZoneKind::FaradayAura),
+                            emit_zone_radius: Fx::from_ratio(34, 10),
+                        },
+                    },
+                    EffectDef::CreateZone {
+                        kind: ZoneKind::FaradayAura,
+                        radius: Fx::from_ratio(34, 10),
+                        duration_ticks: 300,
+                        clamp_range: Fx::ZERO,
+                    },
+                ]),
+            },
         ];
 
-        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 13] = [
+        let unit_meta: [(UnitKind, &str, &str, Option<u16>); 15] = [
             (UnitKind::Ranger, "Ranger", "vanguard_ranger", Some(0)),
             (UnitKind::Aegis, "Aegis Enforcer", "vanguard_aegis", Some(1)),
-            (UnitKind::Valkyrie, "Valkyrie Walker", "vanguard_valkyrie", Some(2)),
-            (UnitKind::VectorDrone, "Vector Drone", "axiom_vector", Some(3)),
+            (
+                UnitKind::Valkyrie,
+                "Valkyrie Walker",
+                "vanguard_valkyrie",
+                Some(2),
+            ),
+            (
+                UnitKind::VectorDrone,
+                "Vector Drone",
+                "axiom_vector",
+                Some(3),
+            ),
             (UnitKind::Tessera, "Tessera", "axiom_tessera", Some(4)),
-            (UnitKind::NaniteWeaver, "Nanite Weaver", "axiom_weaver", Some(5)),
+            (
+                UnitKind::NaniteWeaver,
+                "Nanite Weaver",
+                "axiom_weaver",
+                Some(5),
+            ),
             (UnitKind::RazorMite, "Razor-Mite", "axiom_mite", None),
             (UnitKind::NyxLasher, "Nyx Lasher", "xenovir_nyx", Some(6)),
-            (UnitKind::VesperSlinger, "Vesper Slinger", "xenovir_vesper", Some(7)),
-            (UnitKind::MawLeviathan, "Maw Leviathan", "xenovir_maw", Some(8)),
-            (UnitKind::ScavengerRig, "Scavenger Rig", "vanguard_scavenger", None),
-            (UnitKind::FabricatorDrone, "Fabricator Drone", "axiom_fabricator", None),
-            (UnitKind::SporeForager, "Spore Forager", "xenovir_forager", None),
+            (
+                UnitKind::VesperSlinger,
+                "Vesper Slinger",
+                "xenovir_vesper",
+                Some(7),
+            ),
+            (
+                UnitKind::MawLeviathan,
+                "Maw Leviathan",
+                "xenovir_maw",
+                Some(8),
+            ),
+            (
+                UnitKind::ScavengerRig,
+                "Scavenger Rig",
+                "vanguard_scavenger",
+                None,
+            ),
+            (
+                UnitKind::FabricatorDrone,
+                "Fabricator Drone",
+                "axiom_fabricator",
+                None,
+            ),
+            (
+                UnitKind::SporeForager,
+                "Spore Forager",
+                "xenovir_forager",
+                None,
+            ),
+            (
+                UnitKind::Vulcan,
+                "Vulcan Siege Strider",
+                "vanguard_vulcan",
+                Some(9),
+            ),
+            (
+                UnitKind::Argus,
+                "Argus Faraday Strider",
+                "vanguard_argus",
+                Some(10),
+            ),
         ];
 
         let units = unit_meta
@@ -271,14 +368,46 @@ impl DataCatalog {
 
         let bld_meta: [(BuildingKind, &str, &str); 9] = [
             (BuildingKind::CommandHQ, "Command HQ", "hq"),
-            (BuildingKind::SiphonPylon, "Siphon Pylon", "axiom_siphon_pylon"),
-            (BuildingKind::BloomTendril, "Bloom Tendril", "xenovir_bloom_tendril"),
-            (BuildingKind::DropArmory, "Drop Armory", "vanguard_t12_drop_armory"),
-            (BuildingKind::StriderGantry, "Strider Gantry", "vanguard_t3_strider_gantry"),
-            (BuildingKind::ChassisCompiler, "Chassis Compiler", "axiom_t12_chassis_compiler"),
-            (BuildingKind::SingularityForge, "Singularity Forge", "axiom_t3_singularity_forge"),
-            (BuildingKind::GestationPolyp, "Gestation Polyp", "xenovir_t12_gestation_polyp"),
-            (BuildingKind::ChrysalisPit, "Chrysalis Pit", "xenovir_t3_chrysalis_pit"),
+            (
+                BuildingKind::SiphonPylon,
+                "Siphon Pylon",
+                "axiom_siphon_pylon",
+            ),
+            (
+                BuildingKind::BloomTendril,
+                "Bloom Tendril",
+                "xenovir_bloom_tendril",
+            ),
+            (
+                BuildingKind::DropArmory,
+                "Drop Armory",
+                "vanguard_t12_drop_armory",
+            ),
+            (
+                BuildingKind::StriderGantry,
+                "Strider Gantry",
+                "vanguard_t3_strider_gantry",
+            ),
+            (
+                BuildingKind::ChassisCompiler,
+                "Chassis Compiler",
+                "axiom_t12_chassis_compiler",
+            ),
+            (
+                BuildingKind::SingularityForge,
+                "Singularity Forge",
+                "axiom_t3_singularity_forge",
+            ),
+            (
+                BuildingKind::GestationPolyp,
+                "Gestation Polyp",
+                "xenovir_t12_gestation_polyp",
+            ),
+            (
+                BuildingKind::ChrysalisPit,
+                "Chrysalis Pit",
+                "xenovir_t3_chrysalis_pit",
+            ),
         ];
 
         let buildings = bld_meta
@@ -425,7 +554,10 @@ impl DataCatalog {
                 } else {
                     self.buildings.push(BuildingDef {
                         id: BuildingDefId(id),
-                        name: item.get_str("name").unwrap_or("Custom Building").to_string(),
+                        name: item
+                            .get_str("name")
+                            .unwrap_or("Custom Building")
+                            .to_string(),
                         faction: item.get_u32("faction").map(Faction::from_u32),
                         model_slug: item
                             .get_str("model_slug")

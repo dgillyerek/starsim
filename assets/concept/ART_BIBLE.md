@@ -28,7 +28,7 @@
 - **Signature Motifs:** Air-gapped **analog copper-coil radar masts and Faraday cages** (a direct consequence of disconnecting from Axiom's **Mesh-Link** in *Era III*), hydraulic shock-absorber landing legs, riveted blast doors, coiled analog power cables, warm amber interior/bridge lighting, and crisp cyan hard-light emitters.
 - **Wear Language:** Honest utilitarian wear—edge chipping, exhaust soot, scuffed ramps, and field-repaired hydraulic rams.
 - **Full Building Specs:** See [Ares Drop-Lander, Orbital Drop-Pod Armory & Tether-Yard Strider Gantry](buildings/BUILDINGS.md#1-vanguard-coalition-humans).
-- **Strider Gantry Concept Trio:** [Valkyrie Walker](units/vanguard_valkyrie.png) (tall upright twin-rail biped), [Vulcan Siege Strider](units/vanguard_vulcan.png) (low wide quadruped mass-driver mortar), and [Argus Faraday Strider](units/vanguard_argus.png) (stocky hunched copper-mesh Faraday cage & dual rotary flak loader-biped).
+- **Strider Gantry Trio:** [Valkyrie Walker](units/vanguard_valkyrie.png) (tall upright twin-rail biped), [Vulcan Siege Strider](units/vanguard_vulcan.png) (low wide quadruped mass-driver mortar), and [Argus Faraday Strider](units/vanguard_argus.png) (stocky hunched copper-mesh Faraday cage & dual rotary flak loader-biped).
 
 ### 2.2 The Axiom Collective (AI Robots & Linked Minds)
 - **Lineup Sheets:** [Units](axiom_lineup.jpg) · [Buildings](axiom_buildings_lineup.jpg)

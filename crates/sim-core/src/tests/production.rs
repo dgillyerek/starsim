@@ -1031,3 +1031,55 @@ use crate::*;
         finish_latest_construction(&mut sim, BuildingKind::DropArmory);
         assert_eq!(sim.supply_cap(0), cap_before + 8);
     }
+
+    #[test]
+    fn test_strider_gantry_trains_vulcan_and_argus() {
+        let mut sim = Simulation::new(0, 2, 909);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 200;
+        let gantry_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::StriderGantry && b.team == 0)
+            .expect("Vanguard starts with a Strider Gantry")
+            .id;
+        let armory_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::DropArmory && b.team == 0)
+            .expect("Vanguard starts with a Drop Armory")
+            .id;
+
+        assert!(sim.cmd_train_at(0, UnitKind::Vulcan as u8, gantry_id));
+        assert!(sim.cmd_train_at(0, UnitKind::Argus as u8, gantry_id));
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::Vulcan as u8, armory_id),
+            "Vulcan must not queue on the Drop Armory while the Gantry is alive"
+        );
+        assert!(
+            !sim.cmd_train_at(0, UnitKind::Argus as u8, armory_id),
+            "Argus must not queue on the Drop Armory while the Gantry is alive"
+        );
+        assert!(
+            sim.cmd_train(0, UnitKind::Vulcan as u8),
+            "global train should route Vulcan onto the Strider Gantry"
+        );
+
+        let gantry = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == gantry_id)
+            .unwrap();
+        assert_eq!(gantry.train_queue[0], UnitKind::Vulcan);
+        assert_eq!(gantry.train_queue[1], UnitKind::Argus);
+        assert!(gantry.train_queue.iter().any(|k| *k == UnitKind::Vulcan));
+        assert_eq!(
+            BuildingKind::producer_for(Faction::Vanguard, UnitKind::Vulcan),
+            BuildingKind::StriderGantry
+        );
+        assert_eq!(
+            BuildingKind::producer_for(Faction::Vanguard, UnitKind::Argus),
+            BuildingKind::StriderGantry
+        );
+    }
