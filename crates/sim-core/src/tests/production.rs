@@ -146,12 +146,22 @@ use crate::*;
         assert_eq!(
             sim.buildings
                 .iter()
-                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
+                .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
                 .unwrap()
                 .train_queue
                 .len(),
             2,
-            "T3 Prism Obelisk should queue on the Singularity Forge"
+            "T3 Prism Obelisk should queue on the Chassis Compiler"
+        );
+        assert!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
+                .unwrap()
+                .train_queue
+                .iter()
+                .all(|k| *k != UnitKind::PrismObelisk),
+            "Singularity Forge should not queue Prism Obelisk"
         );
         assert!(sim.cmd_train(0, UnitKind::FabricatorDrone as u8));
         assert_eq!(
@@ -172,6 +182,9 @@ use crate::*;
         {
             compiler.alive = false;
         }
+        sim.economies[0].alloy = 600;
+        sim.economies[0].flux = 240;
+        sim.economies[0].resonance = 160;
         assert!(sim.cmd_train(0, UnitKind::Tessera as u8));
         assert_eq!(
             sim.buildings
@@ -182,6 +195,17 @@ use crate::*;
                 .len(),
             2,
             "T2 Tessera should fall back to Command HQ when the Chassis Compiler is destroyed"
+        );
+        assert!(sim.cmd_train(0, UnitKind::PrismObelisk as u8));
+        assert_eq!(
+            sim.buildings
+                .iter()
+                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
+                .unwrap()
+                .train_queue
+                .len(),
+            3,
+            "T3 Prism Obelisk should fall back to Command HQ when the Chassis Compiler is destroyed"
         );
     }
 
@@ -1107,7 +1131,7 @@ use crate::*;
     }
 
     #[test]
-    fn test_singularity_forge_trains_prism_obelisk() {
+    fn test_chassis_compiler_trains_prism_obelisk() {
         let mut sim = Simulation::new(1, 0, 808);
         sim.economies[0].alloy = 800;
         sim.economies[0].flux = 400;
@@ -1125,31 +1149,44 @@ use crate::*;
             .expect("Axiom starts with a Chassis Compiler")
             .id;
 
-        assert!(sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, forge_id));
+        assert!(sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, compiler_id));
         assert!(
-            !sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, compiler_id),
-            "Prism Obelisk must not queue on the Chassis Compiler while the Forge is alive"
+            !sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, forge_id),
+            "Prism Obelisk must not queue on the Singularity Forge while the Chassis Compiler is alive"
         );
         assert!(
             sim.cmd_train(0, UnitKind::PrismObelisk as u8),
-            "global train should route Prism Obelisk onto the Singularity Forge"
+            "global train should route Prism Obelisk onto the Chassis Compiler"
         );
 
-        let forge = sim
+        let compiler = sim
             .buildings
             .iter()
-            .find(|b| b.id == forge_id)
+            .find(|b| b.id == compiler_id)
             .unwrap();
-        assert_eq!(forge.train_queue[0], UnitKind::PrismObelisk);
-        assert!(forge.train_queue.iter().any(|k| *k == UnitKind::PrismObelisk));
+        assert_eq!(compiler.train_queue[0], UnitKind::PrismObelisk);
+        assert!(compiler
+            .train_queue
+            .iter()
+            .any(|k| *k == UnitKind::PrismObelisk));
+        let forge = sim.buildings.iter().find(|b| b.id == forge_id).unwrap();
+        assert!(
+            forge.train_queue.is_empty(),
+            "Singularity Forge must stay empty when only Prism Obelisk is trained"
+        );
         assert_eq!(
             BuildingKind::producer_for(Faction::Axiom, UnitKind::PrismObelisk),
-            BuildingKind::SingularityForge
+            BuildingKind::ChassisCompiler
         );
         assert_eq!(
             BuildingKind::producer_for(Faction::Axiom, UnitKind::NaniteWeaver),
             BuildingKind::SingularityForge
         );
+        assert_eq!(UnitKind::PrismObelisk.cost().alloy, 140);
+        assert_eq!(UnitKind::PrismObelisk.cost().flux, 80);
+        assert_eq!(UnitKind::PrismObelisk.cost().resonance, 55);
+        assert_eq!(UnitKind::PrismObelisk.cost().train_ticks, 420);
+        assert_eq!(UnitKind::PrismObelisk.supply_cost(), 4);
     }
 
     #[test]
