@@ -242,7 +242,10 @@ export function updateSingularityForgeRigs(
       }
       const raisingForObelisk = hasExitObelisk || (rig.obeliskExitHold > 0 && !forging);
       const wantObeliskFlat = forgingObelisk || raisingForObelisk;
-      const wantOpen = !forging;
+      const wantOpen =
+        (training && !trainingObelisk && b.trainProgress >= 0.82) ||
+        (hasExitUnit && !hasExitObelisk) ||
+        (rig.holdTimer > 0 && !raisingForObelisk);
 
       const openRate = 2.4;
       const closeRate = 1.6;
@@ -250,6 +253,12 @@ export function updateSingularityForgeRigs(
         rig.openBlend = Math.min(1, rig.openBlend + dt * openRate);
       } else {
         rig.openBlend = Math.max(0, rig.openBlend - dt * closeRate);
+      }
+
+      if (forging) {
+        rig.lightningBlend = Math.min(1, rig.lightningBlend + dt * 2.4);
+      } else {
+        rig.lightningBlend = Math.max(0, rig.lightningBlend - dt * 2.8);
       }
 
       const obeliskRate = 2.8;
@@ -260,9 +269,9 @@ export function updateSingularityForgeRigs(
       }
 
       if (raisingForObelisk) {
-        rig.obeliskRaiseBlend = Math.min(1, rig.obeliskRaiseBlend + dt * 2.4);
+        rig.obeliskRaiseBlend = Math.min(1, rig.obeliskRaiseBlend + dt * 3.0);
       } else if (forgingObelisk) {
-        rig.obeliskRaiseBlend = Math.max(0, rig.obeliskRaiseBlend - dt * 2.4);
+        rig.obeliskRaiseBlend = Math.max(0, rig.obeliskRaiseBlend - dt * 3.0);
       } else if (rig.obeliskBlend <= 0.001) {
         rig.obeliskRaiseBlend = 0;
       }
@@ -271,15 +280,18 @@ export function updateSingularityForgeRigs(
       const active = 1 - t;
       const obT = rig.obeliskBlend * rig.obeliskBlend * (3 - 2 * rig.obeliskBlend);
       const raiseT = rig.obeliskRaiseBlend * rig.obeliskRaiseBlend * (3 - 2 * rig.obeliskRaiseBlend);
-      const gyroActive = active * (1 - obT);
+      const gyroActive = active * (1 - obT) * (forging ? 1.0 : 0.62);
 
       const MIN_RING_GAP = 0.13;
-      const platformY = BUILDING_TRAIN_BAYS.axiom_forge.offset[1];
+      const bay = BUILDING_TRAIN_BAYS.axiom_forge;
+      const platformY = bay.offset[1];
       const minY = platformY + 0.07;
       const maxY = platformY + rig.obeliskHeightLocal;
       const ringCount = rig.rings.length;
       const effectiveMaxY = Math.max(minY + MIN_RING_GAP * Math.max(0, ringCount - 1) + 0.05, maxY);
-      const clearBottomY = maxY + 0.14;
+      const liveObeliskBaseLocal = (0.45 + bay.offset[1] + 0.04) / Math.max(0.01, b.radius);
+      const liveObeliskTopLocal = liveObeliskBaseLocal + rig.obeliskHeightLocal / Math.max(0.1, bay.scaleMul);
+      const clearBottomY = Math.max(maxY, liveObeliskTopLocal) + 0.20;
 
       if (rig.obeliskBlend <= 0) {
         rig.obeliskSimInit = false;
@@ -353,11 +365,11 @@ export function updateSingularityForgeRigs(
       }
 
       if (rig.lightning) {
-        rig.lightning.visible = t < 0.96;
-        const fade = Math.max(0, 1 - t * 1.15);
+        const lt = rig.lightningBlend * rig.lightningBlend * (3 - 2 * rig.lightningBlend);
+        rig.lightning.visible = lt > 0.02;
         for (const entry of rig.lightningMaterials) {
-          entry.mat.opacity = entry.baseOpacity * fade;
-          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity * fade;
+          entry.mat.opacity = entry.baseOpacity * lt;
+          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity * lt;
         }
       }
     }

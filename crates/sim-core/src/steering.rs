@@ -244,6 +244,7 @@ pub fn step_movement(
 
         let stats = u.kind.stats();
         let locked_in_attack = !matches!(u.attack_phase, AttackPhase::Ready);
+        let waiting_in_bay = u.is_exiting_building() && u.exit_wait_ticks > 0;
         let overdrive = economies[u.team as usize].overdrive_level;
         let scaled_speed = u
             .effective_speed_with_overdrive(overdrive)
@@ -264,7 +265,7 @@ pub fn step_movement(
             let step = diff.clamp(-stats.turn_per_tick, stats.turn_per_tick);
             u.facing = (u.facing + step) & Fx::ANGLE_MASK;
             // While exiting a production bay (e.g. Strider Gantry or Singularity Forge), wait or turn in place before moving out.
-            if u.is_exiting_building() && (u.exit_wait_ticks > 0 || diff.abs() > 384) {
+            if u.is_exiting_building() && (waiting_in_bay || diff.abs() > 384) {
                 desired_vx = Fx::ZERO;
                 desired_vy = Fx::ZERO;
             }
@@ -291,7 +292,7 @@ pub fn step_movement(
         let mut total_vy = u.vy;
 
         // Mild obstacle look-ahead so the PBD solve starts from a sliding trajectory.
-        if intents[i].active && !locked_in_attack {
+        if intents[i].active && !locked_in_attack && !waiting_in_bay {
             for obs in obstacles {
                 let dx = u.x.sub(obs.x);
                 let dy = u.y.sub(obs.y);
@@ -455,7 +456,7 @@ pub fn step_movement(
             u.anim_phase = u.anim_phase.wrapping_add(1);
         }
 
-        if intents[i].active {
+        if intents[i].active && !(u.is_exiting_building() && u.exit_wait_ticks > 0) {
             let dist = Fx::len(intents[i].target_x.sub(u.x), intents[i].target_y.sub(u.y));
             if dist.add(Fx::from_ratio(12, 100)) < u.progress_dist {
                 u.progress_dist = dist;

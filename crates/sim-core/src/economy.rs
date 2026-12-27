@@ -1157,7 +1157,7 @@ pub fn step_economy(
     }
 
     // 4. Spawn newly trained units inside the bay; rally / gather waits until they emerge.
-    const FORGE_OBELISK_EXIT_WAIT_TICKS: u16 = 36;
+    const FORGE_OBELISK_EXIT_WAIT_TICKS: u16 = 22;
     for (team, kind, sx, sy, facing, building_id, building_kind, exit_x, exit_y, rally) in
         trained_spawns
     {

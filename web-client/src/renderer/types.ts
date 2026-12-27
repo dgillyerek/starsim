@@ -322,6 +322,7 @@ export interface AxiomForgeRig {
     baseEmissiveIntensity: number;
   }>;
   openBlend: number;
+  lightningBlend: number;
   exitDirLocal: THREE.Vector3;
   holdTimer: number;
   obeliskBlend: number;

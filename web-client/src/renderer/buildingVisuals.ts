@@ -397,7 +397,7 @@ export class BuildingManager {
             openTiltDeg: 26,
             spinSpeed: 0.42,
             orbitSpeed: 0.58,
-            obeliskInitVelY: 1.05,
+            obeliskInitVelY: 0.52,
             raiseStackOffsetY: 0,
           },
           {
@@ -407,7 +407,7 @@ export class BuildingManager {
             openTiltDeg: 33,
             spinSpeed: -0.58,
             orbitSpeed: -0.76,
-            obeliskInitVelY: -1.2,
+            obeliskInitVelY: -0.6,
             raiseStackOffsetY: 0.13,
           },
           {
@@ -417,7 +417,7 @@ export class BuildingManager {
             openTiltDeg: 40,
             spinSpeed: 0.74,
             orbitSpeed: 0.96,
-            obeliskInitVelY: 0.95,
+            obeliskInitVelY: 0.48,
             raiseStackOffsetY: 0.26,
           },
         ];
@@ -490,7 +490,8 @@ export class BuildingManager {
           rings,
           lightning,
           lightningMaterials,
-          openBlend: 1,
+          openBlend: 0,
+          lightningBlend: 0,
           exitDirLocal: new THREE.Vector3(1, 0, 0),
           holdTimer: 0,
           obeliskBlend: 0,
