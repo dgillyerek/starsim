@@ -2,7 +2,6 @@ import { SoundEngine } from './audio';
 import { RtsRenderer } from './renderer';
 import {
   BuildingKind,
-  FACTION_ROSTERS,
   buildingTrainsUnit,
   isHarvesterKind,
   isProductionBuilding,
@@ -14,13 +13,19 @@ import {
 
 export type CursorCommandMode = 'normal' | 'attack' | 'patrol';
 
+export type ControlGroupEntry =
+  | { kind: 'units'; ids: number[] }
+  | { kind: 'buildings'; ids: number[] };
+
 export class RtsInput {
   readonly selectedIds = new Set<number>();
-  selectedBuildingId: number | null = null;
+  readonly selectedBuildingIds = new Set<number>();
+  activeSubgroupKind: number | null = null;
   placingBuildingKind: number | null = null;
-  private controlGroups = new Map<number, number[]>();
+  private controlGroups = new Map<number, ControlGroupEntry>();
   private lastGroupTap = { group: -1, time: 0 };
   private lastClickUnit = { id: -1, time: 0 };
+  private lastClickBuilding = { id: -1, time: 0 };
 
   cursorMode: CursorCommandMode = 'normal';
   private dragStart: { x: number; y: number } | null = null;
@@ -34,6 +39,30 @@ export class RtsInput {
   edgePanEnabled = false;
   editorCaptureLeftClick = false;
 
+  get selectedBuildingId(): number | null {
+    if (this.selectedBuildingIds.size === 0) return null;
+    if (this.activeSubgroupKind !== null) {
+      for (const id of this.selectedBuildingIds) {
+        const b = this.renderer.lastBuildings.get(id);
+        if (b && b.kind === this.activeSubgroupKind) return id;
+      }
+    }
+    return this.selectedBuildingIds.values().next().value ?? null;
+  }
+
+  set selectedBuildingId(id: number | null) {
+    this.selectedBuildingIds.clear();
+    if (id !== null) {
+      this.selectedBuildingIds.add(id);
+      const b = this.renderer.lastBuildings.get(id);
+      if (b && this.selectedIds.size === 0) {
+        this.activeSubgroupKind = b.kind;
+      }
+    } else if (this.selectedIds.size === 0) {
+      this.activeSubgroupKind = null;
+    }
+  }
+
   constructor(
     private canvas: HTMLCanvasElement,
     private selectionBoxEl: HTMLDivElement,
@@ -43,7 +72,6 @@ export class RtsInput {
     private onRestart: () => void,
     private onTogglePause: () => void,
     private onToggleHp: () => void,
-    private onTrainHotkey: (unitKind: number) => void,
   ) {
     this.bindEvents();
   }
@@ -61,14 +89,213 @@ export class RtsInput {
   }
 
   clearBuildingSelection(): void {
-    this.selectedBuildingId = null;
+    this.selectedBuildingIds.clear();
+    if (this.selectedIds.size === 0) this.activeSubgroupKind = null;
   }
 
-  selectBuilding(id: number): void {
+  selectBuilding(id: number, additive = false): void {
     const b = this.renderer.lastBuildings.get(id);
     if (!b || b.team !== 0) return;
+    if (additive) {
+      this.selectedIds.clear();
+      if (this.selectedBuildingIds.has(id)) {
+        this.selectedBuildingIds.delete(id);
+      } else {
+        this.selectedBuildingIds.add(id);
+        if (this.activeSubgroupKind === null) this.activeSubgroupKind = b.kind;
+      }
+    } else {
+      this.selectedIds.clear();
+      this.selectedBuildingIds.clear();
+      this.selectedBuildingIds.add(id);
+      this.activeSubgroupKind = b.kind;
+    }
+    this.syncActiveSubgroup();
+  }
+
+  selectBuildingsByKind(kind: number): void {
     this.selectedIds.clear();
-    this.selectedBuildingId = id;
+    this.selectedBuildingIds.clear();
+    for (const b of this.renderer.lastBuildings.values()) {
+      if (b.team === 0 && b.kind === kind) {
+        this.selectedBuildingIds.add(b.id);
+      }
+    }
+    this.activeSubgroupKind = this.selectedBuildingIds.size > 0 ? kind : null;
+  }
+
+  getControlGroups(): ReadonlyMap<number, ControlGroupEntry> {
+    return this.controlGroups;
+  }
+
+  saveControlGroup(slot: number): boolean {
+    if (slot < 1 || slot > 5) return false;
+    if (this.selectedIds.size > 0) {
+      this.controlGroups.set(slot, { kind: 'units', ids: Array.from(this.selectedIds) });
+      return true;
+    }
+    if (this.selectedBuildingIds.size > 0) {
+      this.controlGroups.set(slot, { kind: 'buildings', ids: Array.from(this.selectedBuildingIds) });
+      return true;
+    }
+    return false;
+  }
+
+  clearControlGroup(slot: number): void {
+    this.controlGroups.delete(slot);
+  }
+
+  recallControlGroup(slot: number, centerIfRepeat = true, forceCenter = false): boolean {
+    const grp = this.controlGroups.get(slot);
+    if (!grp || grp.ids.length === 0) return false;
+
+    if (grp.kind === 'units') {
+      const alive = grp.ids.filter((id) => this.renderer.lastRenderedUnits.has(id));
+      if (alive.length === 0) {
+        this.controlGroups.delete(slot);
+        return false;
+      }
+      this.selectedBuildingIds.clear();
+      this.selectedIds.clear();
+      for (const id of alive) this.selectedIds.add(id);
+      this.activeSubgroupKind = this.getOrderedUnitKinds()[0] ?? null;
+    } else {
+      const alive = grp.ids.filter((id) => {
+        const b = this.renderer.lastBuildings.get(id);
+        return Boolean(b && b.team === 0);
+      });
+      if (alive.length === 0) {
+        this.controlGroups.delete(slot);
+        return false;
+      }
+      this.selectedIds.clear();
+      this.selectedBuildingIds.clear();
+      for (const id of alive) this.selectedBuildingIds.add(id);
+      this.activeSubgroupKind = this.getOrderedBuildingKinds()[0] ?? null;
+    }
+
+    const now = performance.now();
+    const isRepeat = centerIfRepeat && this.lastGroupTap.group === slot && now - this.lastGroupTap.time < 340;
+    if (forceCenter || isRepeat) {
+      this.centerCameraOnSelection();
+    }
+    this.lastGroupTap = { group: slot, time: now };
+    return true;
+  }
+
+  private getOrderedUnitKinds(): number[] {
+    const kinds: number[] = [];
+    const seen = new Set<number>();
+    for (const id of this.selectedIds) {
+      const u = this.renderer.lastRenderedUnits.get(id);
+      if (u && !seen.has(u.kind)) {
+        seen.add(u.kind);
+        kinds.push(u.kind);
+      }
+    }
+    return kinds;
+  }
+
+  private getOrderedBuildingKinds(): number[] {
+    const kinds: number[] = [];
+    const seen = new Set<number>();
+    for (const id of this.selectedBuildingIds) {
+      const b = this.renderer.lastBuildings.get(id);
+      if (b && !seen.has(b.kind)) {
+        seen.add(b.kind);
+        kinds.push(b.kind);
+      }
+    }
+    return kinds;
+  }
+
+  private syncActiveSubgroup(): void {
+    if (this.selectedIds.size > 0) {
+      const kinds = this.getOrderedUnitKinds();
+      if (this.activeSubgroupKind === null || !kinds.includes(this.activeSubgroupKind)) {
+        this.activeSubgroupKind = kinds[0] ?? null;
+      }
+    } else if (this.selectedBuildingIds.size > 0) {
+      const kinds = this.getOrderedBuildingKinds();
+      if (this.activeSubgroupKind === null || !kinds.includes(this.activeSubgroupKind)) {
+        this.activeSubgroupKind = kinds[0] ?? null;
+      }
+    } else {
+      this.activeSubgroupKind = null;
+    }
+  }
+
+  cycleActiveSubgroup(): void {
+    const kinds = this.selectedIds.size > 0 ? this.getOrderedUnitKinds() : this.getOrderedBuildingKinds();
+    if (kinds.length === 0) return;
+    const idx = this.activeSubgroupKind !== null ? kinds.indexOf(this.activeSubgroupKind) : -1;
+    this.activeSubgroupKind = kinds[(idx + 1) % kinds.length];
+  }
+
+  setActiveSubgroupKind(kind: number): void {
+    const kinds = this.selectedIds.size > 0 ? this.getOrderedUnitKinds() : this.getOrderedBuildingKinds();
+    if (kinds.includes(kind)) {
+      this.activeSubgroupKind = kind;
+    }
+  }
+
+  isolateSubgroupKind(kind: number): void {
+    if (this.selectedIds.size > 0) {
+      const keep = Array.from(this.selectedIds).filter((id) => this.renderer.lastRenderedUnits.get(id)?.kind === kind);
+      if (keep.length > 0) {
+        this.selectedIds.clear();
+        for (const id of keep) this.selectedIds.add(id);
+        this.activeSubgroupKind = kind;
+      }
+    } else if (this.selectedBuildingIds.size > 0) {
+      const keep = Array.from(this.selectedBuildingIds).filter(
+        (id) => this.renderer.lastBuildings.get(id)?.kind === kind,
+      );
+      if (keep.length > 0) {
+        this.selectedBuildingIds.clear();
+        for (const id of keep) this.selectedBuildingIds.add(id);
+        this.activeSubgroupKind = kind;
+      }
+    }
+  }
+
+  getPrimaryUnitKind(): number | null {
+    if (this.selectedIds.size === 0) return null;
+    const kinds = this.getOrderedUnitKinds();
+    if (this.activeSubgroupKind !== null && kinds.includes(this.activeSubgroupKind)) {
+      return this.activeSubgroupKind;
+    }
+    return kinds[0] ?? null;
+  }
+
+  getPrimaryBuilding() {
+    if (this.selectedBuildingIds.size === 0) return undefined;
+    if (this.activeSubgroupKind !== null) {
+      for (const id of this.selectedBuildingIds) {
+        const b = this.renderer.lastBuildings.get(id);
+        if (b && b.kind === this.activeSubgroupKind) return b;
+      }
+    }
+    for (const id of this.selectedBuildingIds) {
+      const b = this.renderer.lastBuildings.get(id);
+      if (b) return b;
+    }
+    return undefined;
+  }
+
+  findBestSelectedProducerFor(unitKind: number, faction: number): number | null {
+    const prodAlive = this.producerAliveFor(unitKind, faction);
+    const candidates = [];
+    for (const id of this.selectedBuildingIds) {
+      const b = this.renderer.lastBuildings.get(id);
+      if (!b || b.team !== 0 || b.constructProgress < 0.999) continue;
+      if (buildingTrainsUnit(b.kind, faction, unitKind, prodAlive) && b.queueLen < 6) {
+        candidates.push(b);
+      }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.queueLen - b.queueLen || a.id - b.id);
+    return candidates[0].id;
   }
 
   beginPlacement(kind: number): void {
@@ -134,9 +361,24 @@ export class RtsInput {
         this.selectedIds.delete(id);
       }
     }
-    if (this.selectedBuildingId !== null && !this.renderer.lastBuildings.has(this.selectedBuildingId)) {
-      this.selectedBuildingId = null;
+    for (const id of Array.from(this.selectedBuildingIds)) {
+      if (!this.renderer.lastBuildings.has(id)) {
+        this.selectedBuildingIds.delete(id);
+      }
     }
+    for (const [slot, grp] of Array.from(this.controlGroups.entries())) {
+      const alive = grp.ids.filter((id) =>
+        grp.kind === 'units'
+          ? this.renderer.lastRenderedUnits.has(id)
+          : Boolean(this.renderer.lastBuildings.get(id)?.team === 0),
+      );
+      if (alive.length === 0) {
+        this.controlGroups.delete(slot);
+      } else if (alive.length !== grp.ids.length) {
+        this.controlGroups.set(slot, { kind: grp.kind, ids: alive });
+      }
+    }
+    this.syncActiveSubgroup();
   }
 
   triggerSelectedAbility(): void {
@@ -368,34 +610,19 @@ export class RtsInput {
         return;
       }
 
-      if (e.key >= '1' && e.key <= '6' && !e.ctrlKey && this.selectedBuildingId !== null) {
-        const trained = this.trainHotkeyForSelectedBuilding(Number(e.key));
-        if (trained !== null) {
-          this.onTrainHotkey(trained);
-          return;
-        }
+      if (key === 'tab') {
+        e.preventDefault();
+        this.cycleActiveSubgroup();
+        return;
       }
 
       if (e.key >= '1' && e.key <= '5') {
         const g = Number(e.key);
         if (e.ctrlKey) {
           e.preventDefault();
-          this.controlGroups.set(g, Array.from(this.selectedIds));
+          this.saveControlGroup(g);
         } else {
-          const grp = this.controlGroups.get(g);
-          if (grp && grp.length > 0) {
-            this.selectedIds.clear();
-            for (const id of grp) {
-              if (this.renderer.lastRenderedUnits.has(id)) {
-                this.selectedIds.add(id);
-              }
-            }
-            const now = performance.now();
-            if (this.lastGroupTap.group === g && now - this.lastGroupTap.time < 320) {
-              this.centerCameraOnSelection();
-            }
-            this.lastGroupTap = { group: g, time: now };
-          }
+          this.recallControlGroup(g, true, false);
         }
       }
     });
@@ -451,12 +678,23 @@ export class RtsInput {
     let sx = 0;
     let sy = 0;
     let c = 0;
-    for (const id of this.selectedIds) {
-      const u = this.renderer.lastRenderedUnits.get(id);
-      if (u) {
-        sx += u.x;
-        sy += u.y;
-        c++;
+    if (this.selectedIds.size > 0) {
+      for (const id of this.selectedIds) {
+        const u = this.renderer.lastRenderedUnits.get(id);
+        if (u) {
+          sx += u.x;
+          sy += u.y;
+          c++;
+        }
+      }
+    } else if (this.selectedBuildingIds.size > 0) {
+      for (const id of this.selectedBuildingIds) {
+        const b = this.renderer.lastBuildings.get(id);
+        if (b) {
+          sx += b.x;
+          sy += b.y;
+          c++;
+        }
       }
     }
     if (c > 0) {
@@ -523,17 +761,6 @@ export class RtsInput {
     return false;
   }
 
-  private trainHotkeyForSelectedBuilding(slot: number): number | null {
-    if (this.selectedBuildingId === null) return null;
-    const b = this.renderer.lastBuildings.get(this.selectedBuildingId);
-    if (!b || !isProductionBuilding(b.kind) || b.constructProgress < 0.999) return null;
-    const roster = FACTION_ROSTERS[b.faction] ?? [];
-    const trainable = roster.filter((opt) =>
-      buildingTrainsUnit(b.kind, b.faction, opt.kind, this.producerAliveFor(opt.kind, b.faction)),
-    );
-    return trainable[slot - 1]?.kind ?? null;
-  }
-
   private updatePlacementGhost(clientX: number, clientY: number): void {
     if (this.placingBuildingKind === null) return;
     const world = this.renderer.screenToGround(clientX, clientY);
@@ -564,17 +791,58 @@ export class RtsInput {
     if (picked === null) {
       const bldg = this.pickBuildingAt(clientX, clientY, 0);
       if (bldg) {
-        if (!shift) this.selectedIds.clear();
-        this.selectedBuildingId = bldg.id;
+        const info = this.renderer.lastBuildings.get(bldg.id);
+        const now = performance.now();
+        const isDoubleClick = this.lastClickBuilding.id === bldg.id && now - this.lastClickBuilding.time < 340;
+        this.lastClickBuilding = { id: bldg.id, time: now };
+
+        if (isDoubleClick && info) {
+          if (!shift) {
+            this.selectedIds.clear();
+            this.selectedBuildingIds.clear();
+          }
+          for (const b of this.renderer.lastBuildings.values()) {
+            if (b.team === 0 && b.kind === info.kind) {
+              const scr = this.renderer.worldToScreen(b.x, b.z + 0.5, b.y);
+              if (
+                scr.visible &&
+                scr.x >= 0 &&
+                scr.x <= window.innerWidth &&
+                scr.y >= 0 &&
+                scr.y <= window.innerHeight
+              ) {
+                this.selectedBuildingIds.add(b.id);
+              }
+            }
+          }
+          this.activeSubgroupKind = info.kind;
+          return;
+        }
+
+        if (shift) {
+          this.selectedIds.clear();
+          if (this.selectedBuildingIds.has(bldg.id)) {
+            this.selectedBuildingIds.delete(bldg.id);
+          } else {
+            this.selectedBuildingIds.add(bldg.id);
+          }
+          this.syncActiveSubgroup();
+        } else {
+          this.selectedIds.clear();
+          this.selectedBuildingIds.clear();
+          this.selectedBuildingIds.add(bldg.id);
+          this.activeSubgroupKind = info?.kind ?? null;
+        }
         return;
       }
       if (!shift) {
         this.selectedIds.clear();
-        this.selectedBuildingId = null;
+        this.selectedBuildingIds.clear();
+        this.activeSubgroupKind = null;
       }
       return;
     }
-    this.selectedBuildingId = null;
+    this.selectedBuildingIds.clear();
 
     const now = performance.now();
     const isDoubleClick = this.lastClickUnit.id === picked && now - this.lastClickUnit.time < 340;
@@ -598,6 +866,7 @@ export class RtsInput {
             }
           }
         }
+        this.activeSubgroupKind = unitInfo.kind;
       }
       return;
     }
@@ -605,9 +874,11 @@ export class RtsInput {
     if (shift) {
       if (this.selectedIds.has(picked)) this.selectedIds.delete(picked);
       else this.selectedIds.add(picked);
+      this.syncActiveSubgroup();
     } else {
       this.selectedIds.clear();
       this.selectedIds.add(picked);
+      this.activeSubgroupKind = this.renderer.lastRenderedUnits.get(picked)?.kind ?? null;
     }
   }
 
@@ -632,7 +903,7 @@ export class RtsInput {
 
     if (!shift) {
       this.selectedIds.clear();
-      this.selectedBuildingId = null;
+      this.selectedBuildingIds.clear();
     }
     for (const id of hits) {
       this.selectedIds.add(id);
@@ -643,17 +914,24 @@ export class RtsInput {
       const bldg = this.pickBuildingAt(cx, cy, 0);
       if (bldg) this.selectedBuildingId = bldg.id;
     }
+    this.syncActiveSubgroup();
   }
 
   private executeRightClick(clientX: number, clientY: number, queued: boolean): void {
     const ids = Array.from(this.selectedIds);
 
-    if (ids.length === 0 && this.selectedBuildingId !== null) {
-      const selected = this.renderer.lastBuildings.get(this.selectedBuildingId);
-      if (selected && selected.team === 0 && selected.constructProgress >= 0.999 && isProductionBuilding(selected.kind)) {
+    if (ids.length === 0 && this.selectedBuildingIds.size > 0) {
+      const readyProducers = Array.from(this.selectedBuildingIds)
+        .map((id) => this.renderer.lastBuildings.get(id))
+        .filter((b): b is NonNullable<typeof b> => Boolean(b && b.team === 0 && b.constructProgress >= 0.999 && isProductionBuilding(b.kind)));
+      if (readyProducers.length > 0) {
         const resNode = this.pickResourceAt(clientX, clientY);
         if (resNode) {
-          if (this.sim.cmdSetRally(selected.id, resNode.x, resNode.y, resNode.id, 0)) {
+          let anyOk = false;
+          for (const b of readyProducers) {
+            if (this.sim.cmdSetRally(b.id, resNode.x, resNode.y, resNode.id, 0)) anyOk = true;
+          }
+          if (anyOk) {
             this.renderer.spawnGroundPing(resNode.x, resNode.y, 0x7ad7ff, resNode.z);
             this.audio.playCommand('move');
             this.recordAction();
@@ -662,7 +940,11 @@ export class RtsInput {
         }
         const world = this.renderer.screenToGround(clientX, clientY);
         if (!world) return;
-        if (this.sim.cmdSetRally(selected.id, world.x, world.y, 0, 0)) {
+        let anyOk = false;
+        for (const b of readyProducers) {
+          if (this.sim.cmdSetRally(b.id, world.x, world.y, 0, 0)) anyOk = true;
+        }
+        if (anyOk) {
           this.renderer.spawnGroundPing(world.x, world.y, 0x7ad7ff, this.sim.getTerrainHeight(world.x, world.y));
           this.audio.playCommand('move');
           this.recordAction();
@@ -784,12 +1066,17 @@ const ABILITY_LABELS: Record<number, string> = {
   [UnitKind.UmbraBombard]: 'Cauterize Volley',
 };
 
+export function getAbilityLabel(kind: number): string | null {
+  return ABILITY_LABELS[kind] ?? null;
+}
+
 export function describeSelection(
   selectedIds: ReadonlySet<number>,
   units: ReadonlyMap<
     number,
     { kind: number; hpRatio: number; shieldRatio: number; buffActive: boolean; abilityCdRatio: number; formMode: number; meshLinks: number }
   >,
+  preferredKind?: number | null,
 ): {
   total: number;
   counts: Record<number, number>;
@@ -820,10 +1107,15 @@ export function describeSelection(
     }
   }
 
+  const effectiveKind =
+    preferredKind !== null && preferredKind !== undefined && counts[preferredKind] > 0
+      ? preferredKind
+      : bestKind;
+
   return {
     total: selectedIds.size,
     counts,
-    abilityLabel: bestKind !== null ? ABILITY_LABELS[bestKind] : null,
+    abilityLabel: effectiveKind !== null ? (ABILITY_LABELS[effectiveKind] ?? null) : null,
     avgHp: matched > 0 ? hpSum / matched : 0,
     abilityReady: readyCount > 0,
     buffActive,

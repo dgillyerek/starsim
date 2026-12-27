@@ -1,4 +1,4 @@
-import { CursorCommandMode, describeSelection } from './input';
+import { ControlGroupEntry, CursorCommandMode, getAbilityLabel } from './input';
 import { RenderedBuildingInfo, RenderedUnitInfo } from './renderer';
 import {
   BuildingKind,
@@ -7,6 +7,7 @@ import {
   buildingDisplayName,
   buildingTrainsUnit,
   constructableBuildingsForFaction,
+  isHarvesterKind,
   isProductionBuilding,
   producerKindForUnit,
   ScenarioState,
@@ -34,7 +35,12 @@ export interface HudCallbacks {
   onHoldCommand: () => void;
   onTrainUnit: (unitKind: number) => void;
   onBuyUpgrade: (upgradeId: number) => void;
-  onSelectBuilding: (buildingId: number) => void;
+  onSelectBuilding: (buildingId: number, additive?: boolean) => void;
+  onSelectBuildingKind: (buildingKind: number) => void;
+  onRecallControlGroup: (slot: number, forceCenter: boolean) => void;
+  onSaveControlGroup: (slot: number) => void;
+  onClearControlGroup: (slot: number) => void;
+  onSelectSubgroup: (kind: number, isolate: boolean) => void;
   onBeginBuild: (buildingKind: number) => void;
   onCancelQueueSlot: (buildingId: number, slot: number) => void;
   onCancelBuild: (buildingId: number) => void;
@@ -73,6 +79,28 @@ const UNIT_NAMES: Record<number, string> = {
   [UnitKind.ScavengerRig]: 'Scavenger Rig',
   [UnitKind.FabricatorDrone]: 'Fabricator Drone',
   [UnitKind.SporeForager]: 'Spore Forager',
+};
+
+const SHORT_UNIT_NAMES: Record<number, string> = {
+  [UnitKind.Ranger]: 'Ranger',
+  [UnitKind.Aegis]: 'Aegis',
+  [UnitKind.Valkyrie]: 'Valkyrie',
+  [UnitKind.Vulcan]: 'Vulcan',
+  [UnitKind.Argus]: 'Argus',
+  [UnitKind.VectorDrone]: 'Vector',
+  [UnitKind.Tessera]: 'Tessera',
+  [UnitKind.NaniteWeaver]: 'Weaver',
+  [UnitKind.PrismObelisk]: 'Obelisk',
+  [UnitKind.SanctumWarden]: 'Warden',
+  [UnitKind.RazorMite]: 'Mite',
+  [UnitKind.NyxLasher]: 'Nyx',
+  [UnitKind.VesperSlinger]: 'Vesper',
+  [UnitKind.MawLeviathan]: 'Maw',
+  [UnitKind.VeilCantor]: 'Cantor',
+  [UnitKind.UmbraBombard]: 'Bombard',
+  [UnitKind.ScavengerRig]: 'Rig',
+  [UnitKind.FabricatorDrone]: 'Fab',
+  [UnitKind.SporeForager]: 'Forager',
 };
 
 function unitSupplyCost(kind: number): number {
@@ -181,6 +209,20 @@ function hudIconImg(src: string | undefined, className: string): string {
   return src ? `<img class="${className}" src="${src}" alt="" />` : '';
 }
 
+function shortBuildingName(kind: number, faction: number): string {
+  const full = buildingDisplayName(kind, faction);
+  if (full === 'Command HQ') return 'HQ';
+  if (full === 'Consensus Spire') return 'Spire';
+  if (full === 'Brood-Ark Heart') return 'Ark';
+  if (full === 'Drop Armory') return 'Armory';
+  if (full === 'Strider Gantry') return 'Gantry';
+  if (full === 'Chassis Compiler') return 'Compiler';
+  if (full === 'Singularity Forge') return 'Forge';
+  if (full === 'Gestation Polyp') return 'Polyp';
+  if (full === 'Chrysalis Pit') return 'Pit';
+  return full;
+}
+
 export class HudController {
   private playerFactionSel!: HTMLSelectElement;
   private enemyFactionSel!: HTMLSelectElement;
@@ -190,12 +232,7 @@ export class HudController {
   private speedBtns: HTMLButtonElement[] = [];
 
   private telemetryEl!: HTMLDivElement;
-  private squadPillsEl!: HTMLDivElement;
-  private squadHpBarEl!: HTMLDivElement;
   private modeBadgeEl!: HTMLSpanElement;
-  private abilityBtn!: HTMLButtonElement;
-  private attackCmdBtn!: HTMLButtonElement;
-  private patrolCmdBtn!: HTMLButtonElement;
   private bannerEl!: HTMLDivElement;
   private bannerTitleEl!: HTMLDivElement;
   private bannerSubEl!: HTMLDivElement;
@@ -203,18 +240,22 @@ export class HudController {
   private feelDrawer!: HTMLDivElement;
   private feelToggleBtn!: HTMLButtonElement;
   private resStripEl!: HTMLDivElement;
-  private trainGridEl!: HTMLDivElement;
-  private upgradeGridEl!: HTMLDivElement;
-  private hqQueueEl!: HTMLDivElement;
-  private buildingChipsEl!: HTMLDivElement;
-  private queueTrackEl!: HTMLDivElement;
-  private queueBadgesEl!: HTMLDivElement;
-  private buildGridEl!: HTMLDivElement;
+
+  private controlGroupsEl!: HTMLDivElement;
+  private consoleTitleEl!: HTMLSpanElement;
+  private consoleMetaEl!: HTMLSpanElement;
+  private consoleBodyEl!: HTMLDivElement;
+
+  private ctxPortraitEl!: HTMLImageElement;
+  private ctxTitleEl!: HTMLSpanElement;
+  private ctxSubtitleEl!: HTMLSpanElement;
+  private ctxBodyEl!: HTMLDivElement;
+
   private currentFaction: number = Faction.Vanguard;
-  private lastTrainKey = '';
-  private lastChipHtml = '';
-  private lastQueueHtml = '';
-  private lastBuildHtml = '';
+  private lastGroupsKey = '';
+  private lastConsoleKey = '';
+  private lastCtxKey = '';
+
   minimapCanvas!: HTMLCanvasElement;
 
   constructor(private root: HTMLElement, private cb: HudCallbacks) {
@@ -257,13 +298,12 @@ export class HudController {
       </div>
 
       <div id="resource-strip" class="resource-strip">
-        <!-- Test-mode starting stock: baseline 200/80/40 × 10. Live values overwrite these from the sim. -->
         <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" />Ferrite Alloy <b id="res-alloy">2000</b></span>
         <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" />Plasma Flux <b id="res-flux">800</b></span>
         <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" />Resonance Crystal <b id="res-res">400</b></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
         <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
-        <span class="res-style" id="res-style">Shuttle Rigs</span>
+        <span class="res-style" id="res-style">Modular Rigs</span>
       </div>
 
       <aside id="feel-drawer" class="feel-drawer">
@@ -329,69 +369,35 @@ export class HudController {
           <div class="minimap-caption">Sector 09 · L-Click Cam · R-Click Move</div>
         </div>
 
-        <div class="squad-panel">
-          <div class="squad-header">
-            <span class="squad-title">SQUAD SELECTION</span>
-            <span id="mode-badge" class="mode-badge" style="display:none"></span>
+        <div class="center-dock">
+          <div class="saved-groups-bar">
+            <div id="control-groups" class="control-groups"></div>
             <div class="squad-quick-btns">
               <button id="focus-hq-btn" class="hud-btn small" title="Center Camera on HQ [Home]">HQ [Home]</button>
               <button id="select-workers-btn" class="hud-btn small" title="Select Harvesters [W]">Workers [W]</button>
               <button id="select-all-btn" class="hud-btn small" title="Select Combat Units [Q]">Army [Q]</button>
             </div>
           </div>
-          <div id="squad-pills" class="squad-pills">No units selected</div>
-          <div class="squad-hp-track">
-            <div id="squad-hp-fill" class="squad-hp-fill"></div>
+
+          <div id="selection-console" class="selection-console">
+            <div class="console-header">
+              <span id="console-title" class="squad-title">BASE STRUCTURES</span>
+              <span id="mode-badge" class="mode-badge" style="display:none"></span>
+              <span id="console-meta" class="console-meta"></span>
+            </div>
+            <div id="console-body" class="console-body"></div>
           </div>
         </div>
 
-        <div class="hq-panel">
-          <div class="hq-header">
-            <span class="prod-title-wrap">
-              <img id="prod-portrait" class="prod-portrait" alt="" hidden />
-              <span class="squad-title" id="prod-title">PRODUCTION · TRAIN & UPGRADE</span>
-            </span>
-            <span id="hq-queue-label" class="hq-queue-label">Idle</span>
+        <div id="context-menu" class="context-menu-panel">
+          <div class="context-menu-header">
+            <img id="ctx-portrait" class="prod-portrait" alt="" hidden />
+            <div class="ctx-title-col">
+              <span id="ctx-title" class="squad-title">COMMANDS</span>
+              <span id="ctx-subtitle" class="ctx-subtitle">Select units or a building</span>
+            </div>
           </div>
-          <div id="building-chips" class="building-chips"></div>
-          <div class="queue-track"><div id="queue-fill" class="queue-fill"></div></div>
-          <div id="queue-badges" class="queue-badges"></div>
-          <div id="train-grid" class="train-grid"></div>
-          <div id="build-grid" class="build-grid"></div>
-          <div id="upgrade-grid" class="upgrade-grid"></div>
-          <div id="construct-panel" class="construct-panel" style="display:none">
-            <div class="construct-label" id="construct-label">Constructing 0%</div>
-            <div class="queue-track"><div id="construct-fill" class="queue-fill construct-fill"></div></div>
-            <button id="cancel-build-btn" class="hud-btn small" title="Cancel construction (75% refund)">Cancel Construction</button>
-          </div>
-        </div>
-
-        <div class="command-card">
-          <button id="cmd-attack" class="cmd-btn" title="Attack-Move [A]">
-            <img class="cmd-icon" src="/assets/icons/cmd_attack.png" alt="" />
-            <span class="cmd-name">Attack</span>
-            <span class="cmd-key">A</span>
-          </button>
-          <button id="cmd-stop" class="cmd-btn" title="Stop [S]">
-            <img class="cmd-icon" src="/assets/icons/cmd_stop.png" alt="" />
-            <span class="cmd-name">Stop</span>
-            <span class="cmd-key">S</span>
-          </button>
-          <button id="cmd-hold" class="cmd-btn" title="Hold Position [H]">
-            <img class="cmd-icon" src="/assets/icons/upg_armor.png" alt="" />
-            <span class="cmd-name">Hold</span>
-            <span class="cmd-key">H</span>
-          </button>
-          <button id="cmd-patrol" class="cmd-btn" title="Patrol [P]">
-            <img class="cmd-icon" src="/assets/icons/cmd_patrol.png" alt="" />
-            <span class="cmd-name">Patrol</span>
-            <span class="cmd-key">P</span>
-          </button>
-          <button id="ability-btn" class="cmd-btn ability" title="Trigger Race Ability [E]" style="display:none">
-            <img id="ability-icon" class="cmd-icon" src="/assets/icons/ab_ranger.png" alt="" />
-            <span class="cmd-name">Ability</span>
-            <span class="cmd-key">E</span>
-          </button>
+          <div id="ctx-body" class="ctx-body"></div>
         </div>
       </div>
 
@@ -408,25 +414,24 @@ export class HudController {
     this.muteBtn = this.root.querySelector('#mute-btn')!;
     this.hpBtn = this.root.querySelector('#hp-btn')!;
     this.telemetryEl = this.root.querySelector('#telemetry-pill')!;
-    this.squadPillsEl = this.root.querySelector('#squad-pills')!;
-    this.squadHpBarEl = this.root.querySelector('#squad-hp-fill')!;
     this.modeBadgeEl = this.root.querySelector('#mode-badge')!;
-    this.abilityBtn = this.root.querySelector('#ability-btn')!;
-    this.attackCmdBtn = this.root.querySelector('#cmd-attack')!;
-    this.patrolCmdBtn = this.root.querySelector('#cmd-patrol')!;
     this.bannerEl = this.root.querySelector('#outcome-banner')!;
     this.bannerTitleEl = this.root.querySelector('#banner-title')!;
     this.bannerSubEl = this.root.querySelector('#banner-sub')!;
     this.feelDrawer = this.root.querySelector('#feel-drawer')!;
     this.feelToggleBtn = this.root.querySelector('#feel-toggle')!;
     this.resStripEl = this.root.querySelector('#resource-strip')!;
-    this.trainGridEl = this.root.querySelector('#train-grid')!;
-    this.upgradeGridEl = this.root.querySelector('#upgrade-grid')!;
-    this.hqQueueEl = this.root.querySelector('#hq-queue-label')!;
-    this.buildingChipsEl = this.root.querySelector('#building-chips')!;
-    this.queueTrackEl = this.root.querySelector('#queue-fill')!;
-    this.queueBadgesEl = this.root.querySelector('#queue-badges')!;
-    this.buildGridEl = this.root.querySelector('#build-grid')!;
+
+    this.controlGroupsEl = this.root.querySelector('#control-groups')!;
+    this.consoleTitleEl = this.root.querySelector('#console-title')!;
+    this.consoleMetaEl = this.root.querySelector('#console-meta')!;
+    this.consoleBodyEl = this.root.querySelector('#console-body')!;
+
+    this.ctxPortraitEl = this.root.querySelector('#ctx-portrait')!;
+    this.ctxTitleEl = this.root.querySelector('#ctx-title')!;
+    this.ctxSubtitleEl = this.root.querySelector('#ctx-subtitle')!;
+    this.ctxBodyEl = this.root.querySelector('#ctx-body')!;
+
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
     this.speedBtns = Array.from(this.root.querySelectorAll('.speed-btn'));
 
@@ -451,36 +456,100 @@ export class HudController {
     this.root.querySelector('#select-workers-btn')!.addEventListener('click', () => this.cb.onSelectHarvesters());
     this.root.querySelector('#select-all-btn')!.addEventListener('click', () => this.cb.onSelectAll());
 
-    this.trainGridEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-train-kind]') as HTMLButtonElement | null;
-      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onTrainUnit(Number(btn.dataset.trainKind));
+    // Control Groups bar delegation
+    this.controlGroupsEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-cg-slot]') as HTMLButtonElement | null;
+      if (!btn) return;
+      const slot = Number(btn.dataset.cgSlot);
+      const populated = btn.dataset.cgPopulated === '1';
+      if (e.ctrlKey || !populated) {
+        this.cb.onSaveControlGroup(slot);
+      } else {
+        this.cb.onRecallControlGroup(slot, false);
+      }
     });
-    this.upgradeGridEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-upgrade-id]') as HTMLButtonElement | null;
-      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onBuyUpgrade(Number(btn.dataset.upgradeId));
+    this.controlGroupsEl.addEventListener('dblclick', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-cg-slot]') as HTMLButtonElement | null;
+      if (!btn || btn.dataset.cgPopulated !== '1') return;
+      this.cb.onRecallControlGroup(Number(btn.dataset.cgSlot), true);
     });
-    this.buildingChipsEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-building-id]') as HTMLButtonElement | null;
-      if (btn) this.cb.onSelectBuilding(Number(btn.dataset.buildingId));
+    this.controlGroupsEl.addEventListener('contextmenu', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-cg-slot]') as HTMLButtonElement | null;
+      if (!btn) return;
+      e.preventDefault();
+      if (btn.dataset.cgPopulated === '1') {
+        this.cb.onClearControlGroup(Number(btn.dataset.cgSlot));
+      }
     });
-    this.buildGridEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-build-kind]') as HTMLButtonElement | null;
-      if (btn && btn.getAttribute('aria-disabled') !== 'true') this.cb.onBeginBuild(Number(btn.dataset.buildKind));
+
+    // Center Console delegation
+    this.consoleBodyEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const cancelBuildBtn = target.closest('button[data-cancel-build-id]') as HTMLButtonElement | null;
+      if (cancelBuildBtn) {
+        this.cb.onCancelBuild(Number(cancelBuildBtn.dataset.cancelBuildId));
+        return;
+      }
+      const cancelQueueBtn = target.closest('button[data-queue-slot]') as HTMLButtonElement | null;
+      if (cancelQueueBtn) {
+        this.cb.onCancelQueueSlot(Number(cancelQueueBtn.dataset.buildingId), Number(cancelQueueBtn.dataset.queueSlot));
+        return;
+      }
+      const subgroupBtn = target.closest('button[data-subgroup-kind]') as HTMLButtonElement | null;
+      if (subgroupBtn) {
+        this.cb.onSelectSubgroup(Number(subgroupBtn.dataset.subgroupKind), e.shiftKey);
+        return;
+      }
+      const bldgBtn = target.closest('button[data-building-id]') as HTMLButtonElement | null;
+      if (bldgBtn) {
+        this.cb.onSelectBuilding(Number(bldgBtn.dataset.buildingId), e.shiftKey);
+        return;
+      }
+      const bldgKindBtn = target.closest('button[data-building-kind]') as HTMLButtonElement | null;
+      if (bldgKindBtn) {
+        this.cb.onSelectBuildingKind(Number(bldgKindBtn.dataset.buildingKind));
+      }
     });
-    this.queueBadgesEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-queue-slot]') as HTMLButtonElement | null;
-      if (btn) this.cb.onCancelQueueSlot(Number(btn.dataset.buildingId), Number(btn.dataset.queueSlot));
+    this.consoleBodyEl.addEventListener('dblclick', (e) => {
+      const subgroupBtn = (e.target as HTMLElement).closest('button[data-subgroup-kind]') as HTMLButtonElement | null;
+      if (subgroupBtn) {
+        this.cb.onSelectSubgroup(Number(subgroupBtn.dataset.subgroupKind), true);
+      }
     });
-    this.root.querySelector('#cancel-build-btn')!.addEventListener('click', () => {
-      const id = Number((this.root.querySelector('#cancel-build-btn') as HTMLButtonElement).dataset.buildingId);
-      if (id > 0) this.cb.onCancelBuild(id);
+
+    // Right Context Menu delegation
+    this.ctxBodyEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const cmdBtn = target.closest('button[data-cmd]') as HTMLButtonElement | null;
+      if (cmdBtn) {
+        const cmd = cmdBtn.dataset.cmd;
+        if (cmd === 'attack') this.cb.onCommandMode('attack');
+        else if (cmd === 'patrol') this.cb.onCommandMode('patrol');
+        else if (cmd === 'stop') this.cb.onStopCommand();
+        else if (cmd === 'hold') this.cb.onHoldCommand();
+        else if (cmd === 'ability') this.cb.onTriggerAbility();
+        return;
+      }
+      const trainBtn = target.closest('button[data-train-kind]') as HTMLButtonElement | null;
+      if (trainBtn && trainBtn.getAttribute('aria-disabled') !== 'true') {
+        this.cb.onTrainUnit(Number(trainBtn.dataset.trainKind));
+        return;
+      }
+      const buildBtn = target.closest('button[data-build-kind]') as HTMLButtonElement | null;
+      if (buildBtn && buildBtn.getAttribute('aria-disabled') !== 'true') {
+        this.cb.onBeginBuild(Number(buildBtn.dataset.buildKind));
+        return;
+      }
+      const upgBtn = target.closest('button[data-upgrade-id]') as HTMLButtonElement | null;
+      if (upgBtn && upgBtn.getAttribute('aria-disabled') !== 'true') {
+        this.cb.onBuyUpgrade(Number(upgBtn.dataset.upgradeId));
+        return;
+      }
+      const cancelBuildBtn = target.closest('button[data-cancel-build-id]') as HTMLButtonElement | null;
+      if (cancelBuildBtn) {
+        this.cb.onCancelBuild(Number(cancelBuildBtn.dataset.cancelBuildId));
+      }
     });
-    this.setPlayerFaction(Faction.Vanguard);
-    this.abilityBtn.addEventListener('click', () => this.cb.onTriggerAbility());
-    this.attackCmdBtn.addEventListener('click', () => this.cb.onCommandMode('attack'));
-    this.patrolCmdBtn.addEventListener('click', () => this.cb.onCommandMode('patrol'));
-    this.root.querySelector('#cmd-stop')!.addEventListener('click', () => this.cb.onStopCommand());
-    this.root.querySelector('#cmd-hold')!.addEventListener('click', () => this.cb.onHoldCommand());
 
     this.feelToggleBtn.addEventListener('click', () => {
       const open = this.feelDrawer.classList.toggle('open');
@@ -517,6 +586,8 @@ export class HudController {
     bsChk.addEventListener('change', () => {
       this.cb.onTuningChange(2, bsChk.checked ? 1.0 : 0.0);
     });
+
+    this.setPlayerFaction(Faction.Vanguard);
   }
 
   setPaused(paused: boolean): void {
@@ -534,43 +605,9 @@ export class HudController {
 
   setPlayerFaction(faction: number): void {
     this.currentFaction = faction;
-    this.lastTrainKey = '';
-    const roster = FACTION_ROSTERS[faction] ?? FACTION_ROSTERS[Faction.Vanguard];
-    this.trainGridEl.innerHTML = roster
-      .map((opt) => {
-        const costs = [
-          `<span class="c-a">${opt.alloy}A</span>`,
-          opt.flux > 0 ? `<span class="c-f">${opt.flux}F</span>` : '',
-          opt.resonance > 0 ? `<span class="c-r">${opt.resonance}R</span>` : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        return `
-          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name} (${opt.alloy}A${opt.flux ? ` ${opt.flux}F` : ''}${opt.resonance ? ` ${opt.resonance}R` : ''})">
-            ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
-            <span class="train-copy">
-              <span class="t-name">${opt.name}</span>
-              <span class="t-cost">${costs}</span>
-              <span class="btn-reason"></span>
-            </span>
-          </button>
-        `;
-      })
-      .join('');
-
-    this.upgradeGridEl.innerHTML = UPGRADE_META.map(
-      (u) => `
-        <button class="upg-btn with-icon" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
-          <img class="upg-icon" src="${u.icon}" alt="" />
-          <span class="upg-copy">
-            <span class="u-name">${u.name} <b class="u-lvl" id="upg-lvl-${u.id}">Lv0</b></span>
-            <span class="u-cost" id="upg-cost-${u.id}">70A 45F 35R</span>
-            <span class="btn-reason"></span>
-          </span>
-        </button>
-      `,
-    ).join('');
-
+    this.lastGroupsKey = '';
+    this.lastConsoleKey = '';
+    this.lastCtxKey = '';
     const styleEl = this.resStripEl.querySelector('#res-style');
     if (styleEl) {
       styleEl.textContent = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
@@ -587,8 +624,60 @@ export class HudController {
     selectedIds: ReadonlySet<number>,
     units: ReadonlyMap<number, RenderedUnitInfo>,
     cursorMode: CursorCommandMode,
-    selectedBuildingId: number | null = null,
+    selectedBuildingIds: ReadonlySet<number>,
+    controlGroups: ReadonlyMap<number, ControlGroupEntry>,
+    activeSubgroupKind: number | null,
   ): void {
+    this.updateTopResourceStrip(eco);
+    this.updateTelemetry(stats, fps, simMs, apm);
+    this.updateModeBadge(cursorMode);
+    this.updateBanner(stats);
+
+    const playerHq = this.findPlayerHq(buildings);
+    const playerBuildings: RenderedBuildingInfo[] = [];
+    const playerProducers: RenderedBuildingInfo[] = [];
+    for (const b of buildings.values()) {
+      if (b.team !== 0) continue;
+      if (isProductionBuilding(b.kind)) {
+        playerBuildings.push(b);
+        if (b.constructProgress >= 0.999) playerProducers.push(b);
+      }
+    }
+    playerBuildings.sort((a, b) => a.kind - b.kind || a.id - b.id);
+
+    this.updateControlGroups(controlGroups, units, buildings, selectedIds, selectedBuildingIds);
+
+    const selectedUnits = this.collectSelectedUnits(selectedIds, units);
+    const selectedBuildings = this.collectSelectedBuildings(selectedBuildingIds, buildings);
+
+    if (selectedUnits.length > 0) {
+      const unitGroups = this.groupUnitsInOrder(selectedUnits);
+      const activeKind =
+        activeSubgroupKind !== null && unitGroups.some((g) => g.kind === activeSubgroupKind)
+          ? activeSubgroupKind
+          : unitGroups[0].kind;
+      this.renderUnitsConsole(selectedUnits, unitGroups, activeKind, buildings);
+      this.renderUnitContextMenu(activeKind, selectedUnits, eco, playerHq, cursorMode);
+    } else if (selectedBuildings.length === 1) {
+      const b = selectedBuildings[0];
+      this.renderSingleBuildingConsole(b);
+      this.renderBuildingContextMenu(b, eco, playerHq, playerProducers, selectedBuildings);
+    } else if (selectedBuildings.length > 1) {
+      const kindOrder = this.getDistinctBuildingKinds(selectedBuildings);
+      const activeKind =
+        activeSubgroupKind !== null && kindOrder.includes(activeSubgroupKind)
+          ? activeSubgroupKind
+          : kindOrder[0];
+      const primaryBldg = selectedBuildings.find((b) => b.kind === activeKind) ?? selectedBuildings[0];
+      this.renderBuildingGroupConsole(selectedBuildings, activeKind, kindOrder.length);
+      this.renderBuildingContextMenu(primaryBldg, eco, playerHq, playerProducers, selectedBuildings);
+    } else {
+      this.renderIdleConsole(playerBuildings);
+      this.renderIdleContextMenu();
+    }
+  }
+
+  private updateTopResourceStrip(eco: TeamEconomy): void {
     const elA = this.resStripEl.querySelector('#res-alloy');
     const elF = this.resStripEl.querySelector('#res-flux');
     const elR = this.resStripEl.querySelector('#res-res');
@@ -607,165 +696,927 @@ export class HudController {
       elS.textContent = `Supply ${eco.supplyUsed}/${eco.supplyCap}`;
       elS.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
     }
+  }
 
-    let playerHq: RenderedBuildingInfo | undefined;
-    const playerProducers: RenderedBuildingInfo[] = [];
-    const playerBuildings: RenderedBuildingInfo[] = [];
-    for (const b of buildings.values()) {
-      if (b.team !== 0) continue;
-      if (b.kind === BuildingKind.CommandHQ) playerHq = b;
-      if (isProductionBuilding(b.kind)) playerBuildings.push(b);
-      if (isProductionBuilding(b.kind) && b.constructProgress >= 0.999) playerProducers.push(b);
+  private updateTelemetry(stats: SimStats, fps: number, simMs: number, apm: number): void {
+    this.telemetryEl.innerHTML = `
+      <span><b>${fps}</b> FPS</span>
+      <span>Sim <b>${simMs.toFixed(2)}</b>ms</span>
+      <span class="blue">You <b>${stats.p0Alive}</b></span>
+      <span class="red">Enemy <b>${stats.p1Alive}</b></span>
+      <span>Kills <b>${stats.p0Kills}</b></span>
+      <span>APM <b>${apm}</b></span>
+      <span class="hash" title="Deterministic state hash">T${stats.tick} ${stats.hashHex.slice(0, 10)}</span>
+    `;
+  }
+
+  private updateModeBadge(cursorMode: CursorCommandMode): void {
+    if (cursorMode === 'attack') {
+      this.modeBadgeEl.style.display = 'inline-block';
+      this.modeBadgeEl.className = 'mode-badge attack';
+      this.modeBadgeEl.textContent = 'ATTACK-MOVE: L-CLICK';
+    } else if (cursorMode === 'patrol') {
+      this.modeBadgeEl.style.display = 'inline-block';
+      this.modeBadgeEl.className = 'mode-badge patrol';
+      this.modeBadgeEl.textContent = 'PATROL: L-CLICK';
+    } else {
+      this.modeBadgeEl.style.display = 'none';
     }
+  }
+
+  private updateBanner(stats: SimStats): void {
+    if (stats.scenarioState === ScenarioState.Victory) {
+      this.bannerEl.style.display = 'flex';
+      this.bannerEl.className = 'outcome-banner victory';
+      this.bannerTitleEl.textContent = 'SECTOR SECURED';
+      this.bannerSubEl.textContent = `Cleared in ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Alive} survivors · ${stats.p0Kills} kills`;
+    } else if (stats.scenarioState === ScenarioState.Defeat) {
+      this.bannerEl.style.display = 'flex';
+      this.bannerEl.className = 'outcome-banner defeat';
+      this.bannerTitleEl.textContent = 'FORCE WIPED';
+      this.bannerSubEl.textContent = `Lasted ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Kills} kills · Try high-ground ramps & abilities!`;
+    } else {
+      this.bannerEl.style.display = 'none';
+    }
+  }
+
+  private findPlayerHq(buildings: ReadonlyMap<number, RenderedBuildingInfo>): RenderedBuildingInfo | undefined {
+    for (const b of buildings.values()) {
+      if (b.team === 0 && b.kind === BuildingKind.CommandHQ) return b;
+    }
+    return undefined;
+  }
+
+  private collectSelectedUnits(
+    selectedIds: ReadonlySet<number>,
+    units: ReadonlyMap<number, RenderedUnitInfo>,
+  ): RenderedUnitInfo[] {
+    const out: RenderedUnitInfo[] = [];
+    for (const id of selectedIds) {
+      const u = units.get(id);
+      if (u) out.push(u);
+    }
+    return out;
+  }
+
+  private collectSelectedBuildings(
+    selectedBuildingIds: ReadonlySet<number>,
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
+  ): RenderedBuildingInfo[] {
+    const out: RenderedBuildingInfo[] = [];
+    for (const id of selectedBuildingIds) {
+      const b = buildings.get(id);
+      if (b && b.team === 0) out.push(b);
+    }
+    return out;
+  }
+
+  private groupUnitsInOrder(units: RenderedUnitInfo[]): { kind: number; units: RenderedUnitInfo[] }[] {
+    const map = new Map<number, RenderedUnitInfo[]>();
+    for (const u of units) {
+      let arr = map.get(u.kind);
+      if (!arr) {
+        arr = [];
+        map.set(u.kind, arr);
+      }
+      arr.push(u);
+    }
+    return Array.from(map.entries()).map(([kind, list]) => ({ kind, units: list }));
+  }
+
+  private getDistinctBuildingKinds(buildings: RenderedBuildingInfo[]): number[] {
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (const b of buildings) {
+      if (!seen.has(b.kind)) {
+        seen.add(b.kind);
+        out.push(b.kind);
+      }
+    }
+    return out;
+  }
+
+  private formatShortfall(eco: TeamEconomy, alloy: number, flux: number, resonance: number) {
+    const shortList: string[] = [];
+    const fullList: string[] = [];
+    const shortAlloy = Math.max(0, alloy - eco.alloy);
+    const shortFlux = Math.max(0, flux - eco.flux);
+    const shortRes = Math.max(0, resonance - eco.resonance);
+    if (shortAlloy > 0) {
+      shortList.push(`${shortAlloy}A`);
+      fullList.push(`${shortAlloy} Alloy`);
+    }
+    if (shortFlux > 0) {
+      shortList.push(`${shortFlux}F`);
+      fullList.push(`${shortFlux} Flux`);
+    }
+    if (shortRes > 0) {
+      shortList.push(`${shortRes}R`);
+      fullList.push(`${shortRes} Resonance`);
+    }
+    return { shortAlloy, shortFlux, shortRes, shortList, fullList };
+  }
+
+  private updateControlGroups(
+    controlGroups: ReadonlyMap<number, ControlGroupEntry>,
+    units: ReadonlyMap<number, RenderedUnitInfo>,
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
+    selectedIds: ReadonlySet<number>,
+    selectedBuildingIds: ReadonlySet<number>,
+  ): void {
+    const slots = [1, 2, 3, 4, 5];
+    const slotInfo = slots.map((slot) => {
+      const grp = controlGroups.get(slot);
+      if (!grp || grp.ids.length === 0) {
+        return { slot, populated: false as const };
+      }
+      if (grp.kind === 'units') {
+        const alive = grp.ids.map((id) => units.get(id)).filter((u): u is RenderedUnitInfo => Boolean(u));
+        if (alive.length === 0) return { slot, populated: false as const };
+        const lead = alive[0];
+        const avgHp = alive.reduce((s, u) => s + u.hpRatio, 0) / alive.length;
+        const isActive =
+          selectedIds.size > 0 &&
+          selectedIds.size === alive.length &&
+          alive.every((u) => selectedIds.has(u.id));
+        return {
+          slot,
+          populated: true as const,
+          kind: 'units' as const,
+          count: alive.length,
+          icon: unitIconSrc(lead.kind) ?? '',
+          label: `${alive.length}× ${SHORT_UNIT_NAMES[lead.kind] ?? 'Unit'}`,
+          tooltip: `Group [${slot}]: ${alive.length} unit(s) · Click recall · Dbl-click center · Ctrl+Click overwrite · R-Click clear`,
+          progRatio: avgHp,
+          progClass: 'hp',
+          isActive,
+        };
+      }
+      const alive = grp.ids
+        .map((id) => buildings.get(id))
+        .filter((b): b is RenderedBuildingInfo => Boolean(b && b.team === 0));
+      if (alive.length === 0) return { slot, populated: false as const };
+      const lead = alive[0];
+      let bestProg = 0;
+      let isBusy = false;
+      for (const b of alive) {
+        if (b.constructProgress < 0.999) {
+          isBusy = true;
+          if (b.constructProgress > bestProg) bestProg = b.constructProgress;
+        } else if (b.queueLen > 0) {
+          isBusy = true;
+          if (b.trainProgress > bestProg) bestProg = b.trainProgress;
+        }
+      }
+      const avgHp = alive.reduce((s, b) => s + b.hpRatio, 0) / alive.length;
+      const isActive =
+        selectedBuildingIds.size > 0 &&
+        selectedIds.size === 0 &&
+        selectedBuildingIds.size === alive.length &&
+        alive.every((b) => selectedBuildingIds.has(b.id));
+      return {
+        slot,
+        populated: true as const,
+        kind: 'buildings' as const,
+        count: alive.length,
+        icon: buildingIconSrc(lead.kind, lead.faction),
+        label: alive.length > 1 ? `${alive.length}× ${shortBuildingName(lead.kind, lead.faction)}` : shortBuildingName(lead.kind, lead.faction),
+        tooltip: `Group [${slot}]: ${alive.length} building(s) · Click recall · Dbl-click center · Ctrl+Click overwrite · R-Click clear`,
+        progRatio: isBusy ? bestProg : avgHp,
+        progClass: isBusy ? 'train' : 'hp',
+        isActive,
+      };
+    });
+
+    const structKey = slotInfo
+      .map((s) => (s.populated ? `${s.slot}:${s.kind}:${s.count}:${s.icon}:${s.progClass}` : `${s.slot}:empty`))
+      .join('|');
+
+    if (structKey !== this.lastGroupsKey) {
+      this.lastGroupsKey = structKey;
+      this.controlGroupsEl.innerHTML = slotInfo
+        .map((s) => {
+          if (!s.populated) {
+            return `
+              <button class="cg-slot empty" data-cg-slot="${s.slot}" data-cg-populated="0" title="Empty slot [${s.slot}] · Click or Ctrl+${s.slot} to save selection">
+                <span class="cg-key">${s.slot}</span>
+                <span class="cg-plus">+</span>
+              </button>
+            `;
+          }
+          return `
+            <button class="cg-slot populated${s.isActive ? ' active' : ''}" data-cg-slot="${s.slot}" data-cg-populated="1" title="${s.tooltip}">
+              <span class="cg-key">${s.slot}</span>
+              ${hudIconImg(s.icon, 'cg-icon')}
+              <span class="cg-count">${s.count}</span>
+              <span class="cg-prog-track"><span class="cg-prog-fill ${s.progClass}" data-cg-bar="${s.slot}" style="width:${Math.round(s.progRatio * 100)}%"></span></span>
+            </button>
+          `;
+        })
+        .join('');
+    } else {
+      for (const s of slotInfo) {
+        const btn = this.controlGroupsEl.querySelector(`button[data-cg-slot="${s.slot}"]`);
+        if (!btn || !s.populated) continue;
+        btn.classList.toggle('active', s.isActive);
+        const bar = btn.querySelector(`[data-cg-bar="${s.slot}"]`) as HTMLSpanElement | null;
+        if (bar) bar.style.width = `${Math.round(s.progRatio * 100)}%`;
+      }
+    }
+  }
+
+  private renderIdleConsole(playerBuildings: RenderedBuildingInfo[]): void {
+    this.consoleTitleEl.textContent = 'BASE STRUCTURES';
+    this.consoleMetaEl.textContent =
+      playerBuildings.length > 0 ? `${playerBuildings.length} structures · Click to inspect` : 'No production structures';
+
+    const structKey = `idle:${playerBuildings.map((b) => `${b.id}:${b.kind}:${b.constructProgress < 0.999 ? 'c' : b.queueLen > 0 ? `t${b.activeTrainKind}` : 'i'}`).join(',')}`;
+    if (structKey !== this.lastConsoleKey) {
+      this.lastConsoleKey = structKey;
+      if (playerBuildings.length === 0) {
+        this.consoleBodyEl.innerHTML = `<div class="console-empty">All production structures destroyed.</div>`;
+        return;
+      }
+      this.consoleBodyEl.innerHTML = `
+        <div class="idle-structures-grid">
+          ${playerBuildings
+            .map((b) => {
+              const constructing = b.constructProgress < 0.999;
+              const training = !constructing && b.queueLen > 0;
+              const pct = Math.round((constructing ? b.constructProgress : training ? b.trainProgress : 0) * 100);
+              const badgeHtml = constructing
+                ? `<div class="tile-next"><img class="tile-next-icon" src="${buildingIconSrc(b.kind, b.faction)}" alt="" /><div class="mini-fill-track"><div class="mini-fill-bar construct" data-bldg-bar="${b.id}" style="width:${pct}%"></div></div></div>`
+                : training
+                  ? `<div class="tile-next">${hudIconImg(unitIconSrc(b.activeTrainKind), 'tile-next-icon')}<div class="mini-fill-track"><div class="mini-fill-bar" data-bldg-bar="${b.id}" style="width:${pct}%"></div></div></div>`
+                  : `<div class="tile-next idle-tag">Ready</div>`;
+              return `
+                <button class="bldg-tile" data-building-id="${b.id}" title="${buildingDisplayName(b.kind, b.faction)} · Click to select · Shift+Click multi-select">
+                  <div class="bldg-tile-top">
+                    <img class="bldg-tile-icon" src="${buildingIconSrc(b.kind, b.faction)}" alt="" />
+                    <span class="bldg-tile-name">${shortBuildingName(b.kind, b.faction)}</span>
+                    ${b.queueLen > 0 ? `<span class="tile-q-badge">Q${b.queueLen}</span>` : ''}
+                  </div>
+                  <div class="tile-hp-track"><div class="tile-hp-fill" data-bldg-hp="${b.id}" style="width:${Math.round(b.hpRatio * 100)}%"></div></div>
+                  ${badgeHtml}
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    } else {
+      for (const b of playerBuildings) {
+        const hpEl = this.consoleBodyEl.querySelector(`[data-bldg-hp="${b.id}"]`) as HTMLDivElement | null;
+        if (hpEl) hpEl.style.width = `${Math.round(b.hpRatio * 100)}%`;
+        const barEl = this.consoleBodyEl.querySelector(`[data-bldg-bar="${b.id}"]`) as HTMLDivElement | null;
+        if (barEl) {
+          const pct = b.constructProgress < 0.999 ? b.constructProgress : b.trainProgress;
+          barEl.style.width = `${Math.round(pct * 100)}%`;
+        }
+      }
+    }
+  }
+
+  private renderSingleBuildingConsole(b: RenderedBuildingInfo): void {
+    const name = buildingDisplayName(b.kind, b.faction);
+    const constructing = b.constructProgress < 0.999;
+    this.consoleTitleEl.textContent = name.toUpperCase();
+    this.consoleMetaEl.textContent = constructing
+      ? `Constructing ${Math.round(b.constructProgress * 100)}%`
+      : b.queueLen > 0
+        ? `Queue ${b.queueLen}/6`
+        : 'Idle';
+
+    const structKey = `sb:${b.id}:${constructing ? 'c' : 'r'}:${b.queue.join(',')}`;
+    if (structKey !== this.lastConsoleKey) {
+      this.lastConsoleKey = structKey;
+      const hpPct = Math.round(b.hpRatio * 100);
+      const shPct = Math.round(b.shieldRatio * 100);
+
+      let rightContent = '';
+      if (constructing) {
+        const pct = Math.round(b.constructProgress * 100);
+        rightContent = `
+          <div class="sb-construct-box">
+            <div class="sb-construct-head">
+              <span>Under Construction</span>
+              <b data-sb-pct>${pct}%</b>
+            </div>
+            <div class="queue-track large"><div class="queue-fill construct-fill" data-sb-bar style="width:${pct}%"></div></div>
+            <button class="hud-btn small warn-outline" data-cancel-build-id="${b.id}" title="Cancel construction (75% refund)">Cancel Construction</button>
+          </div>
+        `;
+      } else {
+        const activePct = Math.round(b.trainProgress * 100);
+        const activeHtml =
+          b.queueLen > 0
+            ? `
+              <button class="queue-active-card" data-building-id="${b.id}" data-queue-slot="0" title="Cancel ${UNIT_NAMES[b.activeTrainKind] ?? 'Unit'} (refund)">
+                ${hudIconImg(unitIconSrc(b.activeTrainKind), 'qa-icon')}
+                <div class="qa-info">
+                  <div class="qa-top">
+                    <span class="qa-name">${UNIT_NAMES[b.activeTrainKind] ?? 'Unit'}</span>
+                    <b class="qa-pct" data-sb-pct>${activePct}%</b>
+                  </div>
+                  <div class="queue-track"><div class="queue-fill" data-sb-bar style="width:${activePct}%"></div></div>
+                </div>
+              </button>
+            `
+            : `
+              <div class="queue-active-card idle">
+                <div class="qa-info">
+                  <span class="qa-name muted">No unit in production</span>
+                  <span class="qa-hint">Use the menu on the right to train units</span>
+                </div>
+              </div>
+            `;
+
+        const slotsHtml = [0, 1, 2, 3, 4, 5]
+          .map((slot) => {
+            const kind = b.queue[slot];
+            if (kind === undefined) {
+              return `<div class="queue-slot empty"><span>${slot + 1}</span></div>`;
+            }
+            const label = UNIT_NAMES[kind] ?? 'Unit';
+            return `
+              <button class="queue-slot filled${slot === 0 ? ' current' : ''}" data-building-id="${b.id}" data-queue-slot="${slot}" title="Cancel ${slot + 1}. ${label} (refund)">
+                ${hudIconImg(unitIconSrc(kind), 'qs-icon')}
+                <span class="qs-num">${slot + 1}</span>
+              </button>
+            `;
+          })
+          .join('');
+
+        rightContent = `
+          <div class="sb-queue-col">
+            ${activeHtml}
+            <div class="queue-slots-row">${slotsHtml}</div>
+          </div>
+        `;
+      }
+
+      this.consoleBodyEl.innerHTML = `
+        <div class="single-entity-layout">
+          <div class="entity-portrait-card">
+            <img class="entity-portrait" src="${buildingIconSrc(b.kind, b.faction)}" alt="" />
+            <div class="entity-bars">
+              <div class="tile-hp-track"><div class="tile-hp-fill" data-sb-hp style="width:${hpPct}%"></div></div>
+              ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-sb-sh style="width:${shPct}%"></div></div>` : ''}
+            </div>
+            <span class="entity-hp-text" data-sb-hp-txt>${hpPct}% HP</span>
+          </div>
+          ${rightContent}
+        </div>
+      `;
+    } else {
+      const hpPct = Math.round(b.hpRatio * 100);
+      const hpEl = this.consoleBodyEl.querySelector('[data-sb-hp]') as HTMLDivElement | null;
+      if (hpEl) hpEl.style.width = `${hpPct}%`;
+      const hpTxt = this.consoleBodyEl.querySelector('[data-sb-hp-txt]');
+      if (hpTxt) hpTxt.textContent = `${hpPct}% HP`;
+      const shEl = this.consoleBodyEl.querySelector('[data-sb-sh]') as HTMLDivElement | null;
+      if (shEl) shEl.style.width = `${Math.round(b.shieldRatio * 100)}%`;
+      const barEl = this.consoleBodyEl.querySelector('[data-sb-bar]') as HTMLDivElement | null;
+      if (barEl) {
+        const pct = Math.round((constructing ? b.constructProgress : b.trainProgress) * 100);
+        barEl.style.width = `${pct}%`;
+        const pctEl = this.consoleBodyEl.querySelector('[data-sb-pct]');
+        if (pctEl) pctEl.textContent = `${pct}%`;
+      }
+    }
+  }
+
+  private renderBuildingGroupConsole(
+    selectedBuildings: RenderedBuildingInfo[],
+    activeKind: number,
+    distinctKinds: number,
+  ): void {
+    this.consoleTitleEl.textContent = `SELECTED BUILDINGS (${selectedBuildings.length})`;
+    this.consoleMetaEl.textContent =
+      distinctKinds > 1 ? 'Tab to cycle · Click tile to inspect' : 'Click tile to inspect';
+
+    const nextToFinish = this.findNextBuildingToFinish(selectedBuildings);
+    const structKey = `bg:${activeKind}:${nextToFinish ? `${nextToFinish.id}:${nextToFinish.isConstruct ? 'c' : `t${nextToFinish.iconKind}`}` : 'none'}:${selectedBuildings
+      .map((b) => `${b.id}:${b.kind}:${b.constructProgress < 0.999 ? 'c' : b.queueLen > 0 ? `t${b.activeTrainKind}` : 'i'}`)
+      .join(',')}`;
+
+    if (structKey !== this.lastConsoleKey) {
+      this.lastConsoleKey = structKey;
+
+      const nextBanner = nextToFinish
+        ? `
+          <div class="next-finish-pill" title="Closest to completion in selected group">
+            <span class="nf-label">Next</span>
+            <img class="nf-icon" src="${nextToFinish.icon}" alt="" />
+            <div class="nf-track-wrap">
+              <span class="nf-name">${nextToFinish.label}</span>
+              <div class="mini-fill-track"><div class="mini-fill-bar${nextToFinish.isConstruct ? ' construct' : ''}" data-nf-bar style="width:${Math.round(nextToFinish.progress * 100)}%"></div></div>
+            </div>
+            <b class="nf-pct" data-nf-pct>${Math.round(nextToFinish.progress * 100)}%</b>
+          </div>
+        `
+        : '';
+
+      const tilesHtml = selectedBuildings
+        .slice(0, 12)
+        .map((b) => {
+          const constructing = b.constructProgress < 0.999;
+          const training = !constructing && b.queueLen > 0;
+          const pct = Math.round((constructing ? b.constructProgress : training ? b.trainProgress : 0) * 100);
+          const isActiveKind = b.kind === activeKind;
+          const nextEl = constructing
+            ? `<div class="tile-next"><img class="tile-next-icon" src="${buildingIconSrc(b.kind, b.faction)}" alt="" /><div class="mini-fill-track"><div class="mini-fill-bar construct" data-bg-bar="${b.id}" style="width:${pct}%"></div></div></div>`
+            : training
+              ? `<div class="tile-next">${hudIconImg(unitIconSrc(b.activeTrainKind), 'tile-next-icon')}<div class="mini-fill-track"><div class="mini-fill-bar" data-bg-bar="${b.id}" style="width:${pct}%"></div></div></div>`
+              : `<div class="tile-next idle-tag">Idle</div>`;
+          return `
+            <button class="bldg-tile${isActiveKind ? ' active-subgroup' : ''}" data-building-id="${b.id}" title="${buildingDisplayName(b.kind, b.faction)} · Click to drill in">
+              <div class="bldg-tile-top">
+                <img class="bldg-tile-icon" src="${buildingIconSrc(b.kind, b.faction)}" alt="" />
+                <span class="bldg-tile-name">${shortBuildingName(b.kind, b.faction)}</span>
+                ${b.queueLen > 0 ? `<span class="tile-q-badge">Q${b.queueLen}</span>` : ''}
+              </div>
+              <div class="tile-hp-track"><div class="tile-hp-fill" data-bg-hp="${b.id}" style="width:${Math.round(b.hpRatio * 100)}%"></div></div>
+              ${nextEl}
+            </button>
+          `;
+        })
+        .join('');
+
+      this.consoleBodyEl.innerHTML = `
+        <div class="group-console-layout">
+          <div class="bldg-group-grid">${tilesHtml}</div>
+          ${nextBanner}
+        </div>
+      `;
+    } else {
+      for (const b of selectedBuildings) {
+        const hpEl = this.consoleBodyEl.querySelector(`[data-bg-hp="${b.id}"]`) as HTMLDivElement | null;
+        if (hpEl) hpEl.style.width = `${Math.round(b.hpRatio * 100)}%`;
+        const barEl = this.consoleBodyEl.querySelector(`[data-bg-bar="${b.id}"]`) as HTMLDivElement | null;
+        if (barEl) {
+          const pct = b.constructProgress < 0.999 ? b.constructProgress : b.trainProgress;
+          barEl.style.width = `${Math.round(pct * 100)}%`;
+        }
+      }
+      if (nextToFinish) {
+        const pct = Math.round(nextToFinish.progress * 100);
+        const nfBar = this.consoleBodyEl.querySelector('[data-nf-bar]') as HTMLDivElement | null;
+        if (nfBar) nfBar.style.width = `${pct}%`;
+        const nfPct = this.consoleBodyEl.querySelector('[data-nf-pct]');
+        if (nfPct) nfPct.textContent = `${pct}%`;
+      }
+    }
+  }
+
+  private findNextBuildingToFinish(buildings: RenderedBuildingInfo[]) {
+    let best: { id: number; progress: number; isConstruct: boolean; icon: string; iconKind: number; label: string } | null = null;
+    for (const b of buildings) {
+      if (b.constructProgress < 0.999) {
+        if (!best || b.constructProgress > best.progress) {
+          best = {
+            id: b.id,
+            progress: b.constructProgress,
+            isConstruct: true,
+            icon: buildingIconSrc(b.kind, b.faction),
+            iconKind: b.kind,
+            label: shortBuildingName(b.kind, b.faction),
+          };
+        }
+      } else if (b.queueLen > 0) {
+        if (!best || b.trainProgress > best.progress) {
+          best = {
+            id: b.id,
+            progress: b.trainProgress,
+            isConstruct: false,
+            icon: unitIconSrc(b.activeTrainKind) ?? buildingIconSrc(b.kind, b.faction),
+            iconKind: b.activeTrainKind,
+            label: SHORT_UNIT_NAMES[b.activeTrainKind] ?? 'Unit',
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  private findNextUnitProgress(
+    selectedUnits: RenderedUnitInfo[],
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
+  ): { key: string; icon: string; label: string; progress: number; isConstruct: boolean } | null {
+    const idSet = new Set(selectedUnits.map((u) => u.id));
+    let best: { key: string; icon: string; label: string; progress: number; isConstruct: boolean } | null = null;
+
+    for (const b of buildings.values()) {
+      if (b.team === 0 && b.constructProgress < 0.999 && idSet.has(b.builderId)) {
+        if (!best || b.constructProgress > best.progress) {
+          best = {
+            key: `bc:${b.id}`,
+            icon: buildingIconSrc(b.kind, b.faction),
+            label: shortBuildingName(b.kind, b.faction),
+            progress: b.constructProgress,
+            isConstruct: true,
+          };
+        }
+      }
+    }
+    if (best) return best;
+
+    for (const u of selectedUnits) {
+      if (u.abilityCdRatio > 0.02 && ABILITY_ICON_BY_KIND[u.kind]) {
+        const done = Math.max(0, Math.min(1, 1 - u.abilityCdRatio));
+        if (!best || done > best.progress) {
+          best = {
+            key: `ab:${u.kind}`,
+            icon: ABILITY_ICON_BY_KIND[u.kind],
+            label: getAbilityLabel(u.kind) ?? 'Ability',
+            progress: done,
+            isConstruct: false,
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  private renderUnitsConsole(
+    selectedUnits: RenderedUnitInfo[],
+    unitGroups: { kind: number; units: RenderedUnitInfo[] }[],
+    activeKind: number,
+    buildings: ReadonlyMap<number, RenderedBuildingInfo>,
+  ): void {
+    const avgHp = selectedUnits.reduce((s, u) => s + u.hpRatio, 0) / selectedUnits.length;
+    const nextProg = this.findNextUnitProgress(selectedUnits, buildings);
+
+    if (selectedUnits.length === 1) {
+      const u = selectedUnits[0];
+      this.consoleTitleEl.textContent = (UNIT_NAMES[u.kind] ?? 'Unit').toUpperCase();
+      this.consoleMetaEl.textContent = u.buffActive ? 'BUFF ACTIVE' : isHarvesterKind(u.kind) ? 'Harvester' : 'Combat Unit';
+    } else {
+      this.consoleTitleEl.textContent = `SELECTED UNITS (${selectedUnits.length})`;
+      this.consoleMetaEl.textContent =
+        unitGroups.length > 1 ? 'Tab to cycle · Click to focus · Dbl-click isolate' : UNIT_NAMES[activeKind] ?? 'Unit';
+    }
+
+    const structKey = `u:${selectedUnits.length === 1 ? `one:${selectedUnits[0].id}` : `grp:${unitGroups.map((g) => `${g.kind}x${g.units.length}`).join(',')}`}:${activeKind}:${nextProg?.key ?? 'none'}`;
+    if (structKey !== this.lastConsoleKey) {
+      this.lastConsoleKey = structKey;
+
+      const nextHtml = nextProg
+        ? `
+          <div class="next-finish-pill" title="Next item to finish for selected units">
+            <span class="nf-label">Next</span>
+            <img class="nf-icon" src="${nextProg.icon}" alt="" />
+            <div class="nf-track-wrap">
+              <span class="nf-name">${nextProg.label}</span>
+              <div class="mini-fill-track"><div class="mini-fill-bar${nextProg.isConstruct ? ' construct' : ' cooldown'}" data-nf-bar style="width:${Math.round(nextProg.progress * 100)}%"></div></div>
+            </div>
+            <b class="nf-pct" data-nf-pct>${Math.round(nextProg.progress * 100)}%</b>
+          </div>
+        `
+        : '';
+
+      if (selectedUnits.length === 1) {
+        const u = selectedUnits[0];
+        const hpPct = Math.round(u.hpRatio * 100);
+        const shPct = Math.round(u.shieldRatio * 100);
+        this.consoleBodyEl.innerHTML = `
+          <div class="single-entity-layout">
+            <div class="entity-portrait-card">
+              ${hudIconImg(unitIconSrc(u.kind), 'entity-portrait')}
+              <div class="entity-bars">
+                <div class="tile-hp-track"><div class="tile-hp-fill" data-su-hp style="width:${hpPct}%"></div></div>
+                ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-su-sh style="width:${shPct}%"></div></div>` : ''}
+              </div>
+              <span class="entity-hp-text" data-su-hp-txt>${hpPct}% HP</span>
+            </div>
+            <div class="single-unit-details">
+              <div class="su-name">${UNIT_NAMES[u.kind] ?? 'Unit'}</div>
+              <div class="su-tags">
+                ${u.buffActive ? '<span class="su-tag buff">Overdrive / Active</span>' : ''}
+                ${u.meshLinks > 0 ? `<span class="su-tag link">Mesh Link ×${u.meshLinks}</span>` : ''}
+                ${!isHarvesterKind(u.kind) && u.formMode === 1 ? '<span class="su-tag form">Relay Form</span>' : ''}
+              </div>
+              ${nextHtml}
+            </div>
+          </div>
+        `;
+      } else {
+        const cardsHtml = unitGroups
+          .map((g) => {
+            const gAvgHp = Math.round((g.units.reduce((s, u) => s + u.hpRatio, 0) / g.units.length) * 100);
+            const isActive = g.kind === activeKind;
+            return `
+              <button class="subgroup-card${isActive ? ' active' : ''}" data-subgroup-kind="${g.kind}" title="${UNIT_NAMES[g.kind] ?? 'Unit'} (${g.units.length}) · Click to focus menu · Dbl-click to isolate">
+                ${hudIconImg(unitIconSrc(g.kind), 'sg-icon')}
+                <span class="sg-count">×${g.units.length}</span>
+                <span class="sg-name">${SHORT_UNIT_NAMES[g.kind] ?? 'Unit'}</span>
+                <div class="tile-hp-track"><div class="tile-hp-fill" data-sg-hp="${g.kind}" style="width:${gAvgHp}%"></div></div>
+              </button>
+            `;
+          })
+          .join('');
+
+        this.consoleBodyEl.innerHTML = `
+          <div class="group-console-layout">
+            <div class="subgroup-grid">${cardsHtml}</div>
+            <div class="group-side-col">
+              ${nextHtml}
+              <div class="group-hp-summary">
+                <span>Squad HP</span>
+                <div class="squad-hp-track"><div class="squad-hp-fill" data-grp-hp style="width:${Math.round(avgHp * 100)}%"></div></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      if (selectedUnits.length === 1) {
+        const u = selectedUnits[0];
+        const hpPct = Math.round(u.hpRatio * 100);
+        const hpEl = this.consoleBodyEl.querySelector('[data-su-hp]') as HTMLDivElement | null;
+        if (hpEl) hpEl.style.width = `${hpPct}%`;
+        const hpTxt = this.consoleBodyEl.querySelector('[data-su-hp-txt]');
+        if (hpTxt) hpTxt.textContent = `${hpPct}% HP`;
+        const shEl = this.consoleBodyEl.querySelector('[data-su-sh]') as HTMLDivElement | null;
+        if (shEl) shEl.style.width = `${Math.round(u.shieldRatio * 100)}%`;
+      } else {
+        for (const g of unitGroups) {
+          const gAvgHp = Math.round((g.units.reduce((s, u) => s + u.hpRatio, 0) / g.units.length) * 100);
+          const hpEl = this.consoleBodyEl.querySelector(`[data-sg-hp="${g.kind}"]`) as HTMLDivElement | null;
+          if (hpEl) hpEl.style.width = `${gAvgHp}%`;
+        }
+        const grpHp = this.consoleBodyEl.querySelector('[data-grp-hp]') as HTMLDivElement | null;
+        if (grpHp) grpHp.style.width = `${Math.round(avgHp * 100)}%`;
+      }
+      if (nextProg) {
+        const pct = Math.round(nextProg.progress * 100);
+        const nfBar = this.consoleBodyEl.querySelector('[data-nf-bar]') as HTMLDivElement | null;
+        if (nfBar) nfBar.style.width = `${pct}%`;
+        const nfPct = this.consoleBodyEl.querySelector('[data-nf-pct]');
+        if (nfPct) nfPct.textContent = `${pct}%`;
+      }
+    }
+  }
+
+  private renderIdleContextMenu(): void {
+    this.ctxPortraitEl.hidden = true;
+    this.ctxTitleEl.textContent = 'COMMANDS & TECH';
+    this.ctxSubtitleEl.textContent = 'Select a unit or building';
+
+    const structKey = 'ctx:idle';
+    if (structKey !== this.lastCtxKey) {
+      this.lastCtxKey = structKey;
+      this.ctxBodyEl.innerHTML = `
+        <div class="ctx-idle-box">
+          <div class="ctx-idle-title">Nothing Selected</div>
+          <div class="ctx-idle-sub">Select a structure to train units &amp; research tech, or select units for commands &amp; abilities.</div>
+          <div class="ctx-idle-hints">
+            <span><b>Tab</b> Cycle subgroup</span>
+            <span><b>Ctrl+1–5</b> Save group</span>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  private renderUnitContextMenu(
+    activeKind: number,
+    selectedUnits: RenderedUnitInfo[],
+    eco: TeamEconomy,
+    playerHq: RenderedBuildingInfo | undefined,
+    cursorMode: CursorCommandMode,
+  ): void {
+    const isHarv = isHarvesterKind(activeKind);
+    const unitName = UNIT_NAMES[activeKind] ?? 'Unit';
+    const src = unitIconSrc(activeKind);
+    if (src) {
+      if (this.ctxPortraitEl.getAttribute('src') !== src) this.ctxPortraitEl.src = src;
+      this.ctxPortraitEl.hidden = false;
+    } else {
+      this.ctxPortraitEl.hidden = true;
+    }
+
+    this.ctxTitleEl.textContent = unitName.toUpperCase();
+    this.ctxSubtitleEl.textContent = isHarv ? 'COMMANDS & BUILD' : 'COMMANDS & ABILITY';
+
+    const abilityLabel = getAbilityLabel(activeKind);
+    const activeUnits = selectedUnits.filter((u) => u.kind === activeKind);
+    const abilityReady = activeUnits.some((u) => u.abilityCdRatio <= 0.02);
+    const buffActive = activeUnits.some((u) => u.buffActive || (!isHarvesterKind(u.kind) && u.formMode === 1));
+    const minCd = activeUnits.reduce((m, u) => Math.min(m, u.abilityCdRatio), 1);
+
+    const structKey = `ctx:u:${this.currentFaction}:${activeKind}:${isHarv ? 'h' : 'c'}`;
+    if (structKey !== this.lastCtxKey) {
+      this.lastCtxKey = structKey;
+
+      const cmdsHtml = `
+        <div class="ctx-cmd-row">
+          <button class="cmd-btn" data-cmd="attack" title="Attack-Move [A]">
+            <img class="cmd-icon" src="/assets/icons/cmd_attack.png" alt="" />
+            <span class="cmd-name">Attack</span>
+            <span class="cmd-key">A</span>
+          </button>
+          <button class="cmd-btn" data-cmd="stop" title="Stop [S]">
+            <img class="cmd-icon" src="/assets/icons/cmd_stop.png" alt="" />
+            <span class="cmd-name">Stop</span>
+            <span class="cmd-key">S</span>
+          </button>
+          <button class="cmd-btn" data-cmd="hold" title="Hold Position [H]">
+            <img class="cmd-icon" src="/assets/icons/upg_armor.png" alt="" />
+            <span class="cmd-name">Hold</span>
+            <span class="cmd-key">H</span>
+          </button>
+          <button class="cmd-btn" data-cmd="patrol" title="Patrol [P]">
+            <img class="cmd-icon" src="/assets/icons/cmd_patrol.png" alt="" />
+            <span class="cmd-name">Patrol</span>
+            <span class="cmd-key">P</span>
+          </button>
+        </div>
+      `;
+
+      if (isHarv) {
+        const builds = constructableBuildingsForFaction(this.currentFaction);
+        const buildHtml = builds
+          .map(
+            (b) => `
+              <button class="ctx-tile build-btn" data-build-kind="${b.kind}">
+                ${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'ctx-tile-icon')}
+                <div class="ctx-tile-copy">
+                  <span class="t-name">${shortBuildingName(b.kind, this.currentFaction)}</span>
+                  <span class="t-cost">
+                    <span class="c-a">${b.alloy}A</span>
+                    ${b.flux > 0 ? ` <span class="c-f">${b.flux}F</span>` : ''}
+                    ${b.resonance > 0 ? ` <span class="c-r">${b.resonance}R</span>` : ''}
+                  </span>
+                  <span class="btn-reason"></span>
+                </div>
+              </button>
+            `,
+          )
+          .join('');
+
+        this.ctxBodyEl.innerHTML = `
+          ${cmdsHtml}
+          <div class="ctx-section-label">BUILD STRUCTURE</div>
+          <div class="ctx-grid-2">${buildHtml}</div>
+        `;
+      } else {
+        const abIcon = ABILITY_ICON_BY_KIND[activeKind] ?? '/assets/icons/ab_ranger.png';
+        const abTip = ABILITY_TOOLTIP_BY_KIND[activeKind] ?? 'Trigger Race Ability [E]';
+        this.ctxBodyEl.innerHTML = `
+          ${cmdsHtml}
+          ${
+            abilityLabel
+              ? `
+            <button class="cmd-btn ability wide" data-cmd="ability" title="${abTip}">
+              <img class="cmd-icon" src="${abIcon}" alt="" />
+              <div class="ab-copy">
+                <span class="cmd-name">${abilityLabel}</span>
+                <div class="mini-fill-track"><div class="mini-fill-bar cooldown" data-ctx-ab-bar style="width:100%"></div></div>
+              </div>
+              <span class="cmd-key">E</span>
+            </button>
+          `
+              : ''
+          }
+        `;
+      }
+    }
+
+    // Live-update command armed state, ability bar, and build shortfalls
+    const atkBtn = this.ctxBodyEl.querySelector('button[data-cmd="attack"]');
+    const patBtn = this.ctxBodyEl.querySelector('button[data-cmd="patrol"]');
+    if (atkBtn) atkBtn.classList.toggle('armed', cursorMode === 'attack');
+    if (patBtn) patBtn.classList.toggle('armed', cursorMode === 'patrol');
+
+    const abBtn = this.ctxBodyEl.querySelector('button[data-cmd="ability"]') as HTMLButtonElement | null;
+    if (abBtn) {
+      abBtn.classList.toggle('active-buff', buffActive || abilityReady);
+      const abBar = abBtn.querySelector('[data-ctx-ab-bar]') as HTMLDivElement | null;
+      if (abBar) abBar.style.width = `${Math.round(Math.max(0, Math.min(1, 1 - minCd)) * 100)}%`;
+    }
+
+    if (isHarv) {
+      this.updateBuildButtonsState(eco, playerHq);
+    }
+  }
+
+  private renderBuildingContextMenu(
+    b: RenderedBuildingInfo,
+    eco: TeamEconomy,
+    playerHq: RenderedBuildingInfo | undefined,
+    playerProducers: RenderedBuildingInfo[],
+    selectedBuildings: RenderedBuildingInfo[],
+  ): void {
+    const isHq = b.kind === BuildingKind.CommandHQ;
+    const bName = buildingDisplayName(b.kind, b.faction);
+    const src = buildingIconSrc(b.kind, b.faction);
+    if (this.ctxPortraitEl.getAttribute('src') !== src) this.ctxPortraitEl.src = src;
+    this.ctxPortraitEl.hidden = false;
+
+    this.ctxTitleEl.textContent = bName.toUpperCase();
+    this.ctxSubtitleEl.textContent = isHq ? 'TRAIN, BUILD & TECH' : 'TRAIN & TECH';
 
     const producerAlive = (unitKind: number): boolean => {
       const want = producerKindForUnit(this.currentFaction, unitKind);
-      return playerProducers.some((b) => b.kind === want);
-    };
-
-    const findProducer = (unitKind: number): RenderedBuildingInfo | undefined => {
-      const selected = selectedBuildingId !== null ? buildings.get(selectedBuildingId) : undefined;
-      if (selected && selected.team === 0 && buildingTrainsUnit(selected.kind, this.currentFaction, unitKind, producerAlive(unitKind))) {
-        return selected;
-      }
-      const want = producerKindForUnit(this.currentFaction, unitKind);
-      const matches = playerProducers.filter((b) => b.kind === want && b.queueLen < 6);
-      matches.sort((a, b) => a.queueLen - b.queueLen || a.id - b.id);
-      return matches[0] ?? (want !== BuildingKind.CommandHQ && !producerAlive(unitKind) ? playerHq : undefined);
-    };
-
-    const selectedBldg =
-      selectedBuildingId !== null ? buildings.get(selectedBuildingId) : undefined;
-    const focusBldg = selectedBldg && selectedBldg.team === 0 ? selectedBldg : undefined;
-    const prodTitle = this.root.querySelector('#prod-title');
-    const prodPortrait = this.root.querySelector('#prod-portrait') as HTMLImageElement | null;
-    if (prodTitle) {
-      prodTitle.textContent = focusBldg
-        ? buildingDisplayName(focusBldg.kind, focusBldg.faction).toUpperCase()
-        : 'PRODUCTION · TRAIN & UPGRADE';
-    }
-    if (prodPortrait) {
-      if (focusBldg) {
-        const src = buildingIconSrc(focusBldg.kind, focusBldg.faction);
-        if (prodPortrait.getAttribute('src') !== src) prodPortrait.src = src;
-        prodPortrait.hidden = false;
-      } else {
-        prodPortrait.hidden = true;
-      }
-    }
-
-    const chipHtml = playerBuildings
-      .slice()
-      .sort((a, b) => a.kind - b.kind || a.id - b.id)
-      .map((b) => {
-        const active = focusBldg?.id === b.id ? ' active' : '';
-        const q = b.constructProgress < 0.999
-          ? ` · ${Math.round(b.constructProgress * 100)}%`
-          : b.queueLen > 0
-            ? ` · Q${b.queueLen}`
-            : '';
-        return `<button class="bldg-chip${active}" data-building-id="${b.id}" title="Select ${buildingDisplayName(b.kind, b.faction)}">${hudIconImg(buildingIconSrc(b.kind, b.faction), 'chip-icon')}${buildingDisplayName(b.kind, b.faction)}${q}</button>`;
-      })
-      .join('');
-    if (chipHtml !== this.lastChipHtml) {
-      this.lastChipHtml = chipHtml;
-      this.buildingChipsEl.innerHTML = chipHtml;
-    }
-
-    const queueSource = focusBldg ?? playerProducers.find((b) => b.queueLen > 0);
-    if (!playerHq) {
-      this.hqQueueEl.textContent = 'HQ Destroyed';
-      this.queueTrackEl.style.width = '0%';
-      if (this.lastQueueHtml !== '') {
-        this.lastQueueHtml = '';
-        this.queueBadgesEl.innerHTML = '';
-      }
-    } else if (queueSource && queueSource.queueLen > 0) {
-      const unitLabel = UNIT_NAMES[queueSource.activeTrainKind] ?? 'Unit';
-      this.hqQueueEl.textContent = `Training ${unitLabel} (${Math.round(queueSource.trainProgress * 100)}%) · Q:${queueSource.queueLen}`;
-      this.queueTrackEl.style.width = `${Math.round(queueSource.trainProgress * 100)}%`;
-      const queueHtml = queueSource.queue
-        .map((kind, slot) => {
-          const label = UNIT_NAMES[kind] ?? 'Unit';
-          return `<button class="queue-badge" data-building-id="${queueSource.id}" data-queue-slot="${slot}" title="Cancel ${label} (refund)">${hudIconImg(unitIconSrc(kind), 'queue-icon')}${slot + 1}. ${label}</button>`;
-        })
-        .join('');
-      if (queueHtml !== this.lastQueueHtml) {
-        this.lastQueueHtml = queueHtml;
-        this.queueBadgesEl.innerHTML = queueHtml;
-      }
-    } else {
-      this.hqQueueEl.textContent = focusBldg ? `${buildingDisplayName(focusBldg.kind, focusBldg.faction)} Ready` : 'Production Ready';
-      this.queueTrackEl.style.width = '0%';
-      if (this.lastQueueHtml !== '') {
-        this.lastQueueHtml = '';
-        this.queueBadgesEl.innerHTML = '';
-      }
-    }
-
-    const formatShortfall = (alloy: number, flux: number, resonance: number) => {
-      const shortList: string[] = [];
-      const fullList: string[] = [];
-      const shortAlloy = Math.max(0, alloy - eco.alloy);
-      const shortFlux = Math.max(0, flux - eco.flux);
-      const shortRes = Math.max(0, resonance - eco.resonance);
-      if (shortAlloy > 0) {
-        shortList.push(`${shortAlloy}A`);
-        fullList.push(`${shortAlloy} Alloy`);
-      }
-      if (shortFlux > 0) {
-        shortList.push(`${shortFlux}F`);
-        fullList.push(`${shortFlux} Flux`);
-      }
-      if (shortRes > 0) {
-        shortList.push(`${shortRes}R`);
-        fullList.push(`${shortRes} Resonance`);
-      }
-      return { shortAlloy, shortFlux, shortRes, shortList, fullList };
+      return playerProducers.some((p) => p.kind === want);
     };
 
     const roster = FACTION_ROSTERS[this.currentFaction] ?? FACTION_ROSTERS[Faction.Vanguard];
-    const visibleRoster = focusBldg
-      ? roster.filter((opt) => buildingTrainsUnit(focusBldg.kind, this.currentFaction, opt.kind, producerAlive(opt.kind)))
-      : roster;
-    const trainKey = `${this.currentFaction}:${focusBldg?.id ?? 'all'}:${visibleRoster.map((o) => o.kind).join(',')}`;
-    if (trainKey !== this.lastTrainKey) {
-      this.lastTrainKey = trainKey;
-      this.trainGridEl.innerHTML = visibleRoster
-        .map((opt, idx) => {
-          const costs = [
-            `<span class="c-a">${opt.alloy}A</span>`,
-            opt.flux > 0 ? `<span class="c-f">${opt.flux}F</span>` : '',
-            opt.resonance > 0 ? `<span class="c-r">${opt.resonance}R</span>` : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          return `
-          <button class="train-btn with-icon" data-train-kind="${opt.kind}" title="Train ${opt.name} (${opt.alloy}A${opt.flux ? ` ${opt.flux}F` : ''}${opt.resonance ? ` ${opt.resonance}R` : ''})">
-            ${hudIconImg(unitIconSrc(opt.kind), 'hud-icon')}
-            <span class="train-copy">
-              <span class="t-name">${opt.name}</span>
-              <span class="t-cost">${costs}</span>
-              <span class="btn-reason"></span>
-              <span class="t-key">${idx + 1}</span>
-            </span>
-          </button>
-        `;
-        })
+    const trainable = roster.filter((opt) =>
+      buildingTrainsUnit(b.kind, this.currentFaction, opt.kind, producerAlive(opt.kind)),
+    );
+
+    const structKey = `ctx:b:${this.currentFaction}:${b.kind}:${isHq ? 'hq' : 'p'}:${trainable.map((t) => t.kind).join(',')}`;
+    if (structKey !== this.lastCtxKey) {
+      this.lastCtxKey = structKey;
+
+      const trainHtml = trainable
+        .map(
+          (opt) => `
+            <button class="ctx-tile train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+              ${hudIconImg(unitIconSrc(opt.kind), 'ctx-tile-icon')}
+              <div class="ctx-tile-copy">
+                <span class="t-name">${SHORT_UNIT_NAMES[opt.kind] ?? opt.name}</span>
+                <span class="t-cost">
+                  <span class="c-a">${opt.alloy}A</span>
+                  ${opt.flux > 0 ? ` <span class="c-f">${opt.flux}F</span>` : ''}
+                  ${opt.resonance > 0 ? ` <span class="c-r">${opt.resonance}R</span>` : ''}
+                </span>
+                <span class="btn-reason"></span>
+              </div>
+            </button>
+          `,
+        )
         .join('');
+
+      const buildHtml = isHq
+        ? `
+          <div class="ctx-section-label">BUILD</div>
+          <div class="ctx-grid-2">
+            ${constructableBuildingsForFaction(this.currentFaction)
+              .map(
+                (cb) => `
+                  <button class="ctx-tile build-btn" data-build-kind="${cb.kind}">
+                    ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'ctx-tile-icon')}
+                    <div class="ctx-tile-copy">
+                      <span class="t-name">${shortBuildingName(cb.kind, this.currentFaction)}</span>
+                      <span class="t-cost">
+                        <span class="c-a">${cb.alloy}A</span>
+                        ${cb.flux > 0 ? ` <span class="c-f">${cb.flux}F</span>` : ''}
+                        ${cb.resonance > 0 ? ` <span class="c-r">${cb.resonance}R</span>` : ''}
+                      </span>
+                      <span class="btn-reason"></span>
+                    </div>
+                  </button>
+                `,
+              )
+              .join('')}
+          </div>
+        `
+        : '';
+
+      const upgHtml = UPGRADE_META.map(
+        (u) => `
+          <button class="ctx-tile upg-btn" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
+            <img class="ctx-upg-icon" src="${u.icon}" alt="" />
+            <div class="ctx-tile-copy">
+              <span class="u-name">${u.name} <b class="u-lvl">Lv0</b></span>
+              <span class="u-cost">70A 45F 35R</span>
+              <span class="btn-reason"></span>
+            </div>
+          </button>
+        `,
+      ).join('');
+
+      this.ctxBodyEl.innerHTML = `
+        <div class="ctx-section-label">TRAIN</div>
+        <div class="ctx-grid-3">${trainHtml}</div>
+        ${buildHtml}
+        <div class="ctx-section-label">TECH UPGRADES</div>
+        <div class="ctx-grid-3">${upgHtml}</div>
+      `;
     }
 
-    const trainBtns = this.trainGridEl.querySelectorAll<HTMLButtonElement>('button[data-train-kind]');
+    // Live-update train buttons
+    const trainBtns = this.ctxBodyEl.querySelectorAll<HTMLButtonElement>('button[data-train-kind]');
     trainBtns.forEach((btn) => {
       const kind = Number(btn.dataset.trainKind);
       const opt = roster.find((o) => o.kind === kind);
       if (!opt) return;
-      const producer = findProducer(opt.kind);
+      const pAlive = producerAlive(opt.kind);
+      const matchingReady = selectedBuildings.filter(
+        (sb) => sb.constructProgress >= 0.999 && buildingTrainsUnit(sb.kind, this.currentFaction, opt.kind, pAlive),
+      );
+      const openProducer = matchingReady.find((sb) => sb.queueLen < 6);
+      const constructingOnly =
+        matchingReady.length === 0 &&
+        selectedBuildings.some((sb) => sb.constructProgress < 0.999 && sb.kind === b.kind);
+      const queueFull = matchingReady.length > 0 && !openProducer;
       const supplyCost = unitSupplyCost(opt.kind);
       const supplyBlocked = eco.supplyUsed + supplyCost > eco.supplyCap;
-      const constructingSelected = Boolean(focusBldg && focusBldg.constructProgress < 0.999);
-      const queueFull = Boolean(producer && producer.queueLen >= 6);
-      const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(
+      const { shortAlloy, shortFlux, shortRes, shortList, fullList } = this.formatShortfall(
+        eco,
         opt.alloy,
         opt.flux,
         opt.resonance,
@@ -773,22 +1624,19 @@ export class HudController {
 
       const shortReasons: string[] = [];
       const fullReasons: string[] = [];
-      if (constructingSelected) {
+      if (constructingOnly) {
         shortReasons.push('Constructing');
         fullReasons.push('Building still under construction');
-      }
-      if (!producer) {
-        const want = producerKindForUnit(this.currentFaction, opt.kind);
-        const wantName = buildingDisplayName(want, this.currentFaction);
-        shortReasons.push(!playerHq && want === BuildingKind.CommandHQ ? 'No HQ' : `No ${wantName}`);
-        fullReasons.push(`Requires ${wantName}`);
-      }
-      if (queueFull) {
+      } else if (queueFull) {
         shortReasons.push('Queue 6/6');
         fullReasons.push('Production queue full (6/6)');
+      } else if (!openProducer) {
+        const wantName = buildingDisplayName(producerKindForUnit(this.currentFaction, opt.kind), this.currentFaction);
+        shortReasons.push(`No ${wantName}`);
+        fullReasons.push(`Requires ${wantName}`);
       }
       if (supplyBlocked) {
-        shortReasons.push(`Supply ${eco.supplyUsed}/${eco.supplyCap}`);
+        shortReasons.push(`Supply`);
         fullReasons.push(`Supply cap reached (${eco.supplyUsed}/${eco.supplyCap}, needs +${supplyCost})`);
       }
       if (shortList.length > 0) {
@@ -797,9 +1645,9 @@ export class HudController {
       }
 
       const blocked = fullReasons.length > 0;
+      const queued = matchingReady.reduce((sum, sb) => sum + sb.queue.filter((k) => k === opt.kind).length, 0);
       btn.classList.toggle('is-disabled', blocked);
       btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
-      const queued = producer?.queue.filter((k) => k === opt.kind).length ?? 0;
       btn.classList.toggle('queued', queued > 0);
       btn.classList.toggle('supply-blocked', supplyBlocked);
       btn.querySelector('.c-a')?.classList.toggle('short', shortAlloy > 0);
@@ -814,65 +1662,50 @@ export class HudController {
           : `Train ${opt.name}`;
     });
 
-    const constructPanel = this.root.querySelector('#construct-panel') as HTMLDivElement | null;
-    const constructLabel = this.root.querySelector('#construct-label');
-    const constructFill = this.root.querySelector('#construct-fill') as HTMLDivElement | null;
-    const cancelBuildBtn = this.root.querySelector('#cancel-build-btn') as HTMLButtonElement | null;
-    if (constructPanel && constructLabel && constructFill && cancelBuildBtn) {
-      if (focusBldg && focusBldg.constructProgress < 0.999) {
-        constructPanel.style.display = 'flex';
-        const pct = Math.round(focusBldg.constructProgress * 100);
-        constructLabel.textContent = `Constructing ${pct}%`;
-        constructFill.style.width = `${pct}%`;
-        cancelBuildBtn.dataset.buildingId = String(focusBldg.id);
-        this.hqQueueEl.textContent = `Under construction ${pct}%`;
-        this.queueTrackEl.style.width = `${pct}%`;
-      } else {
-        constructPanel.style.display = 'none';
-      }
+    if (isHq) {
+      this.updateBuildButtonsState(eco, playerHq);
     }
+    this.updateUpgradeButtonsState(eco, playerHq);
+  }
 
-    const showBuild = !focusBldg || focusBldg.kind === BuildingKind.CommandHQ;
+  private updateBuildButtonsState(eco: TeamEconomy, playerHq: RenderedBuildingInfo | undefined): void {
     const builds = constructableBuildingsForFaction(this.currentFaction);
-    this.buildGridEl.style.display = showBuild ? 'grid' : 'none';
-    const buildHtml = builds
-      .map((b) => {
-        const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(
-          b.alloy,
-          b.flux,
-          b.resonance,
-        );
-        const costs = [
-          `<span class="c-a${shortAlloy > 0 ? ' short' : ''}">${b.alloy}A</span>`,
-          b.flux > 0 ? `<span class="c-f${shortFlux > 0 ? ' short' : ''}">${b.flux}F</span>` : '',
-          b.resonance > 0 ? `<span class="c-r${shortRes > 0 ? ' short' : ''}">${b.resonance}R</span>` : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const shortReasons: string[] = [];
-        const fullReasons: string[] = [];
-        if (!playerHq) {
-          shortReasons.push('No HQ');
-          fullReasons.push('Requires Command HQ');
-        }
-        if (shortList.length > 0) {
-          shortReasons.push(`Need ${shortList.join(' ')}`);
-          fullReasons.push(`Need ${fullList.join(', ')}`);
-        }
-        const blocked = fullReasons.length > 0;
-        const tooltip = blocked
-          ? `Cannot build ${b.name}: ${fullReasons.join(' · ')}`
-          : `Build extra ${b.name}`;
-        return `<button class="build-btn with-icon${blocked ? ' is-disabled' : ''}" data-build-kind="${b.kind}" aria-disabled="${blocked ? 'true' : 'false'}" title="${tooltip}">${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'hud-icon')}<span class="train-copy"><span class="t-name">${b.name}</span><span class="t-cost">${costs}</span><span class="btn-reason">${shortReasons[0] ?? ''}</span></span></button>`;
-      })
-      .join('');
-    if (buildHtml !== this.lastBuildHtml) {
-      this.lastBuildHtml = buildHtml;
-      this.buildGridEl.innerHTML = buildHtml;
-    }
+    const buildBtns = this.ctxBodyEl.querySelectorAll<HTMLButtonElement>('button[data-build-kind]');
+    buildBtns.forEach((btn) => {
+      const kind = Number(btn.dataset.buildKind);
+      const meta = builds.find((b) => b.kind === kind);
+      if (!meta) return;
+      const { shortAlloy, shortFlux, shortRes, shortList, fullList } = this.formatShortfall(
+        eco,
+        meta.alloy,
+        meta.flux,
+        meta.resonance,
+      );
+      const shortReasons: string[] = [];
+      const fullReasons: string[] = [];
+      if (!playerHq) {
+        shortReasons.push('No HQ');
+        fullReasons.push('Requires Command HQ');
+      }
+      if (shortList.length > 0) {
+        shortReasons.push(`Need ${shortList.join(' ')}`);
+        fullReasons.push(`Need ${fullList.join(', ')}`);
+      }
+      const blocked = fullReasons.length > 0;
+      btn.classList.toggle('is-disabled', blocked);
+      btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+      btn.querySelector('.c-a')?.classList.toggle('short', shortAlloy > 0);
+      btn.querySelector('.c-f')?.classList.toggle('short', shortFlux > 0);
+      btn.querySelector('.c-r')?.classList.toggle('short', shortRes > 0);
+      const reasonEl = btn.querySelector('.btn-reason');
+      if (reasonEl) reasonEl.textContent = shortReasons[0] ?? '';
+      btn.title = blocked ? `Cannot build ${meta.name}: ${fullReasons.join(' · ')}` : `Build ${meta.name}`;
+    });
+  }
 
+  private updateUpgradeButtonsState(eco: TeamEconomy, playerHq: RenderedBuildingInfo | undefined): void {
     const levels = [eco.weaponLevel, eco.armorLevel, eco.overdriveLevel];
-    const upgBtns = this.upgradeGridEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-id]');
+    const upgBtns = this.ctxBodyEl.querySelectorAll<HTMLButtonElement>('button[data-upgrade-id]');
     upgBtns.forEach((btn, idx) => {
       const meta = UPGRADE_META[idx];
       const lvl = levels[idx] ?? 0;
@@ -881,20 +1714,17 @@ export class HudController {
       const reasonEl = btn.querySelector('.btn-reason');
       if (lvlEl) lvlEl.textContent = `Lv${lvl}/3`;
       if (lvl >= 3) {
-        if (costEl && costEl.textContent !== 'MAXED') {
-          costEl.textContent = 'MAXED';
-          costEl.removeAttribute('data-cost-key');
-        }
+        if (costEl && costEl.textContent !== 'MAX') costEl.textContent = 'MAX';
         if (reasonEl) reasonEl.textContent = '';
         btn.classList.add('is-disabled');
         btn.setAttribute('aria-disabled', 'true');
-        btn.title = meta ? `${meta.name}: Max level (3/3)` : 'Max level (3/3)';
+        btn.title = meta ? `${meta.name}: Max level (3/3)` : 'Max level';
       } else {
         const next = lvl + 1;
         const ca = 70 * next;
         const cf = 45 * next;
         const cr = 35 * next;
-        const { shortAlloy, shortFlux, shortRes, shortList, fullList } = formatShortfall(ca, cf, cr);
+        const { shortAlloy, shortFlux, shortRes, shortList, fullList } = this.formatShortfall(eco, ca, cf, cr);
         const costKey = `${ca}:${shortAlloy > 0 ? 1 : 0}|${cf}:${shortFlux > 0 ? 1 : 0}|${cr}:${shortRes > 0 ? 1 : 0}`;
         if (costEl && costEl.getAttribute('data-cost-key') !== costKey) {
           costEl.setAttribute('data-cost-key', costKey);
@@ -915,82 +1745,8 @@ export class HudController {
         btn.classList.toggle('is-disabled', blocked);
         btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
         const label = meta ? meta.name : 'Upgrade';
-        btn.title = blocked
-          ? `Cannot research ${label}: ${fullReasons.join(' · ')}`
-          : meta
-            ? `${meta.name} (${meta.bonus})`
-            : label;
+        btn.title = blocked ? `Cannot research ${label}: ${fullReasons.join(' · ')}` : meta ? `${meta.name} (${meta.bonus})` : label;
       }
     });
-    this.telemetryEl.innerHTML = `
-      <span><b>${fps}</b> FPS</span>
-      <span>Sim <b>${simMs.toFixed(2)}</b>ms</span>
-      <span class="blue">You <b>${stats.p0Alive}</b></span>
-      <span class="red">Enemy <b>${stats.p1Alive}</b></span>
-      <span>Kills <b>${stats.p0Kills}</b></span>
-      <span>APM <b>${apm}</b></span>
-      <span class="hash" title="Deterministic state hash">T${stats.tick} ${stats.hashHex.slice(0, 10)}</span>
-    `;
-
-    this.attackCmdBtn.classList.toggle('armed', cursorMode === 'attack');
-    this.patrolCmdBtn.classList.toggle('armed', cursorMode === 'patrol');
-    if (cursorMode === 'attack') {
-      this.modeBadgeEl.style.display = 'inline-block';
-      this.modeBadgeEl.className = 'mode-badge attack';
-      this.modeBadgeEl.textContent = 'ATTACK-MOVE: L-CLICK';
-    } else if (cursorMode === 'patrol') {
-      this.modeBadgeEl.style.display = 'inline-block';
-      this.modeBadgeEl.className = 'mode-badge patrol';
-      this.modeBadgeEl.textContent = 'PATROL: L-CLICK';
-    } else {
-      this.modeBadgeEl.style.display = 'none';
-    }
-
-    const sel = describeSelection(selectedIds, units);
-    if (sel.total === 0) {
-      this.squadPillsEl.innerHTML = '<span class="muted-hint">Drag box or press [Q] to select</span>';
-      this.squadHpBarEl.style.width = '0%';
-      this.abilityBtn.style.display = 'none';
-    } else {
-      this.squadPillsEl.innerHTML = Object.entries(sel.counts)
-        .map(([k, c]) => {
-          const kind = Number(k);
-          return `<span class="unit-pill kind-${k}">${hudIconImg(unitIconSrc(kind), 'pill-icon')}<b>${c}×</b> ${UNIT_NAMES[kind] ?? 'Unit'}</span>`;
-        })
-        .join('');
-      this.squadHpBarEl.style.width = `${Math.round(sel.avgHp * 100)}%`;
-
-      if (sel.abilityLabel) {
-        this.abilityBtn.style.display = 'flex';
-        const nameEl = this.abilityBtn.querySelector('.cmd-name')!;
-        nameEl.textContent = sel.abilityLabel;
-        const iconEl = this.abilityBtn.querySelector('#ability-icon') as HTMLImageElement | null;
-        const primaryKind = Object.keys(sel.counts).map(Number).find((k) => ABILITY_ICON_BY_KIND[k]);
-        if (iconEl && primaryKind !== undefined) {
-          const src = ABILITY_ICON_BY_KIND[primaryKind];
-          if (iconEl.getAttribute('src') !== src) iconEl.src = src;
-        }
-        this.abilityBtn.classList.toggle('active-buff', sel.buffActive || sel.abilityReady);
-        this.abilityBtn.title = primaryKind !== undefined && ABILITY_TOOLTIP_BY_KIND[primaryKind]
-          ? ABILITY_TOOLTIP_BY_KIND[primaryKind]
-          : 'Trigger Race Ability [E]';
-      } else {
-        this.abilityBtn.style.display = 'none';
-      }
-    }
-
-    if (stats.scenarioState === ScenarioState.Victory) {
-      this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner victory';
-      this.bannerTitleEl.textContent = 'SECTOR SECURED';
-      this.bannerSubEl.textContent = `Cleared in ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Alive} survivors · ${stats.p0Kills} kills`;
-    } else if (stats.scenarioState === ScenarioState.Defeat) {
-      this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner defeat';
-      this.bannerTitleEl.textContent = 'FORCE WIPED';
-      this.bannerSubEl.textContent = `Lasted ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Kills} kills · Try high-ground ramps & abilities!`;
-    } else {
-      this.bannerEl.style.display = 'none';
-    }
   }
 }

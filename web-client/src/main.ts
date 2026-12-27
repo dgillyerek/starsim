@@ -75,6 +75,7 @@ async function bootstrap(): Promise<void> {
   let fpsCounter = 0;
   let fpsDisplay = 60;
   let fpsTimer = performance.now();
+  let hudTimer = performance.now();
 
   const bounds = sim.getArenaBounds();
   renderer.setArenaBounds(bounds);
@@ -191,11 +192,6 @@ async function bootstrap(): Promise<void> {
     },
     togglePause,
     toggleHp,
-    (unitKind) => {
-      const bid = input.selectedBuildingId;
-      const ok = bid !== null ? sim.cmdTrainAt(unitKind, bid, 0) : sim.cmdTrain(unitKind, 0);
-      if (ok) audio.playCommand('move');
-    },
   );
 
   const hud = new HudController(hudRoot, {
@@ -229,7 +225,10 @@ async function bootstrap(): Promise<void> {
     onStopCommand: () => input.issueStop(),
     onHoldCommand: () => input.issueHold(),
     onTrainUnit: (unitKind) => {
-      const bid = input.selectedBuildingId;
+      const bid =
+        input.selectedBuildingIds.size > 0
+          ? input.findBestSelectedProducerFor(unitKind, playerFaction)
+          : null;
       const ok = bid !== null ? sim.cmdTrainAt(unitKind, bid, 0) : sim.cmdTrain(unitKind, 0);
       if (ok) audio.playCommand('move');
       else if (sim.getEconomy(0).supplyUsed >= sim.getEconomy(0).supplyCap) audio.playCommand('attack');
@@ -237,7 +236,26 @@ async function bootstrap(): Promise<void> {
     onBuyUpgrade: (upgradeId) => {
       if (sim.cmdUpgrade(upgradeId, 0)) audio.playCommand('ability');
     },
-    onSelectBuilding: (buildingId) => input.selectBuilding(buildingId),
+    onSelectBuilding: (buildingId, additive) => input.selectBuilding(buildingId, additive),
+    onSelectBuildingKind: (buildingKind) => input.selectBuildingsByKind(buildingKind),
+    onRecallControlGroup: (slot, forceCenter) => {
+      if (input.recallControlGroup(slot, true, forceCenter)) {
+        audio.playCommand('move');
+      }
+    },
+    onSaveControlGroup: (slot) => {
+      if (input.saveControlGroup(slot)) {
+        audio.playCommand('move');
+        showToast(`Saved to group [${slot}]`);
+      }
+    },
+    onClearControlGroup: (slot) => {
+      input.clearControlGroup(slot);
+    },
+    onSelectSubgroup: (kind, isolate) => {
+      if (isolate) input.isolateSubgroupKind(kind);
+      else input.setActiveSubgroupKind(kind);
+    },
     onBeginBuild: (buildingKind) => input.beginPlacement(buildingKind),
     onCancelQueueSlot: (buildingId, slot) => {
       if (sim.cmdCancelTrain(buildingId, slot, 0)) audio.playCommand('move');
@@ -455,6 +473,9 @@ async function bootstrap(): Promise<void> {
       fpsDisplay = Math.round((fpsCounter * 1000) / (now - fpsTimer));
       fpsCounter = 0;
       fpsTimer = now;
+    }
+    if (now - hudTimer >= 80) {
+      hudTimer = now;
       hud.update(
         sim.getStats(),
         sim.getEconomy(0),
@@ -465,7 +486,9 @@ async function bootstrap(): Promise<void> {
         input.selectedIds,
         renderer.lastRenderedUnits,
         input.cursorMode,
-        input.selectedBuildingId,
+        input.selectedBuildingIds,
+        input.getControlGroups(),
+        input.activeSubgroupKind,
       );
     }
   };
