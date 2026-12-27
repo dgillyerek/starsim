@@ -140,7 +140,6 @@ pub fn step_combat_and_orders(
             }
             grid.query_radius(ux, uy, link_range.add(Fx::ONE), scratch_neighbors);
             let mut count: u8 = 0;
-            let mut emitted_for_i: u8 = 0;
             for &j in scratch_neighbors.iter() {
                 if i == j
                     || !units[j].alive
@@ -161,10 +160,6 @@ pub fn step_combat_and_orders(
                 let dy = units[j].y.sub(uy);
                 if Fx::within_dist(dx, dy, link_range) {
                     count = count.saturating_add(1);
-                    if i < j && emitted_for_i < 2 && mesh_links.len() < 120 {
-                        emitted_for_clamping(mesh_links, &units[i], &units[j]);
-                        emitted_for_i += 1;
-                    }
                 }
             }
             units[i].mesh_links = count.min(6);
@@ -971,18 +966,6 @@ pub fn step_combat_and_orders(
             value: Fx::from_int(UnitKind::RazorMite as i32),
         });
     }
-}
-
-fn emitted_for_clamping(links: &mut Vec<MeshLink>, a: &Unit, b: &Unit) {
-    links.push(MeshLink {
-        team: a.team,
-        x0: a.x,
-        y0: a.y,
-        z0: a.z,
-        x1: b.x,
-        y1: b.y,
-        z1: b.z,
-    });
 }
 
 fn scaled_unit_damage(att: &Unit, economies: &[TeamEconomy]) -> Fx {

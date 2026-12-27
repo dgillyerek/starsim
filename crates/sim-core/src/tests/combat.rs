@@ -61,7 +61,10 @@ use crate::*;
             .filter(|u| u.team == 0 && u.mesh_links > 0)
             .count();
         assert!(linked >= 6, "Axiom starting squad should form mesh links");
-        assert!(!sim.mesh_links.is_empty());
+        assert!(
+            sim.mesh_links.is_empty(),
+            "Axiom unit proximity should not emit visual link lines"
+        );
     }
 
     #[test]
