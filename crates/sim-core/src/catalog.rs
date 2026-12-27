@@ -1,13 +1,12 @@
-//! Data-driven catalog replacing hardcoded unit/building/ability assumptions.
-//!
-//! `DataCatalog::default_catalog()` reproduces the exact current 19 units (`0..18`),
-//! 9 buildings (`0..8`), and 15 faction signature abilities as serializable data.
+//! Data-driven catalog for StarSim's 19 units (`0..18`), 9 buildings (`0..8`),
+//! and 15 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
-use crate::effects::{BehaviorDef, EffectDef};
+use core::fmt::Write as _;
+
 use crate::fixed::Fx;
 use crate::json::{parse_json, write_fx, write_json_str, JsonValue};
-use crate::types::{BuildingKind, Faction, UnitCost, UnitKind, UnitStats, ZoneKind};
+use crate::types::{BuildingKind, Faction, UnitCost, UnitKind, UnitStats};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct UnitDefId(pub u16);
@@ -23,7 +22,6 @@ pub struct AbilityDef {
     pub id: AbilityDefId,
     pub name: String,
     pub cooldown_ticks: u16,
-    pub effect: EffectDef,
 }
 
 #[derive(Clone, Debug)]
@@ -66,412 +64,66 @@ impl Default for DataCatalog {
     }
 }
 
+macro_rules! patch_opt {
+    ($item:expr, $target:expr, $key:expr, $method:ident) => {
+        if let Some(v) = $item.$method($key) {
+            $target = v;
+        }
+    };
+}
+
 impl DataCatalog {
     pub fn default_catalog() -> Self {
-        let abilities = vec![
-            // 0: Ranger — Thruster Dash
-            AbilityDef {
-                id: AbilityDefId(0),
-                name: "Thruster Dash".to_string(),
-                cooldown_ticks: 360,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::DashOrTeleport {
-                        max_dist: Fx::from_ratio(42, 10),
-                        ignore_cliffs: false,
-                        pounce_ticks: 0,
-                    },
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 1,
-                            duration_ticks: 240,
-                            speed_mult_pct: 145,
-                            rof_mult_pct: 65,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: None,
-                            emit_zone_radius: Fx::ZERO,
-                        },
-                    },
-                ]),
-            },
-            // 1: Aegis — Lock Phalanx
-            AbilityDef {
-                id: AbilityDefId(1),
-                name: "Lock Phalanx".to_string(),
-                cooldown_ticks: 600,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 2,
-                            duration_ticks: 300,
-                            speed_mult_pct: 65,
-                            rof_mult_pct: 100,
-                            damage_taken_pct: 55,
-                            silence: false,
-                            emit_zone: Some(ZoneKind::PhalanxAura),
-                            emit_zone_radius: Fx::from_int(3),
-                        },
-                    },
-                    EffectDef::CreateZone {
-                        kind: ZoneKind::PhalanxAura,
-                        radius: Fx::from_int(3),
-                        duration_ticks: 300,
-                        clamp_range: Fx::ZERO,
-                    },
-                ]),
-            },
-            // 2: Valkyrie — Overcharge Rail
-            AbilityDef {
-                id: AbilityDefId(2),
-                name: "Overcharge Rail".to_string(),
-                cooldown_ticks: 480,
-                effect: EffectDef::ResetWeaponCooldown,
-            },
-            // 3: VectorDrone — Overclock Sync
-            AbilityDef {
-                id: AbilityDefId(3),
-                name: "Overclock Sync".to_string(),
-                cooldown_ticks: 480,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::RestoreShield {
-                        amount: Fx::from_int(18),
-                    },
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 3,
-                            duration_ticks: 180,
-                            speed_mult_pct: 120,
-                            rof_mult_pct: 85,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: None,
-                            emit_zone_radius: Fx::ZERO,
-                        },
-                    },
-                ]),
-            },
-            // 4: Tessera — Form Shift
-            AbilityDef {
-                id: AbilityDefId(4),
-                name: "Form Shift".to_string(),
-                cooldown_ticks: 180,
-                effect: EffectDef::ToggleFormMode,
-            },
-            // 5: NaniteWeaver — EMP Pulse
-            AbilityDef {
-                id: AbilityDefId(5),
-                name: "EMP Pulse".to_string(),
-                cooldown_ticks: 540,
-                effect: EffectDef::AreaSearch {
-                    radius: Fx::from_ratio(36, 10),
-                    enemies_only: true,
-                    max_targets: 48,
-                    child: Box::new(EffectDef::Composite(vec![
-                        EffectDef::Damage {
-                            amount: Fx::from_int(65),
-                            ignore_armor: true,
-                            shield_only: true,
-                        },
-                        EffectDef::ApplyBehavior {
-                            behavior: BehaviorDef {
-                                id: 4,
-                                duration_ticks: 210,
-                                speed_mult_pct: 100,
-                                rof_mult_pct: 100,
-                                damage_taken_pct: 100,
-                                silence: true,
-                                emit_zone: None,
-                                emit_zone_radius: Fx::ZERO,
-                            },
-                        },
-                    ])),
-                },
-            },
-            // 6: NyxLasher — Shadow Pounce
-            AbilityDef {
-                id: AbilityDefId(6),
-                name: "Shadow Pounce".to_string(),
-                cooldown_ticks: 360,
-                effect: EffectDef::DashOrTeleport {
-                    max_dist: Fx::from_ratio(75, 10),
-                    ignore_cliffs: true,
-                    pounce_ticks: 14,
-                },
-            },
-            // 7: VesperSlinger — Spore Surge
-            AbilityDef {
-                id: AbilityDefId(7),
-                name: "Spore Surge".to_string(),
-                cooldown_ticks: 480,
-                effect: EffectDef::CreateZone {
-                    kind: ZoneKind::BioBloom,
-                    radius: Fx::from_ratio(34, 10),
-                    duration_ticks: 330,
-                    clamp_range: Fx::from_int(9),
-                },
-            },
-            // 8: MawLeviathan — Bio-Nova
-            AbilityDef {
-                id: AbilityDefId(8),
-                name: "Bio-Nova".to_string(),
-                cooldown_ticks: 540,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::CreateZone {
-                        kind: ZoneKind::BioBloom,
-                        radius: Fx::from_ratio(38, 10),
-                        duration_ticks: 270,
-                        clamp_range: Fx::ZERO,
-                    },
-                    EffectDef::AreaSearch {
-                        radius: Fx::from_ratio(38, 10),
-                        enemies_only: true,
-                        max_targets: 48,
-                        child: Box::new(EffectDef::Damage {
-                            amount: Fx::from_int(36),
-                            ignore_armor: false,
-                            shield_only: false,
-                        }),
-                    },
-                ]),
-            },
-            // 9: Vulcan — Anchor Barrage
-            AbilityDef {
-                id: AbilityDefId(9),
-                name: "Anchor Barrage".to_string(),
-                cooldown_ticks: 540,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ResetWeaponCooldown,
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 5,
-                            duration_ticks: 240,
-                            speed_mult_pct: 40,
-                            rof_mult_pct: 70,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: None,
-                            emit_zone_radius: Fx::ZERO,
-                        },
-                    },
-                ]),
-            },
-            // 10: Argus — Faraday Overdrive
-            AbilityDef {
-                id: AbilityDefId(10),
-                name: "Faraday Overdrive".to_string(),
-                cooldown_ticks: 600,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 6,
-                            duration_ticks: 300,
-                            speed_mult_pct: 100,
-                            rof_mult_pct: 72,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: Some(ZoneKind::FaradayAura),
-                            emit_zone_radius: Fx::from_ratio(34, 10),
-                        },
-                    },
-                    EffectDef::CreateZone {
-                        kind: ZoneKind::FaradayAura,
-                        radius: Fx::from_ratio(34, 10),
-                        duration_ticks: 300,
-                        clamp_range: Fx::ZERO,
-                    },
-                ]),
-            },
-            // 11: Prism Obelisk — Refraction Beam
-            AbilityDef {
-                id: AbilityDefId(11),
-                name: "Refraction Beam".to_string(),
-                cooldown_ticks: 540,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ResetWeaponCooldown,
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 7,
-                            duration_ticks: 240,
-                            speed_mult_pct: 100,
-                            rof_mult_pct: 68,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: None,
-                            emit_zone_radius: Fx::ZERO,
-                        },
-                    },
-                ]),
-            },
-            // 12: Sanctum Warden — Harmonic Sanctuary
-            AbilityDef {
-                id: AbilityDefId(12),
-                name: "Harmonic Sanctuary".to_string(),
-                cooldown_ticks: 600,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 8,
-                            duration_ticks: 300,
-                            speed_mult_pct: 100,
-                            rof_mult_pct: 100,
-                            damage_taken_pct: 70,
-                            silence: false,
-                            emit_zone: Some(ZoneKind::SanctuaryAura),
-                            emit_zone_radius: Fx::from_ratio(36, 10),
-                        },
-                    },
-                    EffectDef::CreateZone {
-                        kind: ZoneKind::SanctuaryAura,
-                        radius: Fx::from_ratio(36, 10),
-                        duration_ticks: 300,
-                        clamp_range: Fx::ZERO,
-                    },
-                ]),
-            },
-            // 13: Veil Cantor — Choir Resonance
-            AbilityDef {
-                id: AbilityDefId(13),
-                name: "Choir Resonance".to_string(),
-                cooldown_ticks: 600,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::CreateZone {
-                        kind: ZoneKind::BioBloom,
-                        radius: Fx::from_ratio(36, 10),
-                        duration_ticks: 300,
-                        clamp_range: Fx::ZERO,
-                    },
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 9,
-                            duration_ticks: 300,
-                            speed_mult_pct: 100,
-                            rof_mult_pct: 100,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: Some(ZoneKind::BioBloom),
-                            emit_zone_radius: Fx::from_ratio(36, 10),
-                        },
-                    },
-                ]),
-            },
-            // 14: Umbra Bombard — Cauterize Volley
-            AbilityDef {
-                id: AbilityDefId(14),
-                name: "Cauterize Volley".to_string(),
-                cooldown_ticks: 540,
-                effect: EffectDef::Composite(vec![
-                    EffectDef::ResetWeaponCooldown,
-                    EffectDef::ApplyBehavior {
-                        behavior: BehaviorDef {
-                            id: 10,
-                            duration_ticks: 240,
-                            speed_mult_pct: 40,
-                            rof_mult_pct: 68,
-                            damage_taken_pct: 100,
-                            silence: false,
-                            emit_zone: Some(ZoneKind::BioBloom),
-                            emit_zone_radius: Fx::from_ratio(28, 10),
-                        },
-                    },
-                ]),
-            },
+        let ability_meta: [(u16, &str, u16); 15] = [
+            (0, "Thruster Dash", 360),
+            (1, "Phalanx Brace", 420),
+            (2, "Siege Overdrive", 480),
+            (3, "Phase Aegis", 420),
+            (4, "Relay Lock", 180),
+            (5, "Nanite Surge", 480),
+            (6, "Burrow Pounce", 300),
+            (7, "Spore Volley", 360),
+            (8, "Acid Rupture", 420),
+            (9, "Breach Salvo", 420),
+            (10, "EMP Net", 540),
+            (11, "Refraction Beam", 540),
+            (12, "Sanctuary Pulse", 540),
+            (13, "Choir Surge", 540),
+            (14, "Cauterize Volley", 540),
         ];
+        let abilities = ability_meta
+            .iter()
+            .map(|&(id, name, cooldown_ticks)| AbilityDef {
+                id: AbilityDefId(id),
+                name: name.to_string(),
+                cooldown_ticks,
+            })
+            .collect();
 
         let unit_meta: [(UnitKind, &str, &str, Option<u16>); 19] = [
             (UnitKind::Ranger, "Ranger", "vanguard_ranger", Some(0)),
             (UnitKind::Aegis, "Aegis Enforcer", "vanguard_aegis", Some(1)),
-            (
-                UnitKind::Valkyrie,
-                "Valkyrie Walker",
-                "vanguard_valkyrie",
-                Some(2),
-            ),
-            (
-                UnitKind::VectorDrone,
-                "Vector Drone",
-                "axiom_vector",
-                Some(3),
-            ),
+            (UnitKind::Valkyrie, "Valkyrie Walker", "vanguard_valkyrie", Some(2)),
+            (UnitKind::VectorDrone, "Vector Drone", "axiom_vector", Some(3)),
             (UnitKind::Tessera, "Tessera", "axiom_tessera", Some(4)),
-            (
-                UnitKind::NaniteWeaver,
-                "Nanite Weaver",
-                "axiom_weaver",
-                Some(5),
-            ),
-            (UnitKind::RazorMite, "Razor-Mite", "axiom_mite", None),
-            (UnitKind::NyxLasher, "Nyx Lasher", "xenovir_nyx", Some(6)),
-            (
-                UnitKind::VesperSlinger,
-                "Vesper Slinger",
-                "xenovir_vesper",
-                Some(7),
-            ),
-            (
-                UnitKind::MawLeviathan,
-                "Maw Leviathan",
-                "xenovir_maw",
-                Some(8),
-            ),
-            (
-                UnitKind::ScavengerRig,
-                "Scavenger Rig",
-                "vanguard_scavenger",
-                None,
-            ),
-            (
-                UnitKind::FabricatorDrone,
-                "Fabricator Drone",
-                "axiom_fabricator",
-                None,
-            ),
-            (
-                UnitKind::SporeForager,
-                "Spore Forager",
-                "xenovir_forager",
-                None,
-            ),
-            (
-                UnitKind::Vulcan,
-                "Vulcan Siege Strider",
-                "vanguard_vulcan",
-                Some(9),
-            ),
-            (
-                UnitKind::Argus,
-                "Argus Faraday Strider",
-                "vanguard_argus",
-                Some(10),
-            ),
-            (
-                UnitKind::PrismObelisk,
-                "Prism Obelisk",
-                "axiom_obelisk",
-                Some(11),
-            ),
-            (
-                UnitKind::SanctumWarden,
-                "Sanctum Warden",
-                "axiom_warden",
-                Some(12),
-            ),
-            (
-                UnitKind::VeilCantor,
-                "Veil Cantor",
-                "xenovir_cantor",
-                Some(13),
-            ),
-            (
-                UnitKind::UmbraBombard,
-                "Umbra Bombard",
-                "xenovir_bombard",
-                Some(14),
-            ),
+            (UnitKind::NaniteWeaver, "Nanite Weaver", "axiom_weaver", Some(5)),
+            (UnitKind::NyxLasher, "Nyx Lasher", "xenovir_lasher", Some(6)),
+            (UnitKind::VesperSlinger, "Vesper Slinger", "xenovir_slinger", Some(7)),
+            (UnitKind::MawLeviathan, "Maw Leviathan", "xenovir_leviathan", Some(8)),
+            (UnitKind::ScavengerRig, "Scavenger Rig", "vanguard_harvester", None),
+            (UnitKind::FabricatorDrone, "Fabricator Drone", "axiom_harvester", None),
+            (UnitKind::SporeForager, "Spore Forager", "xenovir_harvester", None),
+            (UnitKind::RazorMite, "Razor-Mite", "axiom_razormite", None),
+            (UnitKind::Vulcan, "Vulcan Heavy Tank", "vanguard_vulcan", Some(9)),
+            (UnitKind::Argus, "Argus Disruptor", "vanguard_argus", Some(10)),
+            (UnitKind::PrismObelisk, "Prism Obelisk", "axiom_obelisk", Some(11)),
+            (UnitKind::SanctumWarden, "Sanctum Warden", "axiom_warden", Some(12)),
+            (UnitKind::VeilCantor, "Veil Cantor", "xenovir_cantor", Some(13)),
+            (UnitKind::UmbraBombard, "Umbra Bombard", "xenovir_bombard", Some(14)),
         ];
-
         let units = unit_meta
             .iter()
-            .map(|&(kind, name, slug, ab)| UnitDef {
+            .map(|&(kind, name, slug, ability_id)| UnitDef {
                 id: UnitDefId(kind as u16),
                 name: name.to_string(),
                 faction: kind.faction(),
@@ -480,108 +132,91 @@ impl DataCatalog {
                 is_harvester: kind.is_harvester(),
                 stats: kind.stats(),
                 cost: kind.cost(),
-                ability_id: ab.map(AbilityDefId),
+                ability_id: ability_id.map(AbilityDefId),
             })
             .collect();
 
-        let bld_meta: [(BuildingKind, &str, &str); 9] = [
-            (BuildingKind::CommandHQ, "Command HQ", "hq"),
-            (
-                BuildingKind::SiphonPylon,
-                "Siphon Pylon",
-                "axiom_siphon_pylon",
-            ),
-            (
-                BuildingKind::BloomTendril,
-                "Bloom Tendril",
-                "xenovir_bloom_tendril",
-            ),
-            (
-                BuildingKind::DropArmory,
-                "Drop Armory",
-                "vanguard_t12_drop_armory",
-            ),
-            (
-                BuildingKind::StriderGantry,
-                "Strider Gantry",
-                "vanguard_t3_strider_gantry",
-            ),
-            (
-                BuildingKind::ChassisCompiler,
-                "Chassis Compiler",
-                "axiom_t12_chassis_compiler",
-            ),
-            (
-                BuildingKind::SingularityForge,
-                "Singularity Forge",
-                "axiom_t3_singularity_forge",
-            ),
-            (
-                BuildingKind::GestationPolyp,
-                "Gestation Polyp",
-                "xenovir_t12_gestation_polyp",
-            ),
-            (
-                BuildingKind::ChrysalisPit,
-                "Chrysalis Pit",
-                "xenovir_t3_chrysalis_pit",
-            ),
+        let bld_meta: [(BuildingKind, &str, Option<Faction>, &str); 9] = [
+            (BuildingKind::CommandHQ, "Command HQ", None, "command_hq"),
+            (BuildingKind::SiphonPylon, "Siphon Pylon", Some(Faction::Axiom), "axiom_pylon"),
+            (BuildingKind::BloomTendril, "Bloom Tendril", Some(Faction::Xenovir), "xenovir_bloom"),
+            (BuildingKind::DropArmory, "Drop Armory", Some(Faction::Vanguard), "vanguard_armory"),
+            (BuildingKind::StriderGantry, "Strider Gantry", Some(Faction::Vanguard), "vanguard_gantry"),
+            (BuildingKind::ChassisCompiler, "Chassis Compiler", Some(Faction::Axiom), "axiom_compiler"),
+            (BuildingKind::SingularityForge, "Singularity Forge", Some(Faction::Axiom), "axiom_forge"),
+            (BuildingKind::GestationPolyp, "Gestation Polyp", Some(Faction::Xenovir), "xenovir_polyp"),
+            (BuildingKind::ChrysalisPit, "Chrysalis Pit", Some(Faction::Xenovir), "xenovir_pit"),
         ];
-
         let buildings = bld_meta
             .iter()
-            .map(|&(kind, name, slug)| {
-                let fac = kind.faction();
-                let st = kind.stats(fac.unwrap_or(Faction::Vanguard));
-                let (ca, cf, cr) = kind.construct_cost().unwrap_or((0, 0, 0));
+            .map(|&(kind, name, faction, slug)| {
+                let (alloy, flux, resonance) = kind.construct_cost().unwrap_or((0, 0, 0));
+                let st = kind.stats(faction.unwrap_or(Faction::Vanguard));
                 BuildingDef {
                     id: BuildingDefId(kind as u16),
                     name: name.to_string(),
-                    faction: fac,
+                    faction,
                     model_slug: slug.to_string(),
                     radius: st.radius,
                     max_hp: st.max_hp,
                     max_shield: st.max_shield,
-                    cost_alloy: ca,
-                    cost_flux: cf,
-                    cost_resonance: cr,
+                    cost_alloy: alloy,
+                    cost_flux: flux,
+                    cost_resonance: resonance,
                 }
             })
             .collect();
 
-        Self {
-            units,
-            buildings,
-            abilities,
-        }
+        Self { units, buildings, abilities }
     }
 
+    #[inline]
     pub fn unit(&self, id: u16) -> Option<&UnitDef> {
+        let i = id as usize;
+        if let Some(u) = self.units.get(i) {
+            if u.id.0 == id {
+                return Some(u);
+            }
+        }
         self.units.iter().find(|u| u.id.0 == id)
     }
 
+    #[inline]
     pub fn unit_stats(&self, kind: UnitKind) -> UnitStats {
         self.unit(kind as u16)
             .map(|u| u.stats)
             .unwrap_or_else(|| kind.stats())
     }
 
+    #[inline]
     pub fn unit_cost(&self, kind: UnitKind) -> UnitCost {
         self.unit(kind as u16)
             .map(|u| u.cost)
             .unwrap_or_else(|| kind.cost())
     }
 
+    #[inline]
     pub fn building(&self, id: u16) -> Option<&BuildingDef> {
+        let i = id as usize;
+        if let Some(b) = self.buildings.get(i) {
+            if b.id.0 == id {
+                return Some(b);
+            }
+        }
         self.buildings.iter().find(|b| b.id.0 == id)
     }
 
+    #[inline]
     pub fn ability(&self, id: u16) -> Option<&AbilityDef> {
+        let i = id as usize;
+        if let Some(a) = self.abilities.get(i) {
+            if a.id.0 == id {
+                return Some(a);
+            }
+        }
         self.abilities.iter().find(|a| a.id.0 == id)
     }
 
-    /// Apply a partial JSON mod overlay. Existing IDs are patched field-by-field;
-    /// unknown IDs are appended as new custom units/buildings/abilities.
     pub fn apply_overlay_json(&mut self, json: &str) -> Result<(), String> {
         let root = parse_json(json)?;
         if let Some(arr) = root.get("abilities").and_then(|v| v.as_arr()) {
@@ -593,21 +228,12 @@ impl DataCatalog {
                     if let Some(name) = item.get_str("name") {
                         existing.name = name.to_string();
                     }
-                    if let Some(cd) = item.get_u16("cooldown_ticks") {
-                        existing.cooldown_ticks = cd;
-                    }
-                    if let Some(eff) = item.get("effect") {
-                        existing.effect = EffectDef::from_json(eff)?;
-                    }
+                    patch_opt!(item, existing.cooldown_ticks, "cooldown_ticks", get_u16);
                 } else {
-                    let eff_val = item
-                        .get("effect")
-                        .ok_or_else(|| "new ability missing 'effect'".to_string())?;
                     self.abilities.push(AbilityDef {
                         id: AbilityDefId(id),
                         name: item.get_str("name").unwrap_or("Custom Ability").to_string(),
                         cooldown_ticks: item.get_u16("cooldown_ticks").unwrap_or(300),
-                        effect: EffectDef::from_json(eff_val)?,
                     });
                 }
             }
@@ -621,19 +247,20 @@ impl DataCatalog {
                 if let Some(existing) = self.units.iter_mut().find(|u| u.id.0 == id) {
                     apply_unit_patch(existing, item);
                 } else {
-                    let base_stats = UnitKind::Ranger.stats();
                     let mut def = UnitDef {
                         id: UnitDefId(id),
                         name: item.get_str("name").unwrap_or("Custom Unit").to_string(),
                         faction: Faction::from_u32(item.get_u32("faction").unwrap_or(0)),
-                        model_slug: item
-                            .get_str("model_slug")
-                            .unwrap_or("vanguard_ranger")
-                            .to_string(),
+                        model_slug: item.get_str("model_slug").unwrap_or("vanguard_ranger").to_string(),
                         hovers: item.get_bool("hovers").unwrap_or(false),
                         is_harvester: item.get_bool("is_harvester").unwrap_or(false),
-                        stats: base_stats,
-                        cost: UnitKind::Ranger.cost(),
+                        stats: UnitKind::Ranger.stats(),
+                        cost: UnitCost {
+                            alloy: 50,
+                            flux: 0,
+                            resonance: 0,
+                            train_ticks: 180,
+                        },
                         ability_id: item.get_u16("ability_id").map(AbilityDefId),
                     };
                     apply_unit_patch(&mut def, item);
@@ -651,37 +278,22 @@ impl DataCatalog {
                     if let Some(name) = item.get_str("name") {
                         existing.name = name.to_string();
                     }
-                    if let Some(v) = item.get_fx("max_hp") {
-                        existing.max_hp = v;
+                    if let Some(slug) = item.get_str("model_slug") {
+                        existing.model_slug = slug.to_string();
                     }
-                    if let Some(v) = item.get_fx("max_shield") {
-                        existing.max_shield = v;
-                    }
-                    if let Some(v) = item.get_fx("radius") {
-                        existing.radius = v;
-                    }
-                    if let Some(v) = item.get_i32("cost_alloy") {
-                        existing.cost_alloy = v;
-                    }
-                    if let Some(v) = item.get_i32("cost_flux") {
-                        existing.cost_flux = v;
-                    }
-                    if let Some(v) = item.get_i32("cost_resonance") {
-                        existing.cost_resonance = v;
-                    }
+                    patch_opt!(item, existing.radius, "radius", get_fx);
+                    patch_opt!(item, existing.max_hp, "max_hp", get_fx);
+                    patch_opt!(item, existing.max_shield, "max_shield", get_fx);
+                    patch_opt!(item, existing.cost_alloy, "cost_alloy", get_i32);
+                    patch_opt!(item, existing.cost_flux, "cost_flux", get_i32);
+                    patch_opt!(item, existing.cost_resonance, "cost_resonance", get_i32);
                 } else {
                     self.buildings.push(BuildingDef {
                         id: BuildingDefId(id),
-                        name: item
-                            .get_str("name")
-                            .unwrap_or("Custom Building")
-                            .to_string(),
+                        name: item.get_str("name").unwrap_or("Custom Building").to_string(),
                         faction: item.get_u32("faction").map(Faction::from_u32),
-                        model_slug: item
-                            .get_str("model_slug")
-                            .unwrap_or("vanguard_t12_drop_armory")
-                            .to_string(),
-                        radius: item.get_fx("radius").unwrap_or(Fx::from_ratio(18, 10)),
+                        model_slug: item.get_str("model_slug").unwrap_or("supply_depot").to_string(),
+                        radius: item.get_fx("radius").unwrap_or(Fx::from_int(2)),
                         max_hp: item.get_fx("max_hp").unwrap_or(Fx::from_int(1000)),
                         max_shield: item.get_fx("max_shield").unwrap_or(Fx::ZERO),
                         cost_alloy: item.get_i32("cost_alloy").unwrap_or(100),
@@ -701,21 +313,15 @@ impl DataCatalog {
             if i > 0 {
                 out.push(',');
             }
-            out.push_str("{\"id\":");
-            out.push_str(&u.id.0.to_string());
-            out.push_str(",\"name\":");
+            let _ = write!(out, "{{\"id\":{},\"name\":", u.id.0);
             write_json_str(&mut out, &u.name);
-            out.push_str(",\"faction\":");
-            out.push_str(&(u.faction as u8).to_string());
-            out.push_str(",\"model_slug\":");
+            let _ = write!(out, ",\"faction\":{},\"model_slug\":", u.faction as u8);
             write_json_str(&mut out, &u.model_slug);
-            out.push_str(",\"hovers\":");
-            out.push_str(if u.hovers { "true" } else { "false" });
-            out.push_str(",\"is_harvester\":");
-            out.push_str(if u.is_harvester { "true" } else { "false" });
-            out.push_str(",\"can_stack\":");
-            out.push_str(if u.stats.can_stack { "true" } else { "false" });
-            out.push_str(",\"max_hp\":");
+            let _ = write!(
+                out,
+                ",\"hovers\":{},\"is_harvester\":{},\"can_stack\":{},\"max_hp\":",
+                u.hovers, u.is_harvester, u.stats.can_stack
+            );
             write_fx(&mut out, u.stats.max_hp);
             out.push_str(",\"max_shield\":");
             write_fx(&mut out, u.stats.max_shield);
@@ -729,21 +335,18 @@ impl DataCatalog {
             write_fx(&mut out, u.stats.range);
             out.push_str(",\"damage\":");
             write_fx(&mut out, u.stats.damage);
-            out.push_str(",\"cooldown\":");
-            out.push_str(&u.stats.cooldown.to_string());
-            out.push_str(",\"ability_cooldown_ticks\":");
-            out.push_str(&u.stats.ability_cooldown_ticks.to_string());
-            out.push_str(",\"cost_alloy\":");
-            out.push_str(&u.cost.alloy.to_string());
-            out.push_str(",\"cost_flux\":");
-            out.push_str(&u.cost.flux.to_string());
-            out.push_str(",\"cost_resonance\":");
-            out.push_str(&u.cost.resonance.to_string());
-            out.push_str(",\"train_ticks\":");
-            out.push_str(&u.cost.train_ticks.to_string());
-            if let Some(ab) = u.ability_id {
-                out.push_str(",\"ability_id\":");
-                out.push_str(&ab.0.to_string());
+            let _ = write!(
+                out,
+                ",\"cooldown\":{},\"ability_cooldown_ticks\":{},\"cost_alloy\":{},\"cost_flux\":{},\"cost_resonance\":{},\"train_ticks\":{}",
+                u.stats.cooldown,
+                u.stats.ability_cooldown_ticks,
+                u.cost.alloy,
+                u.cost.flux,
+                u.cost.resonance,
+                u.cost.train_ticks
+            );
+            if let Some(aid) = u.ability_id {
+                let _ = write!(out, ",\"ability_id\":{}", aid.0);
             }
             out.push('}');
         }
@@ -752,14 +355,8 @@ impl DataCatalog {
             if i > 0 {
                 out.push(',');
             }
-            out.push_str("{\"id\":");
-            out.push_str(&b.id.0.to_string());
-            out.push_str(",\"name\":");
+            let _ = write!(out, "{{\"id\":{},\"name\":", b.id.0);
             write_json_str(&mut out, &b.name);
-            if let Some(f) = b.faction {
-                out.push_str(",\"faction\":");
-                out.push_str(&(f as u8).to_string());
-            }
             out.push_str(",\"model_slug\":");
             write_json_str(&mut out, &b.model_slug);
             out.push_str(",\"radius\":");
@@ -768,93 +365,57 @@ impl DataCatalog {
             write_fx(&mut out, b.max_hp);
             out.push_str(",\"max_shield\":");
             write_fx(&mut out, b.max_shield);
-            out.push_str(",\"cost_alloy\":");
-            out.push_str(&b.cost_alloy.to_string());
-            out.push_str(",\"cost_flux\":");
-            out.push_str(&b.cost_flux.to_string());
-            out.push_str(",\"cost_resonance\":");
-            out.push_str(&b.cost_resonance.to_string());
-            out.push('}');
+            let _ = write!(
+                out,
+                ",\"cost_alloy\":{},\"cost_flux\":{},\"cost_resonance\":{}}}",
+                b.cost_alloy, b.cost_flux, b.cost_resonance
+            );
         }
         out.push_str("],\"abilities\":[");
         for (i, a) in self.abilities.iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
-            out.push_str("{\"id\":");
-            out.push_str(&a.id.0.to_string());
-            out.push_str(",\"name\":");
+            let _ = write!(out, "{{\"id\":{},\"name\":", a.id.0);
             write_json_str(&mut out, &a.name);
-            out.push_str(",\"cooldown_ticks\":");
-            out.push_str(&a.cooldown_ticks.to_string());
-            out.push_str(",\"effect\":");
-            a.effect.write_json(&mut out);
-            out.push('}');
+            let _ = write!(out, ",\"cooldown_ticks\":{}}}", a.cooldown_ticks);
         }
         out.push_str("]}");
         out
     }
 }
 
-fn apply_unit_patch(u: &mut UnitDef, item: &JsonValue) {
-    if let Some(s) = item.get_str("name") {
-        u.name = s.to_string();
+fn apply_unit_patch(def: &mut UnitDef, item: &JsonValue) {
+    if let Some(name) = item.get_str("name") {
+        def.name = name.to_string();
     }
-    if let Some(s) = item.get_str("model_slug") {
-        u.model_slug = s.to_string();
+    if let Some(slug) = item.get_str("model_slug") {
+        def.model_slug = slug.to_string();
     }
-    if let Some(f) = item.get_u32("faction") {
-        u.faction = Faction::from_u32(f);
+    patch_opt!(item, def.hovers, "hovers", get_bool);
+    patch_opt!(item, def.is_harvester, "is_harvester", get_bool);
+    if let Some(aid) = item.get_u16("ability_id") {
+        def.ability_id = Some(AbilityDefId(aid));
     }
-    if let Some(b) = item.get_bool("hovers") {
-        u.hovers = b;
-    }
-    if let Some(b) = item.get_bool("is_harvester") {
-        u.is_harvester = b;
-    }
-    if let Some(b) = item.get_bool("can_stack") {
-        u.stats.can_stack = b;
-    }
-    if let Some(v) = item.get_fx("max_hp") {
-        u.stats.max_hp = v;
-    }
-    if let Some(v) = item.get_fx("max_shield") {
-        u.stats.max_shield = v;
-    }
-    if let Some(v) = item.get_fx("armor") {
-        u.stats.armor = v;
-    }
-    if let Some(v) = item.get_fx("speed") {
-        u.stats.speed = v;
-    }
-    if let Some(v) = item.get_fx("radius") {
-        u.stats.radius = v;
-    }
-    if let Some(v) = item.get_fx("range") {
-        u.stats.range = v;
-    }
-    if let Some(v) = item.get_fx("damage") {
-        u.stats.damage = v;
-    }
-    if let Some(v) = item.get_u16("cooldown") {
-        u.stats.cooldown = v.max(4);
-    }
-    if let Some(v) = item.get_u16("ability_cooldown_ticks") {
-        u.stats.ability_cooldown_ticks = v;
-    }
-    if let Some(v) = item.get_i32("cost_alloy") {
-        u.cost.alloy = v.max(0);
-    }
-    if let Some(v) = item.get_i32("cost_flux") {
-        u.cost.flux = v.max(0);
-    }
-    if let Some(v) = item.get_i32("cost_resonance") {
-        u.cost.resonance = v.max(0);
-    }
-    if let Some(v) = item.get_u16("train_ticks") {
-        u.cost.train_ticks = v.max(1);
-    }
-    if let Some(v) = item.get_u16("ability_id") {
-        u.ability_id = Some(AbilityDefId(v));
-    }
+    patch_opt!(item, def.stats.can_stack, "can_stack", get_bool);
+    patch_opt!(item, def.stats.max_hp, "max_hp", get_fx);
+    patch_opt!(item, def.stats.max_shield, "max_shield", get_fx);
+    patch_opt!(item, def.stats.armor, "armor", get_fx);
+    patch_opt!(item, def.stats.speed, "speed", get_fx);
+    patch_opt!(item, def.stats.radius, "radius", get_fx);
+    patch_opt!(item, def.stats.accel_ticks, "accel_ticks", get_i32);
+    patch_opt!(item, def.stats.turn_per_tick, "turn_per_tick", get_i32);
+    patch_opt!(item, def.stats.range, "range", get_fx);
+    patch_opt!(item, def.stats.aggro_range, "aggro_range", get_fx);
+    patch_opt!(item, def.stats.damage, "damage", get_fx);
+    patch_opt!(item, def.stats.damage_point, "damage_point", get_u16);
+    patch_opt!(item, def.stats.backswing, "backswing", get_u16);
+    patch_opt!(item, def.stats.cooldown, "cooldown", get_u16);
+    patch_opt!(item, def.stats.projectile_speed, "projectile_speed", get_fx);
+    patch_opt!(item, def.stats.splash_radius, "splash_radius", get_fx);
+    patch_opt!(item, def.stats.ability_cooldown_ticks, "ability_cooldown_ticks", get_u16);
+    patch_opt!(item, def.cost.alloy, "cost_alloy", get_i32);
+    patch_opt!(item, def.cost.flux, "cost_flux", get_i32);
+    patch_opt!(item, def.cost.resonance, "cost_resonance", get_i32);
+    patch_opt!(item, def.cost.train_ticks, "train_ticks", get_u16);
 }

@@ -1,5 +1,5 @@
 import { ControlGroupEntry, CursorCommandMode, getAbilityLabel } from './input';
-import { RenderedBuildingInfo, RenderedUnitInfo } from './renderer';
+import type { RenderedBuildingInfo, RenderedUnitInfo } from './renderer/types';
 import {
   BuildingKind,
   Faction,
@@ -677,37 +677,57 @@ export class HudController {
     }
   }
 
+  private resRefs?: { a: Element | null; f: Element | null; r: Element | null; w: Element | null; s: Element | null };
+  private telRefs?: { fps: HTMLElement; sim: HTMLElement; p0: HTMLElement; p1: HTMLElement; k: HTMLElement; apm: HTMLElement; hash: HTMLElement };
+
   private updateTopResourceStrip(eco: TeamEconomy): void {
-    const elA = this.resStripEl.querySelector('#res-alloy');
-    const elF = this.resStripEl.querySelector('#res-flux');
-    const elR = this.resStripEl.querySelector('#res-res');
-    const elW = this.resStripEl.querySelector('#res-workers');
-    const elS = this.resStripEl.querySelector('#res-supply');
-    if (elA) elA.textContent = String(eco.alloy);
-    if (elF) elF.textContent = String(eco.flux);
-    if (elR) elR.textContent = String(eco.resonance);
-    if (elW) {
-      elW.textContent =
+    if (!this.resRefs) {
+      this.resRefs = {
+        a: this.resStripEl.querySelector('#res-alloy'),
+        f: this.resStripEl.querySelector('#res-flux'),
+        r: this.resStripEl.querySelector('#res-res'),
+        w: this.resStripEl.querySelector('#res-workers'),
+        s: this.resStripEl.querySelector('#res-supply'),
+      };
+    }
+    const { a, f, r, w, s } = this.resRefs;
+    if (a) a.textContent = String(eco.alloy);
+    if (f) f.textContent = String(eco.flux);
+    if (r) r.textContent = String(eco.resonance);
+    if (w) {
+      w.textContent =
         eco.extractors > 0
           ? `${eco.harvesters} Workers · ${eco.extractors} Active Nodes`
           : `${eco.harvesters} Workers`;
     }
-    if (elS) {
-      elS.textContent = `Supply ${eco.supplyUsed}/${eco.supplyCap}`;
-      elS.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
+    if (s) {
+      s.textContent = `Supply ${eco.supplyUsed}/${eco.supplyCap}`;
+      s.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
     }
   }
 
   private updateTelemetry(stats: SimStats, fps: number, simMs: number, apm: number): void {
-    this.telemetryEl.innerHTML = `
-      <span><b>${fps}</b> FPS</span>
-      <span>Sim <b>${simMs.toFixed(2)}</b>ms</span>
-      <span class="blue">You <b>${stats.p0Alive}</b></span>
-      <span class="red">Enemy <b>${stats.p1Alive}</b></span>
-      <span>Kills <b>${stats.p0Kills}</b></span>
-      <span>APM <b>${apm}</b></span>
-      <span class="hash" title="Deterministic state hash">T${stats.tick} ${stats.hashHex.slice(0, 10)}</span>
-    `;
+    if (!this.telRefs) {
+      this.telemetryEl.innerHTML = `
+        <span><b data-t="fps">0</b> FPS</span>
+        <span>Sim <b data-t="sim">0.00</b>ms</span>
+        <span class="blue">You <b data-t="p0">0</b></span>
+        <span class="red">Enemy <b data-t="p1">0</b></span>
+        <span>Kills <b data-t="k">0</b></span>
+        <span>APM <b data-t="apm">0</b></span>
+        <span class="hash" title="Deterministic state hash" data-t="hash"></span>
+      `;
+      const q = (k: string) => this.telemetryEl.querySelector(`[data-t="${k}"]`) as HTMLElement;
+      this.telRefs = { fps: q('fps'), sim: q('sim'), p0: q('p0'), p1: q('p1'), k: q('k'), apm: q('apm'), hash: q('hash') };
+    }
+    const r = this.telRefs;
+    r.fps.textContent = String(fps);
+    r.sim.textContent = simMs.toFixed(2);
+    r.p0.textContent = String(stats.p0Alive);
+    r.p1.textContent = String(stats.p1Alive);
+    r.k.textContent = String(stats.p0Kills);
+    r.apm.textContent = String(apm);
+    r.hash.textContent = `T${stats.tick} ${stats.hashHex.slice(0, 10)}`;
   }
 
   private updateModeBadge(cursorMode: CursorCommandMode): void {

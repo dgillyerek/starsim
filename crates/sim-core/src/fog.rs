@@ -15,6 +15,7 @@ pub struct FogOfWar {
     pub width: usize,
     pub height: usize,
     grids: Vec<Vec<u8>>,
+    active_mask: u8,
 }
 
 impl FogOfWar {
@@ -28,6 +29,7 @@ impl FogOfWar {
             width,
             height,
             grids,
+            active_mask: 0,
         }
     }
 
@@ -39,16 +41,18 @@ impl FogOfWar {
             g.clear();
             g.resize(len, FOG_UNEXPLORED);
         }
+        self.active_mask = 0;
     }
 
     pub fn reset(&mut self) {
         for g in &mut self.grids {
             g.fill(FOG_UNEXPLORED);
         }
+        self.active_mask = 0;
     }
 
     /// Recompute visibility from all alive units and buildings, respecting alliance vision sharing
-    /// and cliff elevation (`observer_cliff >= target_cliff`).
+    /// and cliff elevation (`observer_cliff >= target_cliff`). Only active teams are demoted/updated.
     pub fn update(
         &mut self,
         map: &MapData,
@@ -59,35 +63,47 @@ impl FogOfWar {
         if self.width != map.width || self.height != map.height {
             self.resize(map.width, map.height);
         }
-        // Demote currently visible -> explored shroud.
-        for g in &mut self.grids {
-            for cell in g.iter_mut() {
+        let mut mask = self.active_mask;
+        for u in units {
+            if u.alive {
+                let t = (u.team as usize).min(MAX_TEAMS - 1);
+                mask |= alliances[t] | (1u8 << t);
+            }
+        }
+        for b in buildings {
+            if b.alive {
+                let t = (b.team as usize).min(MAX_TEAMS - 1);
+                mask |= alliances[t] | (1u8 << t);
+            }
+        }
+        self.active_mask = mask;
+
+        let mut m = mask;
+        while m != 0 {
+            let t = m.trailing_zeros() as usize;
+            m &= m - 1;
+            for cell in self.grids[t].iter_mut() {
                 if *cell == FOG_VISIBLE {
                     *cell = FOG_EXPLORED;
                 }
             }
         }
 
-        // Reveal from units.
         for u in units {
             if !u.alive {
                 continue;
             }
             let sight = u.kind.stats().aggro_range.add(Fx::from_int(3));
             let team = (u.team as usize).min(MAX_TEAMS - 1);
-            let mask = alliances[team] | (1u8 << team);
-            self.reveal_circle(map, mask, u.x, u.y, sight);
+            self.reveal_circle(map, alliances[team] | (1u8 << team), u.x, u.y, sight);
         }
-
-        // Reveal from buildings.
         for b in buildings {
             if !b.alive {
                 continue;
             }
             let sight = b.radius.add(Fx::from_int(9));
             let team = (b.team as usize).min(MAX_TEAMS - 1);
-            let mask = alliances[team] | (1u8 << team);
-            self.reveal_circle(map, mask, b.x, b.y, sight);
+            self.reveal_circle(map, alliances[team] | (1u8 << team), b.x, b.y, sight);
         }
     }
 
@@ -104,22 +120,22 @@ impl FogOfWar {
 
         for gy in gy0..=gy1 {
             let dy = (gy - cgy) as i64;
+            let dy2 = dy * dy;
             for gx in gx0..=gx1 {
                 let dx = (gx - cgx) as i64;
-                if dx * dx + dy * dy > r_sq {
+                let d2 = dx * dx + dy2;
+                if d2 > r_sq {
                     continue;
                 }
                 let ci = map.idx(gx as usize, gy as usize);
-                // Cliff line-of-sight: low-ground units cannot peek up onto high cliffs
-                // unless right next to the rim (distance <= 2 cells).
-                let target_cliff = map.cells[ci].cliff_level;
-                if target_cliff > obs_cliff && dx * dx + dy * dy > 4 {
+                if map.cells[ci].cliff_level > obs_cliff && d2 > 4 {
                     continue;
                 }
-                for t in 0..MAX_TEAMS {
-                    if (team_mask & (1u8 << t)) != 0 {
-                        self.grids[t][ci] = FOG_VISIBLE;
-                    }
+                let mut m = team_mask;
+                while m != 0 {
+                    let t = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    self.grids[t][ci] = FOG_VISIBLE;
                 }
             }
         }

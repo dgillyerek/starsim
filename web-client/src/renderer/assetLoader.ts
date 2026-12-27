@@ -714,25 +714,15 @@ export class AssetLoader {
       ribbonC.rotation.y = Math.PI * 0.25;
       this.levelGroup.add(ribbonC);
 
-      // Crisp pinpoint ivory-amber lantern cores (baked lightmap + point lights handle golden deck pools!)
+      // Crisp pinpoint ivory-amber lantern cores merged into a single THREE.Points (56 draw calls -> 1)
       const amberGlowTex = this.createRadialGlowTexture(
         'rgba(255, 246, 212, 0.98)',
         'rgba(255, 164, 58, 0.52)',
         'rgba(255, 92, 14, 0.0)',
       );
-      const addAmberHalo = (x: number, y: number, z: number, scale: number) => {
-        const sp = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: amberGlowTex,
-            transparent: true,
-            opacity: 0.92,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-          }),
-        );
-        sp.position.set(x, y, z);
-        sp.scale.set(scale, scale, 1);
-        this.levelGroup.add(sp);
+      const lanternPos: number[] = [];
+      const addAmberHalo = (x: number, y: number, z: number, _scale: number) => {
+        lanternPos.push(x, y, z);
       };
       const invS2 = 0.70710678;
       for (const sx of [-1, 1]) {
@@ -742,23 +732,32 @@ export class AssetLoader {
           const tx = -uy;
           const ty = ux;
           for (const sideS of [-1, 1]) {
-            // Corner & mid-span diagonal bridge sconces (24 crisp pinpoint lanterns)
             addAmberHalo(ux * 19.88 + tx * sideS * 4.60, 1.24, uy * 19.88 + ty * sideS * 4.60, 0.72);
             addAmberHalo(ux * 26.00 + tx * sideS * 4.60, 2.84, uy * 26.00 + ty * sideS * 4.60, 0.68);
             addAmberHalo(ux * 32.12 + tx * sideS * 4.60, 4.44, uy * 32.12 + ty * sideS * 4.60, 0.74);
           }
         }
-        // Inner bastion parapet pinpoint lanterns along chasm lip
         for (const lz of [-13.0, -7.8, -2.6, 2.6, 7.8, 13.0]) {
           addAmberHalo(sx * 32.0, 4.92, lz, 0.70);
         }
-        // Outer bastion corner pinpoint lanterns
         for (const sy of [-1, 1]) {
           for (const lx of [22.0, 29.0, 36.0, 43.0, 50.0]) {
             addAmberHalo(sx * lx, 4.92, sy * 36.5, 0.66);
           }
         }
       }
+      const lanternGeo = new THREE.BufferGeometry();
+      lanternGeo.setAttribute('position', new THREE.Float32BufferAttribute(lanternPos, 3));
+      const lanternMat = new THREE.PointsMaterial({
+        map: amberGlowTex,
+        size: 0.72,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      this.levelGroup.add(new THREE.Points(lanternGeo, lanternMat));
 
       this.renderer.shadowMap.needsUpdate = true;
     });

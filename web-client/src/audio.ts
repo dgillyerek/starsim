@@ -75,81 +75,41 @@ export class SoundEngine {
     osc.stop(t + 0.07);
   }
 
+  private static readonly SHOT_SFX: Record<number, { k: string; g: number; n?: [number, number, number, number]; t?: [OscillatorType, number, number, number, number]; t2?: [OscillatorType, number, number, number, number] }> = {
+    [UnitKind.Ranger]: { k: 'rail_rifle', g: 32, n: [0.04, 2100, 1.5, 0.14], t: ['sawtooth', 320, 110, 0.045, 0.11] },
+    [UnitKind.Aegis]: { k: 'rail_rifle', g: 32, n: [0.04, 2100, 1.5, 0.14], t: ['sawtooth', 320, 110, 0.045, 0.11] },
+    [UnitKind.Argus]: { k: 'argus_flak', g: 28, n: [0.035, 2400, 1.7, 0.12], t: ['square', 280, 90, 0.04, 0.09] },
+    [UnitKind.Vulcan]: { k: 'vulcan_mortar', g: 70, n: [0.14, 520, 0.8, 0.24], t: ['sine', 140, 42, 0.16, 0.22] },
+    [UnitKind.PrismObelisk]: { k: 'obelisk_beam', g: 55, t: ['sine', 980, 220, 0.12, 0.18], t2: ['triangle', 1480, 420, 0.08, 0.10] },
+    [UnitKind.SanctumWarden]: { k: 'warden_pulse', g: 48, t: ['sine', 620, 180, 0.10, 0.16], t2: ['triangle', 1240, 360, 0.07, 0.09] },
+    [UnitKind.VeilCantor]: { k: 'cantor_choir', g: 52, t: ['sine', 540, 160, 0.12, 0.17], t2: ['triangle', 1080, 320, 0.08, 0.10] },
+    [UnitKind.UmbraBombard]: { k: 'bombard_mortar', g: 72, n: [0.16, 480, 0.75, 0.26], t: ['sine', 120, 38, 0.18, 0.24] },
+    [UnitKind.VectorDrone]: { k: 'axiom_zap', g: 42, t: ['triangle', 840, 260, 0.085, 0.14] },
+    [UnitKind.Tessera]: { k: 'axiom_zap', g: 42, t: ['triangle', 840, 260, 0.085, 0.14] },
+    [UnitKind.NaniteWeaver]: { k: 'axiom_zap', g: 42, t: ['triangle', 840, 260, 0.085, 0.14] },
+    [UnitKind.VesperSlinger]: { k: 'vesper', g: 60, t: ['sine', 380, 140, 0.11, 0.15] },
+  };
+  private static readonly EVENT_SFX: Record<number, { k: string; g: number; n?: [number, number, number, number]; t?: [OscillatorType, number, number, number, number] }> = {
+    [SimEventKind.RailBeam]: { k: 'valkyrie_rail', g: 85, n: [0.16, 1100, 0.9, 0.28], t: ['sawtooth', 520, 68, 0.22, 0.30] },
+    [SimEventKind.EmpPulse]: { k: 'emp', g: 100, n: [0.14, 1500, 1.2, 0.20], t: ['sine', 920, 48, 0.28, 0.32] },
+    [SimEventKind.BioNova]: { k: 'bionova', g: 100, n: [0.26, 460, 0.7, 0.36], t: ['sine', 160, 38, 0.28, 0.34] },
+    [SimEventKind.SplashExplosion]: { k: 'splash', g: 60, n: [0.18, 600, 0.8, 0.26], t: ['sine', 150, 42, 0.18, 0.24] },
+    [SimEventKind.DashOrBuff]: { k: 'buff', g: 80, n: [0.12, 3200, 1.4, 0.18], t: ['triangle', 460, 1020, 0.11, 0.14] },
+    [SimEventKind.PounceOrShift]: { k: 'shift', g: 65, t: ['sine', 880, 280, 0.12, 0.18] },
+    [SimEventKind.UnitDied]: { k: 'die', g: 45, n: [0.07, 920, 1.0, 0.10] },
+  };
+
   playSimEvent(eventType: number, arg: number): void {
     if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-
-    if (eventType === SimEventKind.ShotFired) {
-      const kind = Math.round(arg);
-      if (kind === UnitKind.Ranger || kind === UnitKind.Aegis) {
-        if (!this.canPlay('rail_rifle', 32)) return;
-        this.playNoiseBurst(t, 0.04, 2100, 1.5, 0.14);
-        this.playTone(t, 'sawtooth', 320, 110, 0.045, 0.11);
-      } else if (kind === UnitKind.Argus) {
-        if (!this.canPlay('argus_flak', 28)) return;
-        this.playNoiseBurst(t, 0.035, 2400, 1.7, 0.12);
-        this.playTone(t, 'square', 280, 90, 0.04, 0.09);
-      } else if (kind === UnitKind.Vulcan) {
-        if (!this.canPlay('vulcan_mortar', 70)) return;
-        this.playNoiseBurst(t, 0.14, 520, 0.8, 0.24);
-        this.playTone(t, 'sine', 140, 42, 0.16, 0.22);
-      } else if (kind === UnitKind.PrismObelisk) {
-        if (!this.canPlay('obelisk_beam', 55)) return;
-        this.playTone(t, 'sine', 980, 220, 0.12, 0.18);
-        this.playTone(t, 'triangle', 1480, 420, 0.08, 0.10);
-      } else if (kind === UnitKind.SanctumWarden) {
-        if (!this.canPlay('warden_pulse', 48)) return;
-        this.playTone(t, 'sine', 620, 180, 0.10, 0.16);
-        this.playTone(t, 'triangle', 1240, 360, 0.07, 0.09);
-      } else if (kind === UnitKind.VeilCantor) {
-        if (!this.canPlay('cantor_choir', 52)) return;
-        this.playTone(t, 'sine', 540, 160, 0.12, 0.17);
-        this.playTone(t, 'triangle', 1080, 320, 0.08, 0.10);
-      } else if (kind === UnitKind.UmbraBombard) {
-        if (!this.canPlay('bombard_mortar', 72)) return;
-        this.playNoiseBurst(t, 0.16, 480, 0.75, 0.26);
-        this.playTone(t, 'sine', 120, 38, 0.18, 0.24);
-      } else if (
-        kind === UnitKind.VectorDrone ||
-        kind === UnitKind.Tessera ||
-        kind === UnitKind.NaniteWeaver
-      ) {
-        if (!this.canPlay('axiom_zap', 42)) return;
-        this.playTone(t, 'triangle', 840, 260, 0.085, 0.14);
-      } else if (kind === UnitKind.VesperSlinger) {
-        if (!this.canPlay('vesper', 60)) return;
-        this.playTone(t, 'sine', 380, 140, 0.11, 0.15);
-      } else {
-        if (!this.canPlay('melee', 50)) return;
-        this.playNoiseBurst(t, 0.035, 2900, 2.0, 0.08);
-      }
-    } else if (eventType === SimEventKind.RailBeam) {
-      if (!this.canPlay('valkyrie_rail', 85)) return;
-      this.playNoiseBurst(t, 0.16, 1100, 0.9, 0.28);
-      this.playTone(t, 'sawtooth', 520, 68, 0.22, 0.30);
-    } else if (eventType === SimEventKind.EmpPulse) {
-      if (!this.canPlay('emp', 100)) return;
-      this.playTone(t, 'sine', 920, 48, 0.28, 0.32);
-      this.playNoiseBurst(t, 0.14, 1500, 1.2, 0.20);
-    } else if (eventType === SimEventKind.BioNova) {
-      if (!this.canPlay('bionova', 100)) return;
-      this.playNoiseBurst(t, 0.26, 460, 0.7, 0.36);
-      this.playTone(t, 'sine', 160, 38, 0.28, 0.34);
-    } else if (eventType === SimEventKind.SplashExplosion) {
-      if (!this.canPlay('splash', 60)) return;
-      this.playNoiseBurst(t, 0.18, 600, 0.8, 0.26);
-      this.playTone(t, 'sine', 150, 42, 0.18, 0.24);
-    } else if (eventType === SimEventKind.DashOrBuff) {
-      if (!this.canPlay('buff', 80)) return;
-      this.playNoiseBurst(t, 0.12, 3200, 1.4, 0.18);
-      this.playTone(t, 'triangle', 460, 1020, 0.11, 0.14);
-    } else if (eventType === SimEventKind.PounceOrShift) {
-      if (!this.canPlay('shift', 65)) return;
-      this.playTone(t, 'sine', 880, 280, 0.12, 0.18);
-    } else if (eventType === SimEventKind.UnitDied) {
-      if (!this.canPlay('die', 45)) return;
-      this.playNoiseBurst(t, 0.07, 920, 1.0, 0.10);
-    }
+    const s = eventType === SimEventKind.ShotFired
+      ? SoundEngine.SHOT_SFX[Math.round(arg)] ?? { k: 'melee', g: 50, n: [0.035, 2900, 2.0, 0.08] as [number, number, number, number] }
+      : SoundEngine.EVENT_SFX[eventType];
+    if (!s || !this.canPlay(s.k, s.g)) return;
+    if (s.n) this.playNoiseBurst(t, s.n[0], s.n[1], s.n[2], s.n[3]);
+    if (s.t) this.playTone(t, s.t[0], s.t[1], s.t[2], s.t[3], s.t[4]);
+    const t2 = 't2' in s ? (s.t2 as [OscillatorType, number, number, number, number] | undefined) : undefined;
+    if (t2) this.playTone(t, t2[0], t2[1], t2[2], t2[3], t2[4]);
   }
 
   private playTone(

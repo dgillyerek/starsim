@@ -149,6 +149,44 @@ impl Simulation {
         launched.units_ordered
     }
 
+    fn issue_unit_order(
+        &mut self,
+        team: u8,
+        unit_ids: &[u32],
+        order: Order,
+        queued: bool,
+        cancel_windup: bool,
+        cancel_backswing: bool,
+        update_leash: bool,
+    ) {
+        let allow_bs = cancel_backswing && self.tuning.allow_backswing_cancel;
+        for &id in unit_ids {
+            let Some(idx) = find_unit_idx_by_id(&self.units, id) else {
+                continue;
+            };
+            if !self.units[idx].alive || self.units[idx].team != team {
+                continue;
+            }
+            if queued && self.try_enqueue_order(idx, order, true) {
+                continue;
+            }
+            self.release_unit_harvest(idx);
+            self.release_builder_if(idx);
+            let u = &mut self.units[idx];
+            u.order_queue.clear();
+            u.order = order;
+            if update_leash {
+                u.leash_x = u.x;
+                u.leash_y = u.y;
+            }
+            match u.attack_phase {
+                AttackPhase::Windup { .. } if cancel_windup => u.attack_phase = AttackPhase::Ready,
+                AttackPhase::Backswing { .. } if allow_bs => u.attack_phase = AttackPhase::Ready,
+                _ => {}
+            }
+        }
+    }
+
     pub fn cmd_move(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
         self.cmd_move_queued(team, unit_ids, x, y, false);
     }
@@ -168,142 +206,41 @@ impl Simulation {
         }
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
-        let cancel_bs = self.tuning.allow_backswing_cancel;
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if !self.units[idx].alive || self.units[idx].team != team {
-                    continue;
-                }
-                if self.try_enqueue_order(idx, Order::Move { x: cx, y: cy }, queued) {
-                    continue;
-                }
-                self.release_unit_harvest(idx);
-                self.release_builder_if(idx);
-                let u = &mut self.units[idx];
-                u.order_queue.clear();
-                u.order = Order::Move { x: cx, y: cy };
-                match u.attack_phase {
-                    AttackPhase::Windup { .. } => u.attack_phase = AttackPhase::Ready,
-                    AttackPhase::Backswing { .. } if cancel_bs => {
-                        u.attack_phase = AttackPhase::Ready
-                    }
-                    _ => {}
-                }
-            }
-        }
+        self.issue_unit_order(team, unit_ids, Order::Move { x: cx, y: cy }, queued, true, true, false);
     }
 
     pub fn cmd_attack_move(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
         self.cmd_attack_move_queued(team, unit_ids, x, y, false);
     }
 
-    pub fn cmd_attack_move_queued(
-        &mut self,
-        team: u8,
-        unit_ids: &[u32],
-        x: Fx,
-        y: Fx,
-        queued: bool,
-    ) {
+    pub fn cmd_attack_move_queued(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx, queued: bool) {
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
-        let cancel_bs = self.tuning.allow_backswing_cancel;
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if !self.units[idx].alive || self.units[idx].team != team {
-                    continue;
-                }
-                if self.try_enqueue_order(idx, Order::AttackMove { x: cx, y: cy }, queued) {
-                    continue;
-                }
-                self.release_unit_harvest(idx);
-                self.release_builder_if(idx);
-                let u = &mut self.units[idx];
-                u.order_queue.clear();
-                u.order = Order::AttackMove { x: cx, y: cy };
-                if cancel_bs && matches!(u.attack_phase, AttackPhase::Backswing { .. }) {
-                    u.attack_phase = AttackPhase::Ready;
-                }
-            }
-        }
+        self.issue_unit_order(
+            team,
+            unit_ids,
+            Order::AttackMove { x: cx, y: cy },
+            queued,
+            false,
+            true,
+            false,
+        );
     }
 
     pub fn cmd_attack_target(&mut self, team: u8, unit_ids: &[u32], target_id: u32) {
         self.cmd_attack_target_queued(team, unit_ids, target_id, false);
     }
 
-    pub fn cmd_attack_target_queued(
-        &mut self,
-        team: u8,
-        unit_ids: &[u32],
-        target_id: u32,
-        queued: bool,
-    ) {
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if !self.units[idx].alive || self.units[idx].team != team {
-                    continue;
-                }
-                if self.try_enqueue_order(idx, Order::AttackTarget { target_id }, queued) {
-                    continue;
-                }
-                self.release_unit_harvest(idx);
-                self.release_builder_if(idx);
-                let u = &mut self.units[idx];
-                u.order_queue.clear();
-                u.order = Order::AttackTarget { target_id };
-            }
-        }
+    pub fn cmd_attack_target_queued(&mut self, team: u8, unit_ids: &[u32], target_id: u32, queued: bool) {
+        self.issue_unit_order(team, unit_ids, Order::AttackTarget { target_id }, queued, false, false, false);
     }
 
     pub fn cmd_stop(&mut self, team: u8, unit_ids: &[u32]) {
-        let cancel_bs = self.tuning.allow_backswing_cancel;
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if self.units[idx].alive && self.units[idx].team == team {
-                    self.release_unit_harvest(idx);
-                    self.release_builder_if(idx);
-                }
-                let u = &mut self.units[idx];
-                if u.alive && u.team == team {
-                    u.order_queue.clear();
-                    u.order = Order::Idle;
-                    u.leash_x = u.x;
-                    u.leash_y = u.y;
-                    match u.attack_phase {
-                        AttackPhase::Windup { .. } => u.attack_phase = AttackPhase::Ready,
-                        AttackPhase::Backswing { .. } if cancel_bs => {
-                            u.attack_phase = AttackPhase::Ready
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
+        self.issue_unit_order(team, unit_ids, Order::Idle, false, true, true, true);
     }
 
     pub fn cmd_hold(&mut self, team: u8, unit_ids: &[u32]) {
-        let cancel_bs = self.tuning.allow_backswing_cancel;
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if self.units[idx].alive && self.units[idx].team == team {
-                    self.release_unit_harvest(idx);
-                    self.release_builder_if(idx);
-                }
-                let u = &mut self.units[idx];
-                if u.alive && u.team == team {
-                    u.order_queue.clear();
-                    u.order = Order::HoldPosition;
-                    match u.attack_phase {
-                        AttackPhase::Windup { .. } => u.attack_phase = AttackPhase::Ready,
-                        AttackPhase::Backswing { .. } if cancel_bs => {
-                            u.attack_phase = AttackPhase::Ready
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
+        self.issue_unit_order(team, unit_ids, Order::HoldPosition, false, true, true, false);
     }
 
     pub fn cmd_patrol(&mut self, team: u8, unit_ids: &[u32], x: Fx, y: Fx) {
@@ -314,9 +251,7 @@ impl Simulation {
                 if self.units[idx].alive && self.units[idx].team == team {
                     self.release_unit_harvest(idx);
                     self.release_builder_if(idx);
-                }
-                let u = &mut self.units[idx];
-                if u.alive && u.team == team {
+                    let u = &mut self.units[idx];
                     u.order_queue.clear();
                     u.order = Order::Patrol {
                         ax: u.x,
@@ -361,7 +296,6 @@ impl Simulation {
                 }
             }
         }
-        // Lowest unit id claims first so slot assignment does not depend on selection order.
         harvesters.sort_by_key(|&idx| self.units[idx].id);
         harvesters.dedup();
         for idx in harvesters {
@@ -386,21 +320,15 @@ impl Simulation {
         if find_building_idx_by_id(&self.buildings, building_id).is_none() {
             return;
         }
-        for &id in unit_ids {
-            if let Some(idx) = find_unit_idx_by_id(&self.units, id) {
-                if !self.units[idx].alive || self.units[idx].team != team {
-                    continue;
-                }
-                if self.try_enqueue_order(idx, Order::AttackBuilding { building_id }, queued) {
-                    continue;
-                }
-                self.release_unit_harvest(idx);
-                self.release_builder_if(idx);
-                let u = &mut self.units[idx];
-                u.order_queue.clear();
-                u.order = Order::AttackBuilding { building_id };
-            }
-        }
+        self.issue_unit_order(
+            team,
+            unit_ids,
+            Order::AttackBuilding { building_id },
+            queued,
+            false,
+            false,
+            false,
+        );
     }
 
 }

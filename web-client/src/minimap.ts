@@ -1,10 +1,10 @@
-import {
+import type {
   RenderedBuildingInfo,
   RenderedObstacleInfo,
   RenderedResourceInfo,
   RenderedUnitInfo,
   RenderedZoneInfo,
-} from './renderer';
+} from './renderer/types';
 import { ArenaBounds, BuildingKind, ResourceKind, ZoneKind } from './simBridge';
 
 export interface MinimapCallbacks {
@@ -25,6 +25,8 @@ interface MinimapPing {
 
 export class TacticalMinimap {
   private ctx: CanvasRenderingContext2D;
+  private bgCanvas: HTMLCanvasElement | null = null;
+  private bgDirty = true;
   private isDraggingCamera = false;
   private pings: MinimapPing[] = [];
   private bounds: ArenaBounds = {
@@ -43,6 +45,80 @@ export class TacticalMinimap {
 
   setBounds(bounds: ArenaBounds): void {
     this.bounds = bounds;
+    this.bgDirty = true;
+  }
+
+  private ensureBg(W: number, H: number): HTMLCanvasElement {
+    if (!this.bgCanvas || this.bgCanvas.width !== W || this.bgCanvas.height !== H) {
+      this.bgCanvas = document.createElement('canvas');
+      this.bgCanvas.width = W;
+      this.bgCanvas.height = H;
+      this.bgDirty = true;
+    }
+    if (!this.bgDirty) return this.bgCanvas;
+    this.bgDirty = false;
+    const ctx = this.bgCanvas.getContext('2d')!;
+    const halfW = this.bounds.halfW;
+    const halfH = this.bounds.halfH;
+    const arenaW = halfW * 2;
+    const toPx = (wx: number) => ((wx + halfW) / arenaW) * W;
+    const toPy = (wy: number) => ((wy + halfH) / (halfH * 2)) * H;
+
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#1b2638';
+    const bTop = toPy(-36.5);
+    const bBot = toPy(36.5);
+    const cTop = toPy(-13.3);
+    const cBot = toPy(13.3);
+    const wN = toPy(-32);
+    const wS = toPy(32);
+    for (const side of [-1, 1]) {
+      const outX = toPx(side * 56.5);
+      const inX = toPx(side * 20);
+      const midX = toPx(side * 32);
+      ctx.beginPath();
+      ctx.moveTo(outX, bTop);
+      ctx.lineTo(inX, bTop);
+      ctx.lineTo(inX, wN);
+      ctx.lineTo(midX, cTop);
+      ctx.lineTo(midX, cBot);
+      ctx.lineTo(inX, wS);
+      ctx.lineTo(inX, bBot);
+      ctx.lineTo(outX, bBot);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#121d2e';
+    ctx.strokeStyle = '#2dc4f0';
+    ctx.lineWidth = 1.0;
+    const rOct = 20.0;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = Math.PI / 8 + (k * Math.PI) / 4;
+      const rad = rOct / Math.cos(Math.PI / 8);
+      const px = toPx(Math.cos(a) * rad);
+      const py = toPy(Math.sin(a) * rad);
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#476288';
+    ctx.lineWidth = Math.max(4, (8.4 / arenaW) * W);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(toPx(sx * 14.1), toPy(sy * 14.1));
+        ctx.lineTo(toPx(sx * 22.8), toPy(sy * 22.8));
+        ctx.stroke();
+      }
+    }
+    return this.bgCanvas;
   }
 
   addPing(worldX: number, worldY: number, color: string): void {
@@ -124,80 +200,7 @@ export class TacticalMinimap {
     const W = this.canvas.width;
     const H = this.canvas.height;
     const arenaW = this.bounds.halfW * 2;
-
-    // Sector 09 exact concept layout: dark volcanic chasm, central octagon, 4 diagonal bridges, C-shaped twin bastions
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(0, 0, W, H);
-
-    // West & East C-shaped Twin-Bastion high-ground concrete plateaus
-    ctx.fillStyle = '#1b2638';
-    const bTop = this.worldToPx(0, -36.5).py;
-    const bBot = this.worldToPx(0, 36.5).py;
-    const wOut = this.worldToPx(-56.5, 0).px;
-    const wIn = this.worldToPx(-20, 0).px;
-    const wMid = this.worldToPx(-32, 0).px;
-    const cTop = this.worldToPx(0, -13.3).py;
-    const cBot = this.worldToPx(0, 13.3).py;
-    const wN = this.worldToPx(-20, -32).py;
-    const wS = this.worldToPx(-20, 32).py;
-    // West bastion polygon
-    ctx.beginPath();
-    ctx.moveTo(wOut, bTop);
-    ctx.lineTo(wIn, bTop);
-    ctx.lineTo(wIn, wN);
-    ctx.lineTo(wMid, cTop);
-    ctx.lineTo(wMid, cBot);
-    ctx.lineTo(wIn, wS);
-    ctx.lineTo(wIn, bBot);
-    ctx.lineTo(wOut, bBot);
-    ctx.closePath();
-    ctx.fill();
-    // East bastion polygon
-    const eOut = this.worldToPx(56.5, 0).px;
-    const eIn = this.worldToPx(20, 0).px;
-    const eMid = this.worldToPx(32, 0).px;
-    ctx.beginPath();
-    ctx.moveTo(eOut, bTop);
-    ctx.lineTo(eIn, bTop);
-    ctx.lineTo(eIn, wN);
-    ctx.lineTo(eMid, cTop);
-    ctx.lineTo(eMid, cBot);
-    ctx.lineTo(eIn, wS);
-    ctx.lineTo(eIn, bBot);
-    ctx.lineTo(eOut, bBot);
-    ctx.closePath();
-    ctx.fill();
-
-    // Central sunken octagonal Relay Platform
-    ctx.fillStyle = '#121d2e';
-    ctx.strokeStyle = '#2dc4f0';
-    ctx.lineWidth = 1.0;
-    const rOct = 20.0;
-    ctx.beginPath();
-    for (let k = 0; k < 8; k++) {
-      const a = Math.PI / 8 + (k * Math.PI) / 4;
-      const rad = rOct / Math.cos(Math.PI / 8);
-      const pt = this.worldToPx(Math.cos(a) * rad, Math.sin(a) * rad);
-      if (k === 0) ctx.moveTo(pt.px, pt.py);
-      else ctx.lineTo(pt.px, pt.py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // 4 Diagonal 45° Armored Bridges spanning the chasm moat
-    ctx.strokeStyle = '#476288';
-    ctx.lineWidth = Math.max(4, (8.4 / arenaW) * W);
-    for (const sx of [-1, 1]) {
-      for (const sy of [-1, 1]) {
-        const p0 = this.worldToPx(sx * 14.1, sy * 14.1);
-        const p1 = this.worldToPx(sx * 22.8, sy * 22.8);
-        ctx.beginPath();
-        ctx.moveTo(p0.px, p0.py);
-        ctx.lineTo(p1.px, p1.py);
-        ctx.stroke();
-      }
-    }
+    ctx.drawImage(this.ensureBg(W, H), 0, 0);
 
     // Active ground zones (BioBloom, Phalanx, Relay)
     for (const z of zones) {

@@ -1,5 +1,5 @@
 import { SoundEngine } from './audio';
-import { RtsRenderer } from './renderer';
+import { RtsRenderer } from './renderer/RtsRenderer';
 import {
   BuildingKind,
   buildingTrainsUnit,
@@ -356,17 +356,20 @@ export class RtsInput {
   }
 
   pruneDeadSelections(): void {
-    for (const id of Array.from(this.selectedIds)) {
+    let changed = false;
+    for (const id of this.selectedIds) {
       if (!this.renderer.lastRenderedUnits.has(id)) {
         this.selectedIds.delete(id);
+        changed = true;
       }
     }
-    for (const id of Array.from(this.selectedBuildingIds)) {
+    for (const id of this.selectedBuildingIds) {
       if (!this.renderer.lastBuildings.has(id)) {
         this.selectedBuildingIds.delete(id);
+        changed = true;
       }
     }
-    for (const [slot, grp] of Array.from(this.controlGroups.entries())) {
+    for (const [slot, grp] of this.controlGroups) {
       const alive = grp.ids.filter((id) =>
         grp.kind === 'units'
           ? this.renderer.lastRenderedUnits.has(id)
@@ -378,7 +381,9 @@ export class RtsInput {
         this.controlGroups.set(slot, { kind: grp.kind, ids: alive });
       }
     }
-    this.syncActiveSubgroup();
+    if (changed) {
+      this.syncActiveSubgroup();
+    }
   }
 
   triggerSelectedAbility(): void {
@@ -1068,56 +1073,4 @@ const ABILITY_LABELS: Record<number, string> = {
 
 export function getAbilityLabel(kind: number): string | null {
   return ABILITY_LABELS[kind] ?? null;
-}
-
-export function describeSelection(
-  selectedIds: ReadonlySet<number>,
-  units: ReadonlyMap<
-    number,
-    { kind: number; hpRatio: number; shieldRatio: number; buffActive: boolean; abilityCdRatio: number; formMode: number; meshLinks: number }
-  >,
-  preferredKind?: number | null,
-): {
-  total: number;
-  counts: Record<number, number>;
-  abilityLabel: string | null;
-  avgHp: number;
-  abilityReady: boolean;
-  buffActive: boolean;
-} {
-  const counts: Record<number, number> = {};
-  let hpSum = 0;
-  let matched = 0;
-  let buffActive = false;
-  let bestKind: number | null = null;
-  let bestCount = 0;
-  let readyCount = 0;
-
-  for (const id of selectedIds) {
-    const u = units.get(id);
-    if (!u) continue;
-    matched++;
-    hpSum += u.hpRatio;
-    counts[u.kind] = (counts[u.kind] ?? 0) + 1;
-    if (u.buffActive || (!isHarvesterKind(u.kind) && u.formMode === 1)) buffActive = true;
-    if (u.abilityCdRatio <= 0.02 && ABILITY_LABELS[u.kind]) readyCount++;
-    if (ABILITY_LABELS[u.kind] && counts[u.kind] > bestCount) {
-      bestCount = counts[u.kind];
-      bestKind = u.kind;
-    }
-  }
-
-  const effectiveKind =
-    preferredKind !== null && preferredKind !== undefined && counts[preferredKind] > 0
-      ? preferredKind
-      : bestKind;
-
-  return {
-    total: selectedIds.size,
-    counts,
-    abilityLabel: effectiveKind !== null ? (ABILITY_LABELS[effectiveKind] ?? null) : null,
-    avgHp: matched > 0 ? hpSum / matched : 0,
-    abilityReady: readyCount > 0,
-    buffActive,
-  };
 }

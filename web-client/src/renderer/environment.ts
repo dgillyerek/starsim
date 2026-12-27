@@ -295,6 +295,21 @@ export class EnvironmentManager {
     // STRICTLY hollow chasm mist ring: ZERO mist over the central octagon deck (r < 19.8)!
     const smokyTex = buildPuffTex([126, 152, 186], 150, 17.3);
     const cyanWispTex = buildPuffTex([84, 198, 240], 125, 43.1);
+    const innerMistMat = new THREE.MeshBasicMaterial({
+      map: cyanWispTex,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const outerMistMat = new THREE.MeshBasicMaterial({
+      map: smokyTex,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const unitPlane = new THREE.PlaneGeometry(1, 1);
 
     const numRing = 28;
     for (let i = 0; i < numRing; i++) {
@@ -303,14 +318,8 @@ export class EnvironmentManager {
       const r = isInner ? 23.6 : 27.6;
       const y = isInner ? -1.8 - (i % 3) * 0.85 : -1.05 - (i % 4) * 0.75;
       const sz = isInner ? 12.5 : 15.0;
-      const mat = new THREE.MeshBasicMaterial({
-        map: isInner ? cyanWispTex : smokyTex,
-        transparent: true,
-        opacity: isInner ? 0.34 : 0.44,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-      });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat);
+      const m = new THREE.Mesh(unitPlane, isInner ? innerMistMat : outerMistMat);
+      m.scale.set(sz, sz, 1);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = i * 1.37;
       m.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
@@ -321,16 +330,8 @@ export class EnvironmentManager {
     // Extra deep swirling chasm vapor tucked tightly in the N/S void pockets (never overlapping octagon!)
     for (const sx of [-1, 1]) {
       for (const sz of [-25.5, 25.5]) {
-        const m = new THREE.Mesh(
-          new THREE.PlaneGeometry(16.0, 14.0),
-          new THREE.MeshBasicMaterial({
-            map: smokyTex,
-            transparent: true,
-            opacity: 0.48,
-            depthWrite: false,
-            blending: THREE.NormalBlending,
-          }),
-        );
+        const m = new THREE.Mesh(unitPlane, outerMistMat);
+        m.scale.set(16.0, 14.0, 1);
         m.rotation.x = -Math.PI / 2;
         m.rotation.z = sx * sz * 0.1;
         m.position.set(sx * 9.5, -1.55, sz);
@@ -339,16 +340,8 @@ export class EnvironmentManager {
       }
       // Side chasm pockets directly beneath inner bastion walls
       for (const sz of [-8.0, 8.0]) {
-        const mSide = new THREE.Mesh(
-          new THREE.PlaneGeometry(13.0, 16.0),
-          new THREE.MeshBasicMaterial({
-            map: cyanWispTex,
-            transparent: true,
-            opacity: 0.30,
-            depthWrite: false,
-            blending: THREE.NormalBlending,
-          }),
-        );
+        const mSide = new THREE.Mesh(unitPlane, innerMistMat);
+        mSide.scale.set(13.0, 16.0, 1);
         mSide.rotation.x = -Math.PI / 2;
         mSide.position.set(sx * 26.2, -2.1, sz);
         this.scene.add(mSide);
@@ -566,16 +559,22 @@ export class EnvironmentManager {
     }
     this.fogOverlayMesh.visible = true;
     const data = this.fogTexData;
+    let changed = false;
     for (let i = 0; i < len; i++) {
       const s = fogGrid[i];
       const o = i * 4;
-      data[o] = 6;
-      data[o + 1] = 10;
-      data[o + 2] = 18;
-      // 0 = Unexplored (dense), 1 = Explored shroud (dim), 2 = Visible (clear)
-      data[o + 3] = s === 2 ? 0 : s === 1 ? 130 : 215;
+      const a = s === 2 ? 0 : s === 1 ? 130 : 215;
+      if (data[o + 3] !== a) {
+        data[o] = 6;
+        data[o + 1] = 10;
+        data[o + 2] = 18;
+        data[o + 3] = a;
+        changed = true;
+      }
     }
-    this.fogTexture.needsUpdate = true;
+    if (changed) {
+      this.fogTexture.needsUpdate = true;
+    }
   }
 
 }

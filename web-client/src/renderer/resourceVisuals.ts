@@ -17,9 +17,6 @@ export class ResourceManager {
     scene.add(this.resourceGroup);
   }
 
-  private brightenResourceNodeMaterial(mat: THREE.Material): void {
-    this.assets.brightenResourceNodeMaterial(mat);
-  }
   private get plasmaVaporTex(): THREE.CanvasTexture | undefined { return this.textures.plasmaVaporTex; }
   private get resourceGlowTex(): Map<number, THREE.CanvasTexture> { return this.textures.resourceGlowTex; }
   private get resourcePrefabs(): Map<number, THREE.Group> { return this.assets.resourcePrefabs; }
@@ -92,103 +89,6 @@ export class ResourceManager {
     mat.opacity = 0.38 + Math.sin(elapsedSec * 2.4 + id) * 0.08;
   }
 
-  private createProceduralResourceCore(
-    kind: number,
-    radius: number,
-    root: THREE.Group,
-    core: THREE.Group,
-  ): THREE.Object3D | undefined {
-    let ring: THREE.Object3D | undefined;
-
-    if (kind === ResourceKind.Alloy) {
-      // Ferrite Alloy: Dark basalt/iron ore cluster with glowing amber metallic crystal veins
-      const matRock = new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.85, metalness: 0.35 });
-      const matGold = new THREE.MeshStandardMaterial({
-        color: 0xffb338,
-        emissive: 0xd97412,
-        emissiveIntensity: 0.95,
-        roughness: 0.28,
-        metalness: 0.65,
-      });
-      this.brightenResourceNodeMaterial(matRock);
-      this.brightenResourceNodeMaterial(matGold);
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 1.05, 0.24, 7), matRock);
-      plinth.position.y = 0.12;
-      plinth.receiveShadow = true;
-      core.add(plinth);
-      for (let k = 0; k < 5; k++) {
-        const ang = (k * Math.PI * 2) / 5 + 0.3;
-        const dist = k === 0 ? 0 : radius * 0.42;
-        const h = k === 0 ? 1.15 : 0.72 + (k % 2) * 0.24;
-        const shard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.26, h, 5), matGold);
-        shard.position.set(Math.cos(ang) * dist, h * 0.45, Math.sin(ang) * dist);
-        shard.rotation.set(Math.sin(ang) * 0.24, ang, -Math.cos(ang) * 0.24);
-        shard.castShadow = true;
-        core.add(shard);
-      }
-    } else if (kind === ResourceKind.Flux) {
-      // Plasma Flux: Ionized geothermal vent crater with cyan glowing core column
-      const matRim = new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.6, metalness: 0.72 });
-      const matGlow = new THREE.MeshStandardMaterial({
-        color: 0x45f2ff,
-        emissive: 0x18d8ff,
-        emissiveIntensity: 1.8,
-        roughness: 0.15,
-        metalness: 0.1,
-      });
-      this.brightenResourceNodeMaterial(matRim);
-      this.brightenResourceNodeMaterial(matGlow);
-      const crater = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.78, radius * 1.02, 0.36, 8), matRim);
-      crater.position.y = 0.18;
-      crater.castShadow = true;
-      crater.receiveShadow = true;
-      core.add(crater);
-      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 1.05, 8), matGlow);
-      spout.position.y = 0.62;
-      core.add(spout);
-      const torus = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.58, 0.06, 8, 18), matGlow);
-      torus.rotation.x = Math.PI / 2;
-      torus.position.y = 0.92;
-      ring = torus;
-      root.add(torus);
-    } else {
-      // Resonance Crystal: Tall violet-magenta crystal cluster with orbiting gold harmonic ring
-      const matBase = new THREE.MeshStandardMaterial({ color: 0x1f192d, roughness: 0.75, metalness: 0.4 });
-      const matCrys = new THREE.MeshStandardMaterial({
-        color: 0xd85eff,
-        emissive: 0x9b24ff,
-        emissiveIntensity: 1.5,
-        roughness: 0.18,
-        metalness: 0.45,
-      });
-      const matHalo = new THREE.MeshBasicMaterial({ color: 0xffd269, transparent: true, opacity: 0.85 });
-      this.brightenResourceNodeMaterial(matBase);
-      this.brightenResourceNodeMaterial(matCrys);
-      this.brightenResourceNodeMaterial(matHalo);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.86, radius * 1.04, 0.28, 6), matBase);
-      base.position.y = 0.14;
-      base.receiveShadow = true;
-      core.add(base);
-      for (let k = 0; k < 5; k++) {
-        const ang = (k * Math.PI * 2) / 5;
-        const dist = k === 0 ? 0 : radius * 0.42;
-        const h = k === 0 ? 1.55 : 0.92 + (k % 2) * 0.30;
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(k === 0 ? 0.28 : 0.20, h, 5), matCrys);
-        spire.position.set(Math.cos(ang) * dist, h * 0.48 + 0.12, Math.sin(ang) * dist);
-        spire.rotation.set(Math.sin(ang) * 0.26, ang, -Math.cos(ang) * 0.26);
-        spire.castShadow = true;
-        core.add(spire);
-      }
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.65, 0.045, 6, 20), matHalo);
-      halo.rotation.x = Math.PI / 2.3;
-      halo.position.y = 1.25;
-      ring = halo;
-      root.add(halo);
-    }
-
-    return ring;
-  }
-
   private createResourceVisual(kind: number, radius: number): ResourceVisual {
     const root = new THREE.Group();
     const core = new THREE.Group();
@@ -218,8 +118,6 @@ export class ResourceManager {
         vapor = this.createPlasmaVapor(radius);
         core.add(vapor);
       }
-    } else {
-      ring = this.createProceduralResourceCore(kind, radius, root, core);
     }
 
     this.resourceGroup.add(root);

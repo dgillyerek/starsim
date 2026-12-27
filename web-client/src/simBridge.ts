@@ -320,7 +320,6 @@ interface WasmExports extends WebAssembly.Exports {
   sim_export_map_json_len: () => number;
   sim_export_map_json_ptr: () => number;
   sim_load_triggers_json: (len: number) => number;
-  sim_load_script: (len: number) => number;
   sim_get_banner_len: () => number;
   sim_get_banner_ptr: () => number;
   sim_set_fog_enabled: (enabled: number) => void;
@@ -607,9 +606,11 @@ export class SimBridge {
     };
   }
 
+  private static readonly textEncoder = new TextEncoder();
+  private static readonly textDecoder = new TextDecoder();
+
   private writeTextInput(text: string): number {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(text);
+    const bytes = SimBridge.textEncoder.encode(text);
     const cap = this.exports.sim_get_text_buf_cap();
     const len = Math.min(bytes.length, cap);
     const ptr = this.exports.sim_get_text_buf_ptr();
@@ -619,7 +620,7 @@ export class SimBridge {
 
   private readUtf8(ptr: number, len: number): string {
     if (len <= 0) return '';
-    return new TextDecoder().decode(new Uint8Array(this.exports.memory.buffer, ptr, len));
+    return SimBridge.textDecoder.decode(new Uint8Array(this.exports.memory.buffer, ptr, len));
   }
 
   getCatalogJson(): string {
@@ -677,13 +678,9 @@ export class SimBridge {
     return this.exports.sim_load_triggers_json(len) > 0;
   }
 
-  loadScript(src: string): boolean {
-    const len = this.writeTextInput(src);
-    return this.exports.sim_load_script(len) > 0;
-  }
-
   getBannerText(): string {
     const len = this.exports.sim_get_banner_len();
+    if (len <= 0) return '';
     return this.readUtf8(this.exports.sim_get_banner_ptr(), len);
   }
 

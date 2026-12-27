@@ -328,12 +328,7 @@ export class MapModEditor {
       const ok = this.sim.loadTriggersJson(txt);
       this.setStatus(ok ? 'Loaded JSON triggers into sim-core' : 'Trigger JSON parse error');
     });
-    body.querySelector('#ed-load-script')!.addEventListener('click', () => {
-      const src = (body.querySelector('#ed-script') as HTMLTextAreaElement).value;
-      this.lastScript = src;
-      const ok = this.sim.loadScript(src);
-      this.setStatus(ok ? 'Compiled & loaded script into fuel-metered VM' : 'Script compile error');
-    });
+    body.querySelector('#ed-load-script')?.remove();
   }
 
   private renderBundleTab(body: HTMLDivElement): void {
@@ -383,10 +378,7 @@ export class MapModEditor {
         this.lastTriggersJson = entries.get('triggers.json')!;
         loaded++;
       }
-      if (entries.has('script.ss') && this.sim.loadScript(entries.get('script.ss')!)) {
-        this.lastScript = entries.get('script.ss')!;
-        loaded++;
-      }
+
       this.setStatus(`Imported ${f.name} (${loaded} layers loaded)`);
     });
     body.querySelector('#ed-test-play')!.addEventListener('click', () => {

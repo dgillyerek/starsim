@@ -81,9 +81,6 @@ export class UnitManager {
   private worldToScreen(wx: number, wy: number, wz: number): { x: number; y: number; visible: boolean } {
     return this.cameraCtrl.worldToScreen(wx, wy, wz);
   }
-  private getOrCreateHpBar(id: number, team: number, hasShield: boolean) {
-    return this.hpBars.getOrCreateHpBar(id, team, hasShield);
-  }
 
   private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
     const root = new THREE.Group();
@@ -688,8 +685,11 @@ export class UnitManager {
         }
       }
 
-      (vis.buffHalo.material as THREE.MeshBasicMaterial).opacity =
-        buffActive || (!isHarvesterKind(kind) && formMode === 1) ? 0.55 + Math.sin(elapsedSec * 12) * 0.2 : 0;
+      const buffOn = buffActive || (!isHarvesterKind(kind) && formMode === 1);
+      vis.buffHalo.visible = buffOn;
+      if (buffOn) {
+        (vis.buffHalo.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(elapsedSec * 12) * 0.2;
+      }
 
       const isSelected = selectedIds.has(id);
       vis.selRing.visible = isSelected;
@@ -703,24 +703,13 @@ export class UnitManager {
         kind === UnitKind.SanctumWarden ||
         kind === UnitKind.RazorMite;
       const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || (hasShield && shieldRatio < 0.99);
-      const hpDom = this.getOrCreateHpBar(id, team, hasShield);
       if (showHp) {
         const hOffset = vis.visualHeight + 0.14 + harvOffsetY;
         const scr = this.worldToScreen(ix + harvWorldX, iz + hOffset, iy + harvWorldZ);
-        if (scr.visible) {
-          hpDom.root.style.display = 'block';
-          const barW = Math.round(THREE.MathUtils.clamp(16 + radius * 28, 16, 40));
-          hpDom.root.style.width = `${barW}px`;
-          hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
-          hpDom.hpFill.style.width = `${Math.round(hpRatio * 100)}%`;
-          if (hasShield) {
-            hpDom.shieldFill.style.width = `${Math.round(shieldRatio * 100)}%`;
-          }
-        } else {
-          hpDom.root.style.display = 'none';
-        }
+        const barW = THREE.MathUtils.clamp(16 + radius * 28, 16, 40);
+        this.hpBars.updateBar(id, team, hasShield, scr.visible, scr.x, scr.y - 14, barW, hpRatio, shieldRatio);
       } else {
-        hpDom.root.style.display = 'none';
+        this.hpBars.updateBar(id, team, hasShield, false, 0, 0, 0, 0, 0);
       }
     }
 

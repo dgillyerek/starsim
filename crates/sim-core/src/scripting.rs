@@ -1,7 +1,5 @@
-//! Custom-game scripting layer:
-//! - Tier 1: Declarative JSON `TriggerEngine` (`Event + Conditions -> Actions`).
-//! - Tier 2: Deterministic, fuel-metered `ScriptVm` running a compact integer
-//!   mini-language inside the 60 Hz tick without external dependencies.
+﻿//! Custom-game scripting layer:
+//! Declarative JSON `TriggerEngine` (`Event + Conditions -> Actions`).
 
 use crate::fixed::Fx;
 use crate::json::{parse_json, write_fx, write_json_str};
@@ -261,10 +259,10 @@ impl TriggerEngine {
                 continue;
             }
 
-            let actions = self.triggers[ti].actions.clone();
             self.triggers[ti].fired = true;
-            for act in actions {
-                match act {
+            let action_len = self.triggers[ti].actions.len();
+            for ai in 0..action_len {
+                match &self.triggers[ti].actions[ai] {
                     TriggerAction::SpawnUnit {
                         team,
                         unit_def_id,
@@ -272,15 +270,15 @@ impl TriggerEngine {
                         y,
                         count,
                     } => {
-                        let Some(kind) = UnitKind::from_u8(unit_def_id.min(255) as u8) else {
+                        let Some(kind) = UnitKind::from_u8((*unit_def_id).min(255) as u8) else {
                             continue;
                         };
-                        let z = map.terrain_height_at(x, y);
-                        for k in 0..count {
+                        let z = map.terrain_height_at(*x, *y);
+                        for k in 0..*count {
                             let off = Fx::from_ratio((k as i32) * 5, 10);
                             let uid = *next_unit_id;
                             *next_unit_id = next_unit_id.wrapping_add(1);
-                            units.push(Unit::new(uid, team, kind, x.add(off), y, z, 0));
+                            units.push(Unit::new(uid, *team, kind, x.add(off), *y, z, 0));
                         }
                     }
                     TriggerAction::OrderAttackMove {
@@ -289,31 +287,35 @@ impl TriggerEngine {
                         to_x,
                         to_y,
                     } => {
-                        if let Some((_, reg)) = map.find_region(&from_region) {
+                        if let Some((_, reg)) = map.find_region(from_region) {
                             for u in units.iter_mut() {
-                                if u.alive && u.team == team && reg.contains(u.x, u.y) {
-                                    u.order = Order::AttackMove { x: to_x, y: to_y };
+                                if u.alive && u.team == *team && reg.contains(u.x, u.y) {
+                                    u.order = Order::AttackMove { x: *to_x, y: *to_y };
                                 }
                             }
                         }
                     }
                     TriggerAction::ModifyResource { team, kind, delta } => {
-                        let ti_e = (team as usize).min(economies.len() - 1);
-                        let rk = ResourceKind::from_u8(kind).unwrap_or(ResourceKind::Alloy);
-                        economies[ti_e].add_resource(rk, delta);
+                        let ti_e = (*team as usize).min(economies.len() - 1);
+                        let rk = ResourceKind::from_u8(*kind).unwrap_or(ResourceKind::Alloy);
+                        economies[ti_e].add_resource(rk, *delta);
                     }
                     TriggerAction::SetVariable { name, value } => {
-                        self.set_var(&name, value);
+                        let k = name.clone();
+                        let v = *value;
+                        self.set_var(&k, v);
                     }
                     TriggerAction::AddVariable { name, delta } => {
-                        let cur = self.get_var(&name);
-                        self.set_var(&name, cur.saturating_add(delta));
+                        let k = name.clone();
+                        let d = *delta;
+                        let cur = self.get_var(&k);
+                        self.set_var(&k, cur.saturating_add(d));
                     }
                     TriggerAction::DisplayBanner { text } => {
-                        out.banner = Some(text);
+                        out.banner = Some(text.clone());
                     }
                     TriggerAction::EndGame { winner_team } => {
-                        out.end_game_winner = Some(winner_team);
+                        out.end_game_winner = Some(*winner_team);
                     }
                 }
             }
@@ -580,528 +582,5 @@ impl TriggerEngine {
         }
         out.push_str("]}");
         out
-    }
-}
-
-// ============================================================================
-// Tier 2 — Deterministic, Fuel-Metered Script VM (statement-oriented mini-lang)
-// ============================================================================
-
-#[derive(Clone, Debug)]
-enum ScriptStmt {
-    If {
-        lhs: ScriptExpr,
-        op: CmpOp,
-        rhs: ScriptExpr,
-        body: Vec<ScriptStmt>,
-    },
-    While {
-        lhs: ScriptExpr,
-        op: CmpOp,
-        rhs: ScriptExpr,
-        body: Vec<ScriptStmt>,
-    },
-    SetVar {
-        slot: ScriptExpr,
-        val: ScriptExpr,
-    },
-    Spawn {
-        team: ScriptExpr,
-        def_id: ScriptExpr,
-        x10: ScriptExpr,
-        y10: ScriptExpr,
-    },
-    AddRes {
-        team: ScriptExpr,
-        kind: ScriptExpr,
-        amount: ScriptExpr,
-    },
-    Victory {
-        team: ScriptExpr,
-    },
-}
-
-#[derive(Clone, Debug)]
-enum ScriptExpr {
-    Int(i32),
-    Tick,
-    GetVar(Box<ScriptExpr>),
-    RegionCount(Box<ScriptExpr>, Box<ScriptExpr>),
-    Add(Box<ScriptExpr>, Box<ScriptExpr>),
-    Sub(Box<ScriptExpr>, Box<ScriptExpr>),
-    Mod(Box<ScriptExpr>, Box<ScriptExpr>),
-}
-
-#[derive(Clone, Debug)]
-pub struct ScriptVm {
-    pub source: String,
-    stmts: Vec<ScriptStmt>,
-    pub vars: [i32; 32],
-    pub max_fuel: u32,
-    pub last_fuel_used: u32,
-    pub halted_by_fuel: bool,
-}
-
-impl Default for ScriptVm {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ScriptVm {
-    pub fn new() -> Self {
-        Self {
-            source: String::new(),
-            stmts: Vec::new(),
-            vars: [0; 32],
-            max_fuel: 2000,
-            last_fuel_used: 0,
-            halted_by_fuel: false,
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.source.clear();
-        self.stmts.clear();
-        self.vars = [0; 32];
-        self.last_fuel_used = 0;
-        self.halted_by_fuel = false;
-    }
-
-    /// Compile a simple deterministic script. Supported statements:
-    /// - `if <expr> <op> <expr> { ... }`
-    /// - `while <expr> <op> <expr> { ... }`
-    /// - `set_var(slot, val);`
-    /// - `spawn(team, def_id, x10, y10);`
-    /// - `add_res(team, kind, amount);`
-    /// - `victory(team);`
-    pub fn load_source(&mut self, src: &str) -> Result<(), String> {
-        let mut p = ScriptParser::new(src);
-        let stmts = p.parse_block(false)?;
-        self.source = src.to_string();
-        self.stmts = stmts;
-        self.vars = [0; 32];
-        self.halted_by_fuel = false;
-        Ok(())
-    }
-
-    pub fn run_tick(
-        &mut self,
-        tick: u32,
-        map: &MapData,
-        units: &mut Vec<Unit>,
-        economies: &mut [TeamEconomy],
-        next_unit_id: &mut u32,
-    ) -> ScriptHostOutput {
-        let mut out = ScriptHostOutput {
-            banner: None,
-            end_game_winner: None,
-        };
-        if self.stmts.is_empty() {
-            self.last_fuel_used = 0;
-            return out;
-        }
-        let mut fuel = self.max_fuel;
-        self.halted_by_fuel = false;
-        let stmts = self.stmts.clone();
-        self.exec_block(
-            &stmts,
-            tick,
-            map,
-            units,
-            economies,
-            next_unit_id,
-            &mut fuel,
-            &mut out,
-        );
-        self.last_fuel_used = self.max_fuel.saturating_sub(fuel);
-        out
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn exec_block(
-        &mut self,
-        stmts: &[ScriptStmt],
-        tick: u32,
-        map: &MapData,
-        units: &mut Vec<Unit>,
-        economies: &mut [TeamEconomy],
-        next_unit_id: &mut u32,
-        fuel: &mut u32,
-        out: &mut ScriptHostOutput,
-    ) {
-        for stmt in stmts {
-            if *fuel == 0 {
-                self.halted_by_fuel = true;
-                return;
-            }
-            *fuel -= 1;
-            match stmt {
-                ScriptStmt::If { lhs, op, rhs, body } => {
-                    let l = self.eval_expr(lhs, tick, map, units, fuel);
-                    let r = self.eval_expr(rhs, tick, map, units, fuel);
-                    if op.eval(l, r) {
-                        self.exec_block(body, tick, map, units, economies, next_unit_id, fuel, out);
-                    }
-                }
-                ScriptStmt::While { lhs, op, rhs, body } => {
-                    while *fuel > 0 {
-                        *fuel -= 1;
-                        let l = self.eval_expr(lhs, tick, map, units, fuel);
-                        let r = self.eval_expr(rhs, tick, map, units, fuel);
-                        if !op.eval(l, r) {
-                            break;
-                        }
-                        self.exec_block(body, tick, map, units, economies, next_unit_id, fuel, out);
-                    }
-                    if *fuel == 0 {
-                        self.halted_by_fuel = true;
-                        return;
-                    }
-                }
-                ScriptStmt::SetVar { slot, val } => {
-                    let s = self.eval_expr(slot, tick, map, units, fuel);
-                    let v = self.eval_expr(val, tick, map, units, fuel);
-                    if (0..32).contains(&s) {
-                        self.vars[s as usize] = v;
-                    }
-                }
-                ScriptStmt::Spawn {
-                    team,
-                    def_id,
-                    x10,
-                    y10,
-                } => {
-                    let t = self.eval_expr(team, tick, map, units, fuel).max(0) as u8;
-                    let d = self.eval_expr(def_id, tick, map, units, fuel).max(0) as u8;
-                    let x = Fx::from_ratio(self.eval_expr(x10, tick, map, units, fuel), 10);
-                    let y = Fx::from_ratio(self.eval_expr(y10, tick, map, units, fuel), 10);
-                    if let Some(kind) = UnitKind::from_u8(d) {
-                        let uid = *next_unit_id;
-                        *next_unit_id = next_unit_id.wrapping_add(1);
-                        let z = map.terrain_height_at(x, y);
-                        units.push(Unit::new(uid, t, kind, x, y, z, 0));
-                    }
-                }
-                ScriptStmt::AddRes { team, kind, amount } => {
-                    let t = (self.eval_expr(team, tick, map, units, fuel).max(0) as usize)
-                        .min(economies.len() - 1);
-                    let k = ResourceKind::from_u8(
-                        self.eval_expr(kind, tick, map, units, fuel).clamp(0, 2) as u8,
-                    )
-                    .unwrap_or(ResourceKind::Alloy);
-                    let amt = self.eval_expr(amount, tick, map, units, fuel);
-                    economies[t].add_resource(k, amt);
-                }
-                ScriptStmt::Victory { team } => {
-                    let t = self.eval_expr(team, tick, map, units, fuel).max(0) as u8;
-                    out.end_game_winner = Some(t);
-                }
-            }
-        }
-    }
-
-    fn eval_expr(
-        &self,
-        expr: &ScriptExpr,
-        tick: u32,
-        map: &MapData,
-        units: &[Unit],
-        fuel: &mut u32,
-    ) -> i32 {
-        if *fuel == 0 {
-            return 0;
-        }
-        *fuel -= 1;
-        match expr {
-            ScriptExpr::Int(v) => *v,
-            ScriptExpr::Tick => tick as i32,
-            ScriptExpr::GetVar(s) => {
-                let idx = self.eval_expr(s, tick, map, units, fuel);
-                if (0..32).contains(&idx) {
-                    self.vars[idx as usize]
-                } else {
-                    0
-                }
-            }
-            ScriptExpr::RegionCount(ri, tm) => {
-                let r_idx = self.eval_expr(ri, tick, map, units, fuel);
-                let team = self.eval_expr(tm, tick, map, units, fuel) as u8;
-                if let Some(reg) = map.regions.get(r_idx as usize) {
-                    units
-                        .iter()
-                        .filter(|u| u.alive && u.team == team && reg.contains(u.x, u.y))
-                        .count() as i32
-                } else {
-                    0
-                }
-            }
-            ScriptExpr::Add(a, b) => {
-                let av = self.eval_expr(a, tick, map, units, fuel);
-                let bv = self.eval_expr(b, tick, map, units, fuel);
-                av.saturating_add(bv)
-            }
-            ScriptExpr::Sub(a, b) => {
-                let av = self.eval_expr(a, tick, map, units, fuel);
-                let bv = self.eval_expr(b, tick, map, units, fuel);
-                av.saturating_sub(bv)
-            }
-            ScriptExpr::Mod(a, b) => {
-                let av = self.eval_expr(a, tick, map, units, fuel);
-                let bv = self.eval_expr(b, tick, map, units, fuel);
-                if bv == 0 { 0 } else { av % bv }
-            }
-        }
-    }
-}
-
-struct ScriptParser<'a> {
-    src: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> ScriptParser<'a> {
-    fn new(src: &'a str) -> Self {
-        Self {
-            src: src.as_bytes(),
-            pos: 0,
-        }
-    }
-
-    fn skip_ws(&mut self) {
-        while self.pos < self.src.len() {
-            let b = self.src[self.pos];
-            if b == b' ' || b == b'\t' || b == b'\r' || b == b'\n' {
-                self.pos += 1;
-            } else if b == b'/' && self.pos + 1 < self.src.len() && self.src[self.pos + 1] == b'/' {
-                while self.pos < self.src.len() && self.src[self.pos] != b'\n' {
-                    self.pos += 1;
-                }
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn read_ident(&mut self) -> String {
-        self.skip_ws();
-        let start = self.pos;
-        while self.pos < self.src.len() {
-            let b = self.src[self.pos];
-            if b.is_ascii_alphanumeric() || b == b'_' {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        String::from_utf8_lossy(&self.src[start..self.pos]).to_string()
-    }
-
-    fn expect_byte(&mut self, b: u8) -> Result<(), String> {
-        self.skip_ws();
-        if self.src.get(self.pos) == Some(&b) {
-            self.pos += 1;
-            Ok(())
-        } else {
-            Err(format!("expected '{}' at byte {}", b as char, self.pos))
-        }
-    }
-
-    fn parse_op(&mut self) -> Result<CmpOp, String> {
-        self.skip_ws();
-        let take2 = if self.pos + 2 <= self.src.len() {
-            std::str::from_utf8(&self.src[self.pos..self.pos + 2]).unwrap_or("")
-        } else {
-            ""
-        };
-        match take2 {
-            "==" => {
-                self.pos += 2;
-                Ok(CmpOp::Eq)
-            }
-            "!=" => {
-                self.pos += 2;
-                Ok(CmpOp::Ne)
-            }
-            "<=" => {
-                self.pos += 2;
-                Ok(CmpOp::Le)
-            }
-            ">=" => {
-                self.pos += 2;
-                Ok(CmpOp::Ge)
-            }
-            _ => match self.src.get(self.pos) {
-                Some(b'<') => {
-                    self.pos += 1;
-                    Ok(CmpOp::Lt)
-                }
-                Some(b'>') => {
-                    self.pos += 1;
-                    Ok(CmpOp::Gt)
-                }
-                _ => Err(format!("expected comparison operator at {}", self.pos)),
-            },
-        }
-    }
-
-    fn parse_block(&mut self, expect_brace: bool) -> Result<Vec<ScriptStmt>, String> {
-        if expect_brace {
-            self.expect_byte(b'{')?;
-        }
-        let mut stmts = Vec::new();
-        loop {
-            self.skip_ws();
-            if self.pos >= self.src.len() {
-                if expect_brace {
-                    return Err("unterminated '{'".to_string());
-                }
-                break;
-            }
-            if expect_brace && self.src[self.pos] == b'}' {
-                self.pos += 1;
-                break;
-            }
-            if self.src[self.pos] == b';' {
-                self.pos += 1;
-                continue;
-            }
-            let kw = self.read_ident();
-            match kw.as_str() {
-                "if" => {
-                    let lhs = self.parse_expr()?;
-                    let op = self.parse_op()?;
-                    let rhs = self.parse_expr()?;
-                    let body = self.parse_block(true)?;
-                    stmts.push(ScriptStmt::If { lhs, op, rhs, body });
-                }
-                "while" => {
-                    let lhs = self.parse_expr()?;
-                    let op = self.parse_op()?;
-                    let rhs = self.parse_expr()?;
-                    let body = self.parse_block(true)?;
-                    stmts.push(ScriptStmt::While { lhs, op, rhs, body });
-                }
-                "set_var" => {
-                    self.expect_byte(b'(')?;
-                    let slot = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let val = self.parse_expr()?;
-                    self.expect_byte(b')')?;
-                    let _ = self.expect_byte(b';');
-                    stmts.push(ScriptStmt::SetVar { slot, val });
-                }
-                "spawn" => {
-                    self.expect_byte(b'(')?;
-                    let team = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let def_id = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let x10 = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let y10 = self.parse_expr()?;
-                    self.expect_byte(b')')?;
-                    let _ = self.expect_byte(b';');
-                    stmts.push(ScriptStmt::Spawn {
-                        team,
-                        def_id,
-                        x10,
-                        y10,
-                    });
-                }
-                "add_res" => {
-                    self.expect_byte(b'(')?;
-                    let team = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let kind = self.parse_expr()?;
-                    self.expect_byte(b',')?;
-                    let amount = self.parse_expr()?;
-                    self.expect_byte(b')')?;
-                    let _ = self.expect_byte(b';');
-                    stmts.push(ScriptStmt::AddRes { team, kind, amount });
-                }
-                "victory" => {
-                    self.expect_byte(b'(')?;
-                    let team = self.parse_expr()?;
-                    self.expect_byte(b')')?;
-                    let _ = self.expect_byte(b';');
-                    stmts.push(ScriptStmt::Victory { team });
-                }
-                other => return Err(format!("unknown script statement '{}'", other)),
-            }
-        }
-        Ok(stmts)
-    }
-
-    fn parse_expr(&mut self) -> Result<ScriptExpr, String> {
-        let mut lhs = self.parse_primary()?;
-        loop {
-            self.skip_ws();
-            match self.src.get(self.pos) {
-                Some(b'+') => {
-                    self.pos += 1;
-                    let rhs = self.parse_primary()?;
-                    lhs = ScriptExpr::Add(Box::new(lhs), Box::new(rhs));
-                }
-                Some(b'-') => {
-                    self.pos += 1;
-                    let rhs = self.parse_primary()?;
-                    lhs = ScriptExpr::Sub(Box::new(lhs), Box::new(rhs));
-                }
-                Some(b'%') => {
-                    self.pos += 1;
-                    let rhs = self.parse_primary()?;
-                    lhs = ScriptExpr::Mod(Box::new(lhs), Box::new(rhs));
-                }
-                _ => break,
-            }
-        }
-        Ok(lhs)
-    }
-
-    fn parse_primary(&mut self) -> Result<ScriptExpr, String> {
-        self.skip_ws();
-        if self.src.get(self.pos) == Some(&b'(') {
-            self.pos += 1;
-            let e = self.parse_expr()?;
-            self.expect_byte(b')')?;
-            return Ok(e);
-        }
-        if matches!(self.src.get(self.pos), Some(b'-') | Some(b'0'..=b'9')) {
-            let start = self.pos;
-            if self.src[self.pos] == b'-' {
-                self.pos += 1;
-            }
-            while let Some(b'0'..=b'9') = self.src.get(self.pos) {
-                self.pos += 1;
-            }
-            let s = std::str::from_utf8(&self.src[start..self.pos])
-                .map_err(|_| "bad number".to_string())?;
-            let v = s.parse::<i32>().map_err(|_| "int overflow".to_string())?;
-            return Ok(ScriptExpr::Int(v));
-        }
-        let id = self.read_ident();
-        match id.as_str() {
-            "tick" => {
-                self.expect_byte(b'(')?;
-                self.expect_byte(b')')?;
-                Ok(ScriptExpr::Tick)
-            }
-            "get_var" => {
-                self.expect_byte(b'(')?;
-                let slot = self.parse_expr()?;
-                self.expect_byte(b')')?;
-                Ok(ScriptExpr::GetVar(Box::new(slot)))
-            }
-            "region_count" => {
-                self.expect_byte(b'(')?;
-                let ri = self.parse_expr()?;
-                self.expect_byte(b',')?;
-                let tm = self.parse_expr()?;
-                self.expect_byte(b')')?;
-                Ok(ScriptExpr::RegionCount(Box::new(ri), Box::new(tm)))
-            }
-            other => Err(format!("unknown script expression '{}'", other)),
-        }
     }
 }

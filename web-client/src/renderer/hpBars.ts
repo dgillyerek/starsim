@@ -1,8 +1,16 @@
 import type { HpBarDom } from './types';
 
+interface CachedHpBar extends HpBarDom {
+  lastVisible: boolean;
+  lastTransform: string;
+  lastWidth: string;
+  lastHp: string;
+  lastShield: string;
+}
+
 export class HpBarManager {
   private readonly hpLayer: HTMLElement;
-  private readonly hpBars = new Map<number, HpBarDom>();
+  private readonly hpBars = new Map<number, CachedHpBar>();
   private alwaysShowHp = false;
 
   constructor(hpLayer: HTMLElement) {
@@ -17,12 +25,13 @@ export class HpBarManager {
     return this.alwaysShowHp;
   }
 
-  getOrCreateHpBar(id: number, team: number, hasShield: boolean): HpBarDom {
+  getOrCreateHpBar(id: number, team: number, hasShield: boolean): CachedHpBar {
     let dom = this.hpBars.get(id);
     if (dom) return dom;
 
     const root = document.createElement('div');
     root.className = `hp-bar ${team === 0 ? 'team0' : 'team1'}`;
+    root.style.display = 'none';
 
     const shieldFill = document.createElement('div');
     shieldFill.className = 'shield-fill';
@@ -35,9 +44,68 @@ export class HpBarManager {
     root.appendChild(hpFill);
     this.hpLayer.appendChild(root);
 
-    dom = { root, shieldFill, hpFill };
+    dom = {
+      root,
+      shieldFill,
+      hpFill,
+      lastVisible: false,
+      lastTransform: '',
+      lastWidth: '',
+      lastHp: '',
+      lastShield: '',
+    };
     this.hpBars.set(id, dom);
     return dom;
+  }
+
+  updateBar(
+    id: number,
+    team: number,
+    hasShield: boolean,
+    visible: boolean,
+    sx: number,
+    sy: number,
+    widthPx: number,
+    hpRatio: number,
+    shieldRatio: number,
+  ): void {
+    if (!visible) {
+      const existing = this.hpBars.get(id);
+      if (existing && existing.lastVisible) {
+        existing.root.style.display = 'none';
+        existing.lastVisible = false;
+      }
+      return;
+    }
+    const dom = this.getOrCreateHpBar(id, team, hasShield);
+    if (!dom.lastVisible) {
+      dom.root.style.display = 'block';
+      dom.lastVisible = true;
+    }
+    const wStr = `${Math.round(widthPx)}px`;
+    if (dom.lastWidth !== wStr) {
+      dom.root.style.width = wStr;
+      dom.lastWidth = wStr;
+    }
+    const tx = Math.round(sx);
+    const ty = Math.round(sy);
+    const tfStr = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -100%)`;
+    if (dom.lastTransform !== tfStr) {
+      dom.root.style.transform = tfStr;
+      dom.lastTransform = tfStr;
+    }
+    const hpStr = `${Math.round(Math.max(0, Math.min(1, hpRatio)) * 100)}%`;
+    if (dom.lastHp !== hpStr) {
+      dom.hpFill.style.width = hpStr;
+      dom.lastHp = hpStr;
+    }
+    if (hasShield) {
+      const shStr = `${Math.round(Math.max(0, Math.min(1, shieldRatio)) * 100)}%`;
+      if (dom.lastShield !== shStr) {
+        dom.shieldFill.style.width = shStr;
+        dom.lastShield = shStr;
+      }
+    }
   }
 
   get(id: number): HpBarDom | undefined {

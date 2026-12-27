@@ -6,7 +6,6 @@ pub mod catalog;
 pub mod combat;
 pub mod commands;
 pub mod economy;
-pub mod effects;
 pub mod fixed;
 pub mod fog;
 pub mod json;
@@ -23,14 +22,13 @@ use catalog::DataCatalog;
 use combat::{empty_intent, step_combat_and_orders};
 use commands::{CommandLog, SimCommand, TickCommand};
 use economy::{step_building_exits, step_economy};
-use effects::{execute_effect, EffectContext};
 use fixed::Fx;
 use fog::{FogOfWar, MAX_TEAMS};
 use map::MapData;
 use orders::order_hash;
 use pathfinding::FlowFieldCache;
 use scenarios::{setup_matchup, step_ai_director};
-use scripting::{ScriptVm, TriggerEngine};
+use scripting::TriggerEngine;
 use spatial::SpatialGrid;
 use steering::{step_movement, MoveIntent};
 use types::{
@@ -64,7 +62,6 @@ pub struct Simulation {
     pub fog_enabled: bool,
     pub viewer_team: u8,
     pub triggers: TriggerEngine,
-    pub script_vm: ScriptVm,
     pub banner_text: String,
     recording_commands: bool,
     pending_commands: Vec<TickCommand>,
@@ -108,7 +105,6 @@ impl Simulation {
             fog_enabled: false,
             viewer_team: 0,
             triggers: TriggerEngine::new(),
-            script_vm: ScriptVm::new(),
             banner_text: String::new(),
             recording_commands: true,
             pending_commands: Vec::new(),
@@ -285,31 +281,6 @@ impl Simulation {
         }
     }
 
-    pub fn execute_effect_def(
-        &mut self,
-        effect: &effects::EffectDef,
-        caster_idx: usize,
-        target_x: Fx,
-        target_y: Fx,
-    ) {
-        let mut ctx = EffectContext {
-            caster_idx,
-            target_idx: None,
-            target_x,
-            target_y,
-            cancel_backswing: self.tuning.allow_backswing_cancel,
-            units: &mut self.units,
-            zones: &mut self.zones,
-            economies: &self.economies,
-            kill_counts: &mut self.kill_counts,
-            events: &mut self.events,
-            grid: &self.grid,
-            next_unit_id: &mut self.next_unit_id,
-            scratch_neighbors: &mut self.scratch_neighbors,
-        };
-        execute_effect(effect, &mut ctx, 0);
-    }
-
     fn apply_flow_steering(&mut self) {
         let n = self.units.len();
         for i in 0..n {
@@ -473,53 +444,21 @@ impl Simulation {
             &mut self.pathfinder,
         );
 
-        // Custom maps sample painted heights after the nav-grid wall solve.
-        if self.map.custom_terrain {
-            let n = self.units.len();
-            for i in 0..n {
-                if !self.units[i].alive {
-                    continue;
-                }
-                if !self.units[i].kind.hovers()
-                    && self.units[i].pounce_ticks == 0
-                    && !self
-                        .map
-                        .is_terrain_walkable(self.units[i].x, self.units[i].y)
-                {
-                    let radius = self.units[i].kind.stats().radius;
-                    let (rx, ry) = self.pathfinder.resolve_world_collision(
-                        &self.map,
-                        self.units[i].x,
-                        self.units[i].y,
-                        radius,
-                    );
-                    if self.map.is_terrain_walkable(rx, ry) {
-                        self.units[i].x = rx;
-                        self.units[i].y = ry;
-                    } else {
-                        self.units[i].x = self.units[i].prev_x;
-                        self.units[i].y = self.units[i].prev_y;
-                    }
-                }
-                let ground_z = self.map.terrain_height_at(self.units[i].x, self.units[i].y);
-                self.units[i].z = if self.units[i].pounce_ticks > 0 {
-                    let p = self.units[i].pounce_ticks as i32;
-                    let arc_norm = Fx::from_ratio(p * (15 - p), 56);
-                    ground_z.add(arc_norm.mul(Fx::from_ratio(22, 10)))
-                } else if self.units[i].kind.hovers() {
-                    ground_z.add(Fx::from_ratio(45, 100))
-                } else {
-                    ground_z
-                };
-            }
-        }
-
         step_building_exits(&mut self.units, &self.buildings, &mut self.resources);
 
         self.step_construction();
         self.advance_idle_queues();
 
-        if self.fog_enabled {
+        // Periodically compact dead units (preserves ascending ID order for binary_search_by_key).
+        if self.tick % 60 == 0 && self.units.len() > 24 {
+            let dead = self.units.iter().filter(|u| !u.alive).count();
+            if dead >= 8 {
+                self.units.retain(|u| u.alive);
+                self.intents.resize(self.units.len(), empty_intent());
+            }
+        }
+
+        if self.fog_enabled && (self.tick % 6 == 1 || self.tick <= 1) {
             self.fog
                 .update(&self.map, &self.units, &self.buildings, &self.alliances);
         }
@@ -537,16 +476,6 @@ impl Simulation {
         if let Some(b) = trig_out.banner {
             self.banner_text = b;
         }
-        let vm_out = self.script_vm.run_tick(
-            self.tick,
-            &self.map,
-            &mut self.units,
-            &mut self.economies,
-            &mut self.next_unit_id,
-        );
-        if let Some(b) = vm_out.banner {
-            self.banner_text = b;
-        }
 
         let (p0, p1) = self.alive_counts();
         let hq0 = self
@@ -557,7 +486,7 @@ impl Simulation {
             .buildings
             .iter()
             .any(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ);
-        if let Some(winner) = trig_out.end_game_winner.or(vm_out.end_game_winner) {
+        if let Some(winner) = trig_out.end_game_winner {
             self.scenario_state = if winner == 0 {
                 ScenarioState::Victory
             } else {

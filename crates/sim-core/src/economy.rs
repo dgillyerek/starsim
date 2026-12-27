@@ -418,19 +418,6 @@ fn steer_to(ux: Fx, uy: Fx, tx: Fx, ty: Fx, hovers: bool) -> MoveIntent {
     }
 }
 
-/// Sit an extractor on the node's outer rim, away from the HQ, so the HQ-facing
-/// lane stays open. Direct harvesters no longer call this.
-#[allow(dead_code)]
-fn pick_build_pos_near_node(node: &ResourceNode, hq_opt: Option<(Fx, Fx)>, offset: Fx) -> (Fx, Fx) {
-    if let Some((hx, hy)) = hq_opt {
-        let (dx, dy) = Fx::normalize(node.x.sub(hx), node.y.sub(hy));
-        if dx.0 != 0 || dy.0 != 0 {
-            return (node.x.add(dx.mul(offset)), node.y.add(dy.mul(offset)));
-        }
-    }
-    (node.x.add(offset), node.y)
-}
-
 enum SlotAction {
     Idle,
     Wait { ni: usize },
@@ -442,12 +429,15 @@ fn reconcile_harvester_occupancy(units: &[Unit], resources: &mut [ResourceNode])
         let Some(uid) = node.occupied_by else {
             continue;
         };
-        let valid = units.iter().any(|u| {
-            u.id == uid
-                && u.alive
-                && u.carry_amount == 0
-                && matches!(u.order, Order::Gather { node_id } if node_id == node.id)
-        });
+        let valid = units
+            .binary_search_by_key(&uid, |u| u.id)
+            .ok()
+            .is_some_and(|ui| {
+                let u = &units[ui];
+                u.alive
+                    && u.carry_amount == 0
+                    && matches!(u.order, Order::Gather { node_id } if node_id == node.id)
+            });
         if !valid {
             node.occupied_by = None;
         }
@@ -720,15 +710,14 @@ pub fn step_economy(
         let uk = units[i].kind;
         let hovers = uk.hovers();
 
-        let hq_idx = find_nearest_hq(buildings, uteam, ux, uy);
-        let hq_pos = hq_idx.map(|bi| (buildings[bi].x, buildings[bi].y, buildings[bi].radius));
-
         let Order::Gather { .. } = units[i].order else {
             continue;
         };
 
-        // Handle returning manual cargo (Vanguard shuttle or Axiom/Xenovir deposit)
+        // Handle returning manual cargo (only look up HQ when actually carrying cargo).
         if units[i].carry_amount > 0 {
+            let hq_pos = find_nearest_hq(buildings, uteam, ux, uy)
+                .map(|bi| (buildings[bi].x, buildings[bi].y, buildings[bi].radius));
             if let Some((hx, hy, hr)) = hq_pos {
                 let dx = hx.sub(ux);
                 let dy = hy.sub(uy);
@@ -1118,7 +1107,10 @@ pub fn step_economy(
                             buildings[bi].train_ticks_left = 0;
                             buildings[bi].train_total_ticks = 0;
                             let unit_radius = kind.stats().radius;
-                            let producer = buildings[bi].clone();
+                            let producer = Building {
+                                train_queue: Vec::new(),
+                                ..buildings[bi]
+                            };
                             let (sx, sy, exit_x, exit_y, facing) = choose_building_exit(
                                 &producer,
                                 unit_radius,

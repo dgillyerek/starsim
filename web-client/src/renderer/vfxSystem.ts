@@ -775,7 +775,6 @@ export class VfxSystem {
     this.lightnings = [];
     for (const b of this.beams) {
       this.scene.remove(b.mesh);
-      b.mesh.geometry.dispose();
       (b.mesh.material as THREE.Material).dispose();
     }
     this.beams = [];

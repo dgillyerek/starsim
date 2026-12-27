@@ -13,20 +13,30 @@ import type {
 } from './types';
 import type { VfxTextureCache } from './vfxTextures';
 
+const MAX_OVERLAY_SEGS = 256;
+const MAX_OVERLAY_MARKERS = 256;
+const MAX_LINK_SEGS = 128;
+
 export class OverlayManager {
   private readonly scene: THREE.Scene;
   private readonly textures: VfxTextureCache;
   readonly overlayGroup = new THREE.Group();
-  private overlayLines: THREE.Line[] = [];
-  private overlayMarkers: THREE.Mesh[] = [];
+  private overlayLines!: THREE.LineSegments;
+  private overlayMarkers!: THREE.InstancedMesh;
   private placementGhost: THREE.Mesh | null = null;
+  private lastGhostValid: boolean | null = null;
+  private lastGhostFaction = -1;
   readonly zoneGroup = new THREE.Group();
   private zoneMeshes: THREE.Mesh[] = [];
+  private zoneKinds: number[] = [];
   private linkLines!: THREE.LineSegments;
+  private lastLinkCount = 0;
   readonly lastZones: RenderedZoneInfo[] = [];
   private thinRingGeo = new THREE.RingGeometry(0.92, 1.04, 24);
   private quadGeo = new THREE.PlaneGeometry(2, 2);
   private getTeamFactions: () => [number, number];
+  private readonly _dummy = new THREE.Object3D();
+  private readonly _color = new THREE.Color();
 
   constructor(scene: THREE.Scene, textures: VfxTextureCache, getTeamFactions: () => [number, number]) {
     this.scene = scene;
@@ -34,23 +44,42 @@ export class OverlayManager {
     this.getTeamFactions = getTeamFactions;
     this.scene.add(this.overlayGroup);
     this.scene.add(this.zoneGroup);
+    this.setupCommandOverlayPools();
     this.setupMeshLinkLines();
   }
 
-  private get teamFactions(): [number, number] { return this.getTeamFactions(); }
-  private selectionTexForFaction(faction: number): THREE.CanvasTexture { return this.textures.selectionTexForFaction(faction); }
-  private selectionColorForFaction(faction: number): number { return this.textures.selectionColorForFaction(faction); }
-  private getVfxMyceliumTex(): THREE.CanvasTexture { return this.textures.getVfxMyceliumTex(); }
-  private getVfxChevronTex(): THREE.CanvasTexture { return this.textures.getVfxChevronTex(); }
-  private getVfxHexTex(): THREE.CanvasTexture { return this.textures.getVfxHexTex(); }
+  private setupCommandOverlayPools(): void {
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_OVERLAY_SEGS * 6), 3));
+    lineGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_OVERLAY_SEGS * 6), 3));
+    lineGeo.setDrawRange(0, 0);
+    const lineMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+    });
+    this.overlayLines = new THREE.LineSegments(lineGeo, lineMat);
+    this.overlayLines.frustumCulled = false;
+    this.overlayGroup.add(this.overlayLines);
+
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.overlayMarkers = new THREE.InstancedMesh(this.thinRingGeo, markerMat, MAX_OVERLAY_MARKERS);
+    this.overlayMarkers.count = 0;
+    this.overlayMarkers.frustumCulled = false;
+    this.overlayGroup.add(this.overlayMarkers);
+  }
 
   private setupMeshLinkLines(): void {
-    const maxVerts = 256;
-    const pos = new Float32Array(maxVerts * 3);
-    const col = new Float32Array(maxVerts * 3);
+    const maxVerts = MAX_LINK_SEGS * 2;
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxVerts * 3), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(maxVerts * 3), 3));
     geo.setDrawRange(0, 0);
     const mat = new THREE.LineBasicMaterial({
       vertexColors: true,
@@ -62,7 +91,6 @@ export class OverlayManager {
     this.scene.add(this.linkLines);
   }
 
-
   syncCommandOverlays(
     selectedIds: ReadonlySet<number>,
     selectedBuildingId: number | null,
@@ -72,92 +100,100 @@ export class OverlayManager {
     lastBuildings: Map<number, RenderedBuildingInfo>,
     _lastResources: Map<number, RenderedResourceInfo>,
   ): void {
-    for (const line of this.overlayLines) {
-      this.overlayGroup.remove(line);
-      line.geometry.dispose();
-      (line.material as THREE.Material).dispose();
-    }
-    for (const marker of this.overlayMarkers) {
-      this.overlayGroup.remove(marker);
-      (marker.material as THREE.Material).dispose();
-    }
-    this.overlayLines = [];
-    this.overlayMarkers = [];
+    const linePos = this.overlayLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const lineCol = this.overlayLines.geometry.getAttribute('color') as THREE.BufferAttribute;
+    let segCount = 0;
+    let markerCount = 0;
 
-    const addLine = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(x0, z0 + 0.18, y0),
-        new THREE.Vector3(x1, z1 + 0.18, y1),
-      ]);
-      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
-      this.overlayGroup.add(line);
-      this.overlayLines.push(line);
+    const addLine = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, hex: number) => {
+      if (segCount >= MAX_OVERLAY_SEGS) return;
+      this._color.setHex(hex);
+      const v = segCount * 2;
+      linePos.setXYZ(v, x0, z0 + 0.18, y0);
+      linePos.setXYZ(v + 1, x1, z1 + 0.18, y1);
+      lineCol.setXYZ(v, this._color.r, this._color.g, this._color.b);
+      lineCol.setXYZ(v + 1, this._color.r, this._color.g, this._color.b);
+      segCount++;
     };
-    const addMarker = (x: number, y: number, z: number, color: number, scale = 0.28) => {
-      const mesh = new THREE.Mesh(
-        this.thinRingGeo,
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }),
-      );
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(x, z + 0.1, y);
-      mesh.scale.setScalar(scale);
-      this.overlayGroup.add(mesh);
-      this.overlayMarkers.push(mesh);
+    const addMarker = (x: number, y: number, z: number, hex: number, scale = 0.28) => {
+      if (markerCount >= MAX_OVERLAY_MARKERS) return;
+      this._dummy.position.set(x, z + 0.1, y);
+      this._dummy.rotation.set(-Math.PI / 2, 0, 0);
+      this._dummy.scale.setScalar(scale);
+      this._dummy.updateMatrix();
+      this.overlayMarkers.setMatrixAt(markerCount, this._dummy.matrix);
+      this._color.setHex(hex);
+      this.overlayMarkers.setColorAt(markerCount, this._color);
+      markerCount++;
     };
 
     if (selectedBuildingId !== null) {
       const b = lastBuildings.get(selectedBuildingId);
       if (b && b.rallySet) {
-        const rz = b.z;
-        addLine(b.x, b.y, b.z, b.rallyX, b.rallyY, rz, 0x7ad7ff);
-        addMarker(b.rallyX, b.rallyY, rz, b.rallyNodeId > 0 ? 0xffd24c : 0x7ad7ff, 0.42);
+        addLine(b.x, b.y, b.z, b.rallyX, b.rallyY, b.z, 0x7ad7ff);
+        addMarker(b.rallyX, b.rallyY, b.z, b.rallyNodeId > 0 ? 0xffd24c : 0x7ad7ff, 0.42);
       }
     }
 
-    if (!queueData || queueCount <= 0 || selectedIds.size === 0) return;
-    const byUnit = new Map<number, { seq: number; x: number; y: number; kind: number }[]>();
-    for (let i = 0; i < queueCount; i++) {
-      const off = i * ORDER_QUEUE_STRIDE;
-      const uid = Math.round(queueData[off]);
-      if (!selectedIds.has(uid)) continue;
-      const seq = Math.round(queueData[off + 1]);
-      if (seq <= 0) continue;
-      const list = byUnit.get(uid) ?? [];
-      list.push({
-        seq,
-        kind: Math.round(queueData[off + 2]),
-        x: queueData[off + 3],
-        y: queueData[off + 4],
-      });
-      byUnit.set(uid, list);
+    if (queueData && queueCount > 0 && selectedIds.size > 0) {
+      const byUnit = new Map<number, { seq: number; x: number; y: number; kind: number }[]>();
+      for (let i = 0; i < queueCount; i++) {
+        const off = i * ORDER_QUEUE_STRIDE;
+        const uid = Math.round(queueData[off]);
+        if (!selectedIds.has(uid)) continue;
+        const seq = Math.round(queueData[off + 1]);
+        if (seq <= 0) continue;
+        let list = byUnit.get(uid);
+        if (!list) {
+          list = [];
+          byUnit.set(uid, list);
+        }
+        list.push({
+          seq,
+          kind: Math.round(queueData[off + 2]),
+          x: queueData[off + 3],
+          y: queueData[off + 4],
+        });
+      }
+      for (const [uid, waypoints] of byUnit) {
+        const unit = lastRenderedUnits.get(uid);
+        if (!unit) continue;
+        waypoints.sort((a, b) => a.seq - b.seq);
+        let px = unit.x;
+        let py = unit.y;
+        const pz = unit.z;
+        for (const wp of waypoints) {
+          const col = wp.kind === 2 || wp.kind === 3 || wp.kind === 5 ? 0xff6b78 : wp.kind === 4 ? 0xffd24c : 0x7dffb0;
+          addLine(px, py, pz, wp.x, wp.y, pz, col);
+          addMarker(wp.x, wp.y, pz, col, 0.26);
+          px = wp.x;
+          py = wp.y;
+        }
+      }
     }
-    for (const [uid, waypoints] of byUnit) {
-      const unit = lastRenderedUnits.get(uid);
-      if (!unit) continue;
-      waypoints.sort((a, b) => a.seq - b.seq);
-      let px = unit.x;
-      let py = unit.y;
-      let pz = unit.z;
-      for (const wp of waypoints) {
-        const wz = pz;
-        const col = wp.kind === 2 || wp.kind === 3 || wp.kind === 5 ? 0xff6b78 : wp.kind === 4 ? 0xffd24c : 0x7dffb0;
-        addLine(px, py, pz, wp.x, wp.y, wz, col);
-        addMarker(wp.x, wp.y, wz, col, 0.26);
-        px = wp.x;
-        py = wp.y;
-        pz = wz;
+
+    if (segCount > 0 || this.overlayLines.geometry.drawRange.count > 0) {
+      linePos.needsUpdate = true;
+      lineCol.needsUpdate = true;
+      this.overlayLines.geometry.setDrawRange(0, segCount * 2);
+    }
+    this.overlayMarkers.count = markerCount;
+    if (markerCount > 0) {
+      this.overlayMarkers.instanceMatrix.needsUpdate = true;
+      if (this.overlayMarkers.instanceColor) {
+        this.overlayMarkers.instanceColor.needsUpdate = true;
       }
     }
   }
 
   setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
+    const pf = this.getTeamFactions()[0];
     if (!this.placementGhost) {
-      const pf = this.teamFactions[0];
       this.placementGhost = new THREE.Mesh(
         this.quadGeo,
         new THREE.MeshBasicMaterial({
-          color: this.selectionColorForFaction(pf),
-          map: this.selectionTexForFaction(pf),
+          color: this.textures.selectionColorForFaction(pf),
+          map: this.textures.selectionTexForFaction(pf),
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.86,
@@ -167,20 +203,24 @@ export class OverlayManager {
       );
       this.placementGhost.rotation.x = -Math.PI / 2;
       this.scene.add(this.placementGhost);
+      this.lastGhostFaction = pf;
+      this.lastGhostValid = valid;
     }
     this.placementGhost.visible = true;
     this.placementGhost.position.set(x, z + 0.06, y);
     this.placementGhost.scale.setScalar(radius * 1.22);
-    const ghostMat = this.placementGhost.material as THREE.MeshBasicMaterial;
-    ghostMat.map = this.selectionTexForFaction(this.teamFactions[0]);
-    ghostMat.color.setHex(valid ? this.selectionColorForFaction(this.teamFactions[0]) : 0xff4655);
-    ghostMat.needsUpdate = true;
+    if (this.lastGhostFaction !== pf || this.lastGhostValid !== valid) {
+      const ghostMat = this.placementGhost.material as THREE.MeshBasicMaterial;
+      ghostMat.map = this.textures.selectionTexForFaction(pf);
+      ghostMat.color.setHex(valid ? this.textures.selectionColorForFaction(pf) : 0xff4655);
+      this.lastGhostFaction = pf;
+      this.lastGhostValid = valid;
+    }
   }
 
   clearPlacementGhost(): void {
     if (this.placementGhost) this.placementGhost.visible = false;
   }
-
 
   updateGroundZones(zoneData: Float32Array, zoneCount: number, elapsedSec: number): void {
     this.lastZones.length = 0;
@@ -191,11 +231,13 @@ export class OverlayManager {
         transparent: true,
         opacity: 0.28,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       const mesh = new THREE.Mesh(this.quadGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       this.zoneGroup.add(mesh);
       this.zoneMeshes.push(mesh);
+      this.zoneKinds.push(-1);
     }
     for (let i = 0; i < this.zoneMeshes.length; i++) {
       const m = this.zoneMeshes[i];
@@ -214,61 +256,52 @@ export class OverlayManager {
 
       m.visible = true;
       m.position.set(x, z + 0.045, y);
-      const pulse = 1.0 + Math.sin(elapsedSec * 4 + i) * 0.04;
-      m.scale.setScalar(rad * pulse);
-      const mat = m.material as THREE.MeshBasicMaterial;
-      if (zkind === ZoneKind.BioBloom) {
-        mat.map = this.getVfxMyceliumTex();
-        mat.color.setHex(0xffffff);
-        mat.opacity = 0.62;
-        mat.blending = THREE.AdditiveBlending;
-        mat.needsUpdate = true;
-      } else if (zkind === ZoneKind.PhalanxAura) {
-        mat.map = this.getVfxChevronTex();
-        mat.color.setHex(0xffc14a);
-        mat.opacity = 0.28;
-        mat.blending = THREE.AdditiveBlending;
-        mat.needsUpdate = true;
-      } else if (zkind === ZoneKind.FaradayAura) {
-        mat.map = this.getVfxHexTex();
-        mat.color.setHex(0xd4893a);
-        mat.opacity = 0.30;
-        mat.blending = THREE.AdditiveBlending;
-        mat.needsUpdate = true;
-      } else if (zkind === ZoneKind.SanctuaryAura) {
-        mat.map = this.getVfxHexTex();
-        mat.color.setHex(0x62f4ff);
-        mat.opacity = 0.32;
-        mat.blending = THREE.AdditiveBlending;
-        mat.needsUpdate = true;
-      } else {
-        mat.map = this.getVfxHexTex();
-        mat.color.setHex(0x47f5ff);
-        mat.opacity = 0.26;
-        mat.blending = THREE.AdditiveBlending;
+      m.scale.setScalar(rad * (1.0 + Math.sin(elapsedSec * 4 + i) * 0.04));
+
+      if (this.zoneKinds[i] !== zkind) {
+        this.zoneKinds[i] = zkind;
+        const mat = m.material as THREE.MeshBasicMaterial;
+        if (zkind === ZoneKind.BioBloom) {
+          mat.map = this.textures.getVfxMyceliumTex();
+          mat.color.setHex(0xffffff);
+          mat.opacity = 0.62;
+        } else if (zkind === ZoneKind.PhalanxAura) {
+          mat.map = this.textures.getVfxChevronTex();
+          mat.color.setHex(0xffc14a);
+          mat.opacity = 0.28;
+        } else if (zkind === ZoneKind.FaradayAura) {
+          mat.map = this.textures.getVfxHexTex();
+          mat.color.setHex(0xd4893a);
+          mat.opacity = 0.30;
+        } else if (zkind === ZoneKind.SanctuaryAura) {
+          mat.map = this.textures.getVfxHexTex();
+          mat.color.setHex(0x62f4ff);
+          mat.opacity = 0.32;
+        } else {
+          mat.map = this.textures.getVfxHexTex();
+          mat.color.setHex(0x47f5ff);
+          mat.opacity = 0.26;
+        }
         mat.needsUpdate = true;
       }
     }
   }
 
   updateMeshLinkLines(linkData: Float32Array, linkCount: number): void {
+    const maxSegs = Math.min(linkCount, MAX_LINK_SEGS);
+    if (maxSegs === 0 && this.lastLinkCount === 0) {
+      return;
+    }
+    this.lastLinkCount = maxSegs;
     const posAttr = this.linkLines.geometry.getAttribute('position') as THREE.BufferAttribute;
     const colAttr = this.linkLines.geometry.getAttribute('color') as THREE.BufferAttribute;
-    const maxSegs = Math.min(linkCount, 128);
 
     for (let i = 0; i < maxSegs; i++) {
       const off = i * LINK_STRIDE;
       const team = Math.round(linkData[off]);
-      const x0 = linkData[off + 1];
-      const y0 = linkData[off + 2];
-      const z0 = linkData[off + 3];
-      const x1 = linkData[off + 4];
-      const y1 = linkData[off + 5];
-      const z1 = linkData[off + 6];
-
       const v = i * 2;
-      posAttr.setXYZ(v, x0, z0 + 0.35, y0);
-      posAttr.setXYZ(v + 1, x1, z1 + 0.35, y1);
+      posAttr.setXYZ(v, linkData[off + 1], linkData[off + 3] + 0.35, linkData[off + 2]);
+      posAttr.setXYZ(v + 1, linkData[off + 4], linkData[off + 6] + 0.35, linkData[off + 5]);
       if (team === 0) {
         colAttr.setXYZ(v, 0.25, 0.92, 1.0);
         colAttr.setXYZ(v + 1, 0.25, 0.92, 1.0);
@@ -282,27 +315,15 @@ export class OverlayManager {
     this.linkLines.geometry.setDrawRange(0, maxSegs * 2);
   }
 
-
   clear(): void {
-    for (const l of this.overlayLines) {
-      this.overlayGroup.remove(l);
-      l.geometry.dispose();
-      (l.material as THREE.Material).dispose();
-    }
-    this.overlayLines = [];
-    for (const m of this.overlayMarkers) {
-      this.overlayGroup.remove(m);
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
-    }
-    this.overlayMarkers = [];
+    this.overlayLines.geometry.setDrawRange(0, 0);
+    this.overlayMarkers.count = 0;
+    this.lastLinkCount = 0;
+    this.linkLines.geometry.setDrawRange(0, 0);
     this.clearPlacementGhost();
     for (const z of this.zoneMeshes) {
-      this.zoneGroup.remove(z);
-      z.geometry.dispose();
-      (z.material as THREE.Material).dispose();
+      z.visible = false;
     }
-    this.zoneMeshes = [];
     this.lastZones.length = 0;
   }
 }

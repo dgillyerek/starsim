@@ -1,4 +1,3 @@
-use crate::effects::ActiveBehavior;
 use crate::fixed::Fx;
 
 pub const TICK_HZ: i32 = 60;
@@ -1224,8 +1223,6 @@ pub struct Unit {
     pub stuck_ticks: u16,
     /// Best remaining distance to the active move goal (for stuck detection).
     pub progress_dist: Fx,
-    /// Data-driven active behaviors (buffs/debuffs/auras applied by EffectDef).
-    pub active_behaviors: Vec<ActiveBehavior>,
     /// Last enemy unit that damaged this unit (`0` if none). Used for idle retaliation.
     pub last_attacker_id: u32,
     /// Parent production building while the unit is walking/driving out of the bay.
@@ -1296,7 +1293,6 @@ impl Unit {
             harvest_wait_angle: -1,
             stuck_ticks: 0,
             progress_dist: Fx::from_int(9999),
-            active_behaviors: Vec::new(),
             last_attacker_id: 0,
             exiting_building_id: None,
             exit_target_x: x,

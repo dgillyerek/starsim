@@ -118,6 +118,7 @@ pub fn step_combat_and_orders(
     if tick % 6 == 1 {
         mesh_links.clear();
         let link_range = Fx::from_ratio(58, 10);
+        let has_faraday = zones.iter().any(|z| z.kind == ZoneKind::FaradayAura);
         for i in 0..n {
             if !units[i].alive {
                 continue;
@@ -129,12 +130,13 @@ pub fn step_combat_and_orders(
             let ux = units[i].x;
             let uy = units[i].y;
             let uteam = units[i].team;
-            let disrupted = zones.iter().any(|z| {
-                z.kind == ZoneKind::FaradayAura
-                    && z.team != uteam
-                    && Fx::within_dist(ux.sub(z.x), uy.sub(z.y), z.radius)
-            });
-            if disrupted {
+            if has_faraday
+                && zones.iter().any(|z| {
+                    z.kind == ZoneKind::FaradayAura
+                        && z.team != uteam
+                        && Fx::within_dist(ux.sub(z.x), uy.sub(z.y), z.radius)
+                })
+            {
                 units[i].mesh_links = 0;
                 continue;
             }
@@ -148,12 +150,13 @@ pub fn step_combat_and_orders(
                 {
                     continue;
                 }
-                let neighbor_disrupted = zones.iter().any(|z| {
-                    z.kind == ZoneKind::FaradayAura
-                        && z.team != uteam
-                        && Fx::within_dist(units[j].x.sub(z.x), units[j].y.sub(z.y), z.radius)
-                });
-                if neighbor_disrupted {
+                if has_faraday
+                    && zones.iter().any(|z| {
+                        z.kind == ZoneKind::FaradayAura
+                            && z.team != uteam
+                            && Fx::within_dist(units[j].x.sub(z.x), units[j].y.sub(z.y), z.radius)
+                    })
+                {
                     continue;
                 }
                 let dx = units[j].x.sub(ux);
@@ -170,6 +173,9 @@ pub fn step_combat_and_orders(
     let mut chosen_targets: Vec<Option<usize>> = vec![None; n];
     let mut chosen_building_targets: Vec<Option<usize>> = vec![None; n];
     let mut mites_to_spawn: Vec<(u8, Fx, Fx, i32)> = Vec::new();
+    let has_buffed_cantor = units
+        .iter()
+        .any(|c| c.alive && c.kind == UnitKind::VeilCantor && c.buff_ticks > 0);
 
     for i in 0..n {
         if !units[i].alive {
@@ -194,16 +200,6 @@ pub fn step_combat_and_orders(
         }
         if units[i].pounce_ticks > 0 {
             units[i].pounce_ticks -= 1;
-        }
-        if !units[i].active_behaviors.is_empty() {
-            units[i].active_behaviors.retain_mut(|b| {
-                if b.ticks_left <= 1 {
-                    false
-                } else {
-                    b.ticks_left -= 1;
-                    true
-                }
-            });
         }
 
         // Refresh passive/active aura zones periodically
@@ -288,12 +284,14 @@ pub fn step_combat_and_orders(
             let max_hp = units[i].kind.stats().max_hp;
             units[i].hp = units[i].hp.add(Fx::from_ratio(3, 60)).min(max_hp);
         }
-        if units[i].alive && units[i].faction == Faction::Xenovir {
+        if has_buffed_cantor && units[i].alive && units[i].faction == Faction::Xenovir {
             let ux = units[i].x;
             let uy = units[i].y;
             let team = units[i].team;
             let choir_r = Fx::from_ratio(36, 10);
-            let in_choir = units.iter().any(|c| {
+            grid.query_radius(ux, uy, choir_r, scratch_neighbors);
+            let in_choir = scratch_neighbors.iter().any(|&ci| {
+                let c = &units[ci];
                 c.alive
                     && c.team == team
                     && c.kind == UnitKind::VeilCantor
@@ -1132,19 +1130,20 @@ pub fn apply_damage(
     kill_counts: &mut [u32],
     attacker_id: u32,
 ) {
-    let refraction_melt = if attacker_id != 0 {
-        units.iter().find(|a| a.id == attacker_id).is_some_and(|att| {
-            att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0
-        })
+    let (refraction_melt, cauterize_melt) = if attacker_id != 0 {
+        units
+            .binary_search_by_key(&attacker_id, |a| a.id)
+            .ok()
+            .map(|ai| {
+                let att = &units[ai];
+                (
+                    att.kind == UnitKind::PrismObelisk && att.buff_ticks > 0,
+                    att.kind == UnitKind::UmbraBombard && att.buff_ticks > 0,
+                )
+            })
+            .unwrap_or((false, false))
     } else {
-        false
-    };
-    let cauterize_melt = if attacker_id != 0 {
-        units.iter().find(|a| a.id == attacker_id).is_some_and(|att| {
-            att.kind == UnitKind::UmbraBombard && att.buff_ticks > 0
-        })
-    } else {
-        false
+        (false, false)
     };
 
     let u = &mut units[unit_idx];

@@ -46,17 +46,22 @@ fn live_resource_blocks(resources: &[ResourceNode]) -> Vec<ResourceBlock> {
     blocks
 }
 
-fn resource_signature(blocks: &[ResourceBlock]) -> u64 {
+fn resource_signature_from_nodes(resources: &[ResourceNode]) -> u64 {
     let mut sig = 0xcbf29ce484222325u64;
-    for b in blocks {
-        sig ^= b.x.0 as u32 as u64;
+    let mut live_count = 0u64;
+    for n in resources {
+        if n.amount <= 0 {
+            continue;
+        }
+        sig ^= n.x.0 as u32 as u64;
         sig = sig.wrapping_mul(0x100000001b3);
-        sig ^= b.y.0 as u32 as u64;
+        sig ^= n.y.0 as u32 as u64;
         sig = sig.wrapping_mul(0x100000001b3);
-        sig ^= b.radius.0 as u32 as u64;
+        sig ^= n.radius.0 as u32 as u64;
         sig = sig.wrapping_mul(0x100000001b3);
+        live_count += 1;
     }
-    sig ^ (blocks.len() as u64)
+    sig ^ live_count
 }
 
 fn nav_cell_overlaps_circle(map: &MapData, nx: usize, ny: usize, block: &ResourceBlock) -> bool {
@@ -372,7 +377,6 @@ struct FlowField {
     goal_ny: i32,
     map_version: u32,
     last_used: u64,
-    _dist: Vec<u32>,
     flow_x: Vec<Fx>,
     flow_y: Vec<Fx>,
 }
@@ -380,6 +384,7 @@ struct FlowField {
 pub struct FlowFieldCache {
     fields: Vec<FlowField>,
     clock: u64,
+    density_tick: u32,
     nav: NavLayer,
     resource_blocks: Vec<ResourceBlock>,
     resource_sig: u64,
@@ -396,6 +401,7 @@ impl FlowFieldCache {
         Self {
             fields: Vec::with_capacity(MAX_CACHED_FIELDS),
             clock: 0,
+            density_tick: 0,
             nav: NavLayer::new(),
             resource_blocks: Vec::new(),
             resource_sig: 0,
@@ -405,6 +411,7 @@ impl FlowFieldCache {
     pub fn clear(&mut self) {
         self.fields.clear();
         self.nav.version = 0;
+        self.density_tick = 0;
         self.resource_blocks.clear();
         self.resource_sig = 0;
     }
@@ -412,15 +419,17 @@ impl FlowFieldCache {
     pub fn begin_tick(&mut self, map: &MapData, units: &[Unit], resources: &[ResourceNode]) {
         self.sync_resource_blocks(resources);
         self.ensure_nav(map);
-        self.nav.splat_density(map, units);
+        if (self.density_tick & 3) == 0 {
+            self.nav.splat_density(map, units);
+        }
+        self.density_tick = self.density_tick.wrapping_add(1);
     }
 
-    /// Refresh live mineral footprints after harvest depletion this tick.
+    /// Refresh live mineral footprints after harvest depletion this tick (zero-alloc when unchanged).
     pub fn sync_resource_blocks(&mut self, resources: &[ResourceNode]) {
-        let blocks = live_resource_blocks(resources);
-        let sig = resource_signature(&blocks);
+        let sig = resource_signature_from_nodes(resources);
         if sig != self.resource_sig {
-            self.resource_blocks = blocks;
+            self.resource_blocks = live_resource_blocks(resources);
             self.resource_sig = sig;
             self.nav.version = 0;
             self.fields.clear();
@@ -800,7 +809,6 @@ fn compute_flow_field(
         goal_ny,
         map_version: map.version,
         last_used: clock,
-        _dist: dist,
         flow_x,
         flow_y,
     }

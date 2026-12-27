@@ -118,11 +118,36 @@ impl AbiState {
 
     fn sync_dynamic_buffers(&mut self) {
         self.unit_buf.clear();
+        self.order_queue_buf.clear();
         let fog_on = self.sim.fog_enabled;
         let viewer = self.sim.viewer_team;
+        let mut harv_counts = [0i32; 2];
+        let mut p0_alive = 0u32;
+        let mut p1_alive = 0u32;
+        let mut supply_used = [0i32; 2];
         for u in &self.sim.units {
             if !u.alive {
                 continue;
+            }
+            let team_idx = (u.team as usize).min(1);
+            if u.team == 0 {
+                p0_alive += 1;
+            } else {
+                p1_alive += 1;
+            }
+            supply_used[team_idx] += u.kind.supply_cost() as i32;
+            if u.kind.is_harvester() {
+                harv_counts[team_idx] += 1;
+            }
+            push_order_waypoint(&mut self.order_queue_buf, &self.sim, u.id, 0, u.order);
+            for (seq, q) in u.order_queue.iter().enumerate() {
+                push_order_waypoint(
+                    &mut self.order_queue_buf,
+                    &self.sim,
+                    u.id,
+                    (seq + 1) as u32,
+                    *q,
+                );
             }
             if fog_on
                 && u.team != viewer
@@ -145,7 +170,6 @@ impl AbiState {
                 } else if u.harvest_ticks > 0 {
                     let full_ticks = match u.kind {
                         sim_core::types::UnitKind::ScavengerRig => 135.0,
-                        sim_core::types::UnitKind::SporeForager => 120.0,
                         _ => 120.0,
                     };
                     (u.harvest_ticks as f32 / full_ticks).clamp(0.0, 1.0)
@@ -182,38 +206,39 @@ impl AbiState {
             } else {
                 u.form_mode as f32
             };
-
-            self.unit_buf.push(u.id as f32);
-            self.unit_buf.push(u.team as f32);
-            self.unit_buf.push(u.kind as u8 as f32);
-            self.unit_buf.push(u.x.to_f32());
-            self.unit_buf.push(u.y.to_f32());
-            self.unit_buf.push(u.z.to_f32());
-            self.unit_buf.push(u.prev_x.to_f32());
-            self.unit_buf.push(u.prev_y.to_f32());
-            self.unit_buf.push(u.prev_z.to_f32());
-            self.unit_buf.push(Fx::angle_to_radians_f32(u.facing));
-            self.unit_buf.push(hp_ratio);
-            self.unit_buf.push(shield_ratio);
-            self.unit_buf.push(stats.radius.to_f32());
-            self.unit_buf.push(u.anim_state_code() as f32);
-            self.unit_buf.push((u.anim_phase as f32) * 0.25);
-            self.unit_buf.push(if u.buff_ticks > 0 { 1.0 } else { 0.0 });
-            self.unit_buf.push(ability_cd_ratio);
-            self.unit_buf.push(order_flag);
-            self.unit_buf.push(form_or_cargo);
-            self.unit_buf.push(if u.emp_silenced_ticks > 0 {
-                -1.0
-            } else {
-                u.mesh_links as f32
-            });
-            // Active harvest node id. 0 when the harvester is not attached.
             let harvest_node = if u.kind.is_harvester() && u.harvest_ticks > 0 {
                 u.harvest_node_id.unwrap_or(0) as f32
             } else {
                 0.0
             };
-            self.unit_buf.push(harvest_node);
+
+            self.unit_buf.extend_from_slice(&[
+                u.id as f32,
+                u.team as f32,
+                u.kind as u8 as f32,
+                u.x.to_f32(),
+                u.y.to_f32(),
+                u.z.to_f32(),
+                u.prev_x.to_f32(),
+                u.prev_y.to_f32(),
+                u.prev_z.to_f32(),
+                Fx::angle_to_radians_f32(u.facing),
+                hp_ratio,
+                shield_ratio,
+                stats.radius.to_f32(),
+                u.anim_state_code() as f32,
+                (u.anim_phase as f32) * 0.25,
+                if u.buff_ticks > 0 { 1.0 } else { 0.0 },
+                ability_cd_ratio,
+                order_flag,
+                form_or_cargo,
+                if u.emp_silenced_ticks > 0 {
+                    -1.0
+                } else {
+                    u.mesh_links as f32
+                },
+                harvest_node,
+            ]);
         }
 
         self.proj_buf.clear();
@@ -348,29 +373,6 @@ impl AbiState {
             self.building_buf.push(b.builder_id.unwrap_or(0) as f32);
         }
 
-        self.order_queue_buf.clear();
-        for u in &self.sim.units {
-            if !u.alive {
-                continue;
-            }
-            push_order_waypoint(&mut self.order_queue_buf, &self.sim, u.id, 0, u.order);
-            for (seq, q) in u.order_queue.iter().enumerate() {
-                push_order_waypoint(
-                    &mut self.order_queue_buf,
-                    &self.sim,
-                    u.id,
-                    (seq + 1) as u32,
-                    *q,
-                );
-            }
-        }
-
-        let mut harv_counts = [0i32; 2];
-        for u in &self.sim.units {
-            if u.alive && u.kind.is_harvester() {
-                harv_counts[(u.team as usize).min(1)] += 1;
-            }
-        }
         let e0 = &self.sim.economies[0];
         let e1 = &self.sim.economies[1];
         self.economy_buf = [
@@ -390,18 +392,17 @@ impl AbiState {
             harv_counts[1],
             ext_counts[0],
             ext_counts[1],
-            self.sim.supply_used(0),
-            self.sim.supply_used(1),
+            supply_used[0],
+            supply_used[1],
             self.sim.supply_cap(0),
             self.sim.supply_cap(1),
         ];
 
-        let (p0, p1) = self.sim.alive_counts();
         let hash = self.sim.state_hash();
         self.stats_buf = [
             self.sim.tick,
-            p0,
-            p1,
+            p0_alive,
+            p1_alive,
             self.sim.kill_counts[0],
             self.sim.kill_counts[1],
             (hash & 0xFFFF_FFFF) as u32,
@@ -488,9 +489,9 @@ fn push_order_waypoint(
         Order::AttackTarget { target_id } => {
             let (tx, ty) = sim
                 .units
-                .iter()
-                .find(|u| u.id == target_id)
-                .map(|u| (u.x.to_f32(), u.y.to_f32()))
+                .binary_search_by_key(&target_id, |u| u.id)
+                .ok()
+                .map(|i| (sim.units[i].x.to_f32(), sim.units[i].y.to_f32()))
                 .unwrap_or((0.0, 0.0));
             (3.0, tx, ty, target_id as f32)
         }
@@ -794,29 +795,36 @@ pub extern "C" fn sim_cmd_launch_enemy_attack() -> u32 {
     })
 }
 
+macro_rules! export_buf_getters {
+    ($($ptr_fn:ident, $cnt_fn:ident => $field:ident, $stride:expr);* $(;)?) => {
+        $(
+            #[no_mangle]
+            pub extern "C" fn $ptr_fn() -> *const f32 {
+                STATE.with(|cell| cell.borrow().$field.as_ptr())
+            }
+            #[no_mangle]
+            pub extern "C" fn $cnt_fn() -> u32 {
+                STATE.with(|cell| (cell.borrow().$field.len() / $stride) as u32)
+            }
+        )*
+    };
+}
+
+export_buf_getters! {
+    sim_get_resources_ptr, sim_get_resources_count => resource_buf, RESOURCE_STRIDE;
+    sim_get_buildings_ptr, sim_get_buildings_count => building_buf, BUILDING_STRIDE;
+    sim_get_order_queue_ptr, sim_get_order_queue_count => order_queue_buf, ORDER_QUEUE_STRIDE;
+    sim_get_units_ptr, sim_get_units_count => unit_buf, UNIT_STRIDE;
+    sim_get_projectiles_ptr, sim_get_projectiles_count => proj_buf, PROJ_STRIDE;
+    sim_get_events_ptr, sim_get_events_count => event_buf, EVENT_STRIDE;
+    sim_get_obstacles_ptr, sim_get_obstacles_count => obstacle_buf, OBSTACLE_STRIDE;
+    sim_get_zones_ptr, sim_get_zones_count => zone_buf, ZONE_STRIDE;
+    sim_get_links_ptr, sim_get_links_count => link_buf, LINK_STRIDE;
+}
+
 #[no_mangle]
 pub extern "C" fn sim_get_arena_bounds_ptr() -> *const f32 {
     STATE.with(|cell| cell.borrow().arena_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_resources_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().resource_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_resources_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().resource_buf.len() / RESOURCE_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_buildings_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().building_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_buildings_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().building_buf.len() / BUILDING_STRIDE) as u32)
 }
 
 #[no_mangle]
@@ -827,76 +835,6 @@ pub extern "C" fn sim_get_economy_ptr() -> *const i32 {
 #[no_mangle]
 pub extern "C" fn sim_get_economy_len() -> u32 {
     ECONOMY_LEN as u32
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_order_queue_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().order_queue_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_order_queue_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().order_queue_buf.len() / ORDER_QUEUE_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_units_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().unit_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_units_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().unit_buf.len() / UNIT_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_projectiles_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().proj_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_projectiles_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().proj_buf.len() / PROJ_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_events_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().event_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_events_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().event_buf.len() / EVENT_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_obstacles_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().obstacle_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_obstacles_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().obstacle_buf.len() / OBSTACLE_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_zones_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().zone_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_zones_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().zone_buf.len() / ZONE_STRIDE) as u32)
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_links_ptr() -> *const f32 {
-    STATE.with(|cell| cell.borrow().link_buf.as_ptr())
-}
-
-#[no_mangle]
-pub extern "C" fn sim_get_links_count() -> u32 {
-    STATE.with(|cell| (cell.borrow().link_buf.len() / LINK_STRIDE) as u32)
 }
 
 #[no_mangle]
@@ -1058,22 +996,6 @@ pub extern "C" fn sim_load_triggers_json(len: u32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn sim_load_script(len: u32) -> i32 {
-    STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let n = (len as usize).min(TEXT_BUF_CAP);
-        let Ok(src) = std::str::from_utf8(&st.text_in_buf[..n]) else {
-            return -1;
-        };
-        let owned = src.to_string();
-        match st.sim.script_vm.load_source(&owned) {
-            Ok(()) => 1,
-            Err(_) => -2,
-        }
-    })
-}
-
-#[no_mangle]
 pub extern "C" fn sim_get_banner_len() -> u32 {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -1093,11 +1015,9 @@ pub extern "C" fn sim_set_fog_enabled(enabled: u32) {
         let mut st = cell.borrow_mut();
         st.sim.fog_enabled = enabled != 0;
         if st.sim.fog_enabled {
-            let map = st.sim.map.clone();
-            let alliances = st.sim.alliances;
-            let units = st.sim.units.clone();
-            let buildings = st.sim.buildings.clone();
-            st.sim.fog.update(&map, &units, &buildings, &alliances);
+            let sim = &mut st.sim;
+            sim.fog
+                .update(&sim.map, &sim.units, &sim.buildings, &sim.alliances);
         }
         st.sync_dynamic_buffers();
     });

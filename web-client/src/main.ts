@@ -5,7 +5,8 @@ import { HudController } from './hud';
 import { RtsInput } from './input';
 import { LoadingScreen } from './loadingScreen';
 import { TacticalMinimap } from './minimap';
-import { RtsRenderer, type AssetLoadTick } from './renderer';
+import { RtsRenderer } from './renderer/RtsRenderer';
+import type { AssetLoadTick } from './renderer/types';
 import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
 
 const TICK_SEC = 1 / 60;
@@ -22,12 +23,6 @@ function nextFrame(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  if (new URLSearchParams(window.location.search).has('constructionPreview')) {
-    const { runConstructionPreviewMode } = await import('./constructionPreview');
-    await runConstructionPreviewMode();
-    return;
-  }
-
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
   const hpLayer = document.getElementById('hp-layer') as HTMLDivElement;
   const selBox = document.getElementById('selection-box') as HTMLDivElement;
@@ -380,6 +375,9 @@ async function bootstrap(): Promise<void> {
   });
 
   let prevTime = performance.now();
+  let minimapAccum = 1;
+  let wasFogOn = false;
+  const getTerrainZ = (x: number, y: number) => sim.getTerrainHeight(x, y);
   const loop = (now: number) => {
     requestAnimationFrame(loop);
     const frameDt = Math.min((now - prevTime) / 1000, 0.1);
@@ -390,13 +388,13 @@ async function bootstrap(): Promise<void> {
     input.updateCameraPan(frameDt);
 
     if (!paused) {
-      accumulator += frameDt * simSpeed;
+      accumulator = Math.min(accumulator + frameDt * simSpeed, TICK_SEC * 4);
       let steps = 0;
       const t0 = performance.now();
       while (accumulator >= TICK_SEC && steps < 4) {
         sim.step();
         const ev = sim.getEventsView();
-        renderer.ingestSimEvents(ev.data, ev.count, (x, y) => sim.getTerrainHeight(x, y));
+        renderer.ingestSimEvents(ev.data, ev.count, getTerrainZ);
         for (let i = 0; i < ev.count; i++) {
           const off = i * EVENT_STRIDE;
           const evKind = Math.round(ev.data[off]);
@@ -426,7 +424,13 @@ async function bootstrap(): Promise<void> {
     const buildings = sim.getBuildingsView();
     const orders = sim.getOrderQueueView();
 
-    renderer.updateFogOverlay(fogEnabled, sim.getMapMeta(), sim.getFogView());
+    if (fogEnabled) {
+      renderer.updateFogOverlay(true, sim.getMapMeta(), sim.getFogView());
+      wasFogOn = true;
+    } else if (wasFogOn) {
+      renderer.updateFogOverlay(false, sim.getMapMeta(), sim.getFogView());
+      wasFogOn = false;
+    }
     const banner = sim.getBannerText();
     if (banner && banner !== lastBanner) {
       lastBanner = banner;
@@ -456,17 +460,21 @@ async function bootstrap(): Promise<void> {
     );
     input.pruneDeadSelections();
 
-    minimap.render(
-      renderer.lastRenderedUnits,
-      renderer.lastObstacles,
-      renderer.lastZones,
-      renderer.lastResources,
-      renderer.lastBuildings,
-      input.selectedIds,
-      renderer.getViewportGroundBounds(),
-      frameDt,
-      input.selectedBuildingId,
-    );
+    minimapAccum += frameDt;
+    if (minimapAccum >= 0.066) {
+      minimapAccum = 0;
+      minimap.render(
+        renderer.lastRenderedUnits,
+        renderer.lastObstacles,
+        renderer.lastZones,
+        renderer.lastResources,
+        renderer.lastBuildings,
+        input.selectedIds,
+        renderer.getViewportGroundBounds(),
+        0.066,
+        input.selectedBuildingId,
+      );
+    }
 
     fpsCounter++;
     if (now - fpsTimer >= 250) {

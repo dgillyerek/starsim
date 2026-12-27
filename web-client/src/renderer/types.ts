@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TrainBayStyle, UnitConstructionRig } from '../unitConstructionVfx';
+import type { TrainBayStyle, UnitConstructionRig } from '../constructionVfx';
 
 export interface RenderedResourceInfo {
   id: number;

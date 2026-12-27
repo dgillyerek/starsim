@@ -22,6 +22,27 @@ export class CameraController {
   private getSkyDome?: () => THREE.Mesh | undefined;
   private getGridTerrainMesh?: () => THREE.Mesh | null;
 
+  // Cached viewport rect & scratch objects (eliminates per-call getBoundingClientRect reflows & allocations)
+  private cachedRect: { left: number; top: number; width: number; height: number } = {
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+  };
+  private readonly _raycaster = new THREE.Raycaster();
+  private readonly _ndc = new THREE.Vector2();
+  private readonly _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly _hit = new THREE.Vector3();
+  private readonly _proj = new THREE.Vector3();
+  private readonly _corners: readonly THREE.Vector2[] = [
+    new THREE.Vector2(-1, -1),
+    new THREE.Vector2(1, -1),
+    new THREE.Vector2(1, 1),
+    new THREE.Vector2(-1, 1),
+  ];
+  private cachedBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+  private boundsDirty = true;
+
   constructor(
     camera: THREE.PerspectiveCamera,
     renderer: THREE.WebGLRenderer,
@@ -38,6 +59,24 @@ export class CameraController {
     this.getSunLight = extras?.getSunLight;
     this.getSkyDome = extras?.getSkyDome;
     this.getGridTerrainMesh = extras?.getGridTerrainMesh;
+    this.refreshRect();
+    window.addEventListener('resize', () => this.refreshRect(), { passive: true });
+  }
+
+  refreshRect(): void {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.cachedRect.left = r.left;
+    this.cachedRect.top = r.top;
+    this.cachedRect.width = r.width || window.innerWidth || 1;
+    this.cachedRect.height = r.height || window.innerHeight || 1;
+    this.boundsDirty = true;
+  }
+
+  private get rect(): { left: number; top: number; width: number; height: number } {
+    if (this.cachedRect.width <= 0 || this.cachedRect.height <= 0) {
+      this.refreshRect();
+    }
+    return this.cachedRect;
   }
 
   private get sunLight(): THREE.DirectionalLight | undefined { return this.getSunLight?.(); }
@@ -86,12 +125,10 @@ export class CameraController {
   toggleShowcaseAngle(_focus?: { x: number; y: number }): void {
     const heroView = this.camDist > 42 && Math.abs(this.camTarget.x) < 10;
     if (heroView) {
-      // Return to tactical RTS view on West Command Bastion
       this.camDist = 28;
       this.camPitch = THREE.MathUtils.degToRad(56);
       this.camTarget.set(-46, 2.0, 0);
     } else {
-      // Exact sector09_keyart.jpg Hero Composition Framing (full West & East bastions + north radar mesas + ringed skybox!)
       this.camDist = 86;
       this.camPitch = THREE.MathUtils.degToRad(29);
       this.camTarget.set(0, 3.2, -3.0);
@@ -110,6 +147,7 @@ export class CameraController {
       this.camTarget.z + Math.cos(this.camYaw) * horiz + sz,
     );
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    this.camera.updateMatrixWorld();
     if (this.sunLight) {
       this.sunLight.target.position.set(this.camTarget.x, 0, this.camTarget.z);
       this.sunLight.position.set(this.camTarget.x + 30, 38, this.camTarget.z + 24);
@@ -118,73 +156,91 @@ export class CameraController {
     if (this.skyDome) {
       this.skyDome.position.set(this.camTarget.x, 0, this.camTarget.z);
     }
+    this.boundsDirty = true;
   }
 
   getViewportGroundBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const ray = new THREE.Raycaster();
-    const hit = new THREE.Vector3();
-    const corners = [
-      new THREE.Vector2(-1, -1),
-      new THREE.Vector2(1, -1),
-      new THREE.Vector2(1, 1),
-      new THREE.Vector2(-1, 1),
-    ];
+    if (!this.boundsDirty && this.cachedBounds) {
+      return this.cachedBounds;
+    }
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
     let any = false;
-    for (const c of corners) {
-      ray.setFromCamera(c, this.camera);
-      if (ray.ray.intersectPlane(plane, hit)) {
+    for (let i = 0; i < 4; i++) {
+      this._raycaster.setFromCamera(this._corners[i], this.camera);
+      if (this._raycaster.ray.intersectPlane(this._groundPlane, this._hit)) {
         any = true;
-        minX = Math.min(minX, hit.x);
-        maxX = Math.max(maxX, hit.x);
-        minZ = Math.min(minZ, hit.z);
-        maxZ = Math.max(maxZ, hit.z);
+        if (this._hit.x < minX) minX = this._hit.x;
+        if (this._hit.x > maxX) maxX = this._hit.x;
+        if (this._hit.z < minZ) minZ = this._hit.z;
+        if (this._hit.z > maxZ) maxZ = this._hit.z;
       }
     }
-    return any ? { minX, maxX, minZ, maxZ } : null;
+    this.boundsDirty = false;
+    if (!any) {
+      this.cachedBounds = null;
+      return null;
+    }
+    if (!this.cachedBounds) {
+      this.cachedBounds = { minX, maxX, minZ, maxZ };
+    } else {
+      this.cachedBounds.minX = minX;
+      this.cachedBounds.maxX = maxX;
+      this.cachedBounds.minZ = minZ;
+      this.cachedBounds.maxZ = maxZ;
+    }
+    return this.cachedBounds;
   }
 
   screenToGround(clientX: number, clientY: number): THREE.Vector2 | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const r = this.rect;
+    this._ndc.set(
+      ((clientX - r.left) / r.width) * 2 - 1,
+      -((clientY - r.top) / r.height) * 2 + 1,
+    );
+    this._raycaster.setFromCamera(this._ndc, this.camera);
 
-    if (this.gridTerrainMesh && this.gridTerrainMesh.visible) {
-      const hits = raycaster.intersectObject(this.gridTerrainMesh, false);
+    const gridMesh = this.gridTerrainMesh;
+    if (gridMesh && gridMesh.visible) {
+      const hits = this._raycaster.intersectObject(gridMesh, false);
       if (hits.length > 0) {
         return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
       }
-    } else if (this.getTerrainRaycastMeshes().length > 0) {
-      const hits = raycaster.intersectObjects(this.getTerrainRaycastMeshes(), false);
-      if (hits.length > 0) {
-        return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
+    } else {
+      const meshes = this.getTerrainRaycastMeshes();
+      if (meshes.length > 0) {
+        const hits = this._raycaster.intersectObjects(meshes, false);
+        if (hits.length > 0) {
+          return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
+        }
       }
     }
 
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const hit = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(plane, hit)) {
-      return new THREE.Vector2(hit.x, hit.z);
+    if (this._raycaster.ray.intersectPlane(this._groundPlane, this._hit)) {
+      return new THREE.Vector2(this._hit.x, this._hit.z);
     }
     return null;
   }
 
-  worldToScreen(wx: number, wy: number, wz: number): { x: number; y: number; visible: boolean } {
-    const v = new THREE.Vector3(wx, wy, wz);
-    v.project(this.camera);
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    return {
-      x: (v.x * 0.5 + 0.5) * rect.width,
-      y: (-v.y * 0.5 + 0.5) * rect.height,
-      visible: v.z >= -1 && v.z <= 1,
-    };
+  worldToScreen(
+    wx: number,
+    wy: number,
+    wz: number,
+    out?: { x: number; y: number; visible: boolean },
+  ): { x: number; y: number; visible: boolean } {
+    this._proj.set(wx, wy, wz).project(this.camera);
+    const r = this.rect;
+    const x = (this._proj.x * 0.5 + 0.5) * r.width;
+    const y = (-this._proj.y * 0.5 + 0.5) * r.height;
+    const visible = this._proj.z >= -1 && this._proj.z <= 1;
+    if (out) {
+      out.x = x;
+      out.y = y;
+      out.visible = visible;
+      return out;
+    }
+    return { x, y, visible };
   }
-
-
 }

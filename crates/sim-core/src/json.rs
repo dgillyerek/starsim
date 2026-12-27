@@ -124,43 +124,6 @@ impl JsonValue {
     pub fn get_str(&self, key: &str) -> Option<&str> {
         self.get(key).and_then(|v| v.as_str())
     }
-
-    pub fn to_json_string(&self) -> String {
-        let mut out = String::with_capacity(64);
-        self.write_to(&mut out);
-        out
-    }
-
-    pub fn write_to(&self, out: &mut String) {
-        match self {
-            JsonValue::Null => out.push_str("null"),
-            JsonValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            JsonValue::Num(_, raw) => out.push_str(raw),
-            JsonValue::Str(s) => write_json_str(out, s),
-            JsonValue::Arr(items) => {
-                out.push('[');
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    item.write_to(out);
-                }
-                out.push(']');
-            }
-            JsonValue::Obj(entries) => {
-                out.push('{');
-                for (i, (k, v)) in entries.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write_json_str(out, k);
-                    out.push(':');
-                    v.write_to(out);
-                }
-                out.push('}');
-            }
-        }
-    }
 }
 
 /// Deterministic string -> `Fx` (Q22.10) parser using pure integer math.
@@ -266,12 +229,6 @@ pub fn write_fx(out: &mut String, v: Fx) {
             }
         }
     }
-}
-
-pub fn format_fx(v: Fx) -> String {
-    let mut out = String::with_capacity(16);
-    write_fx(&mut out, v);
-    out
 }
 
 pub fn write_json_str(out: &mut String, s: &str) {

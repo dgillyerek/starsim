@@ -168,8 +168,10 @@ fn resolve_static_contacts(
 
     // Sequential slides can shove a unit from one solid into another. Finish
     // with hard radial push-outs so the resolved pose sits outside every live
-    // resource, building, and obstacle.
+    // resource, building, and obstacle, exiting early once clean.
     for _ in 0..4 {
+        let before_x = nx;
+        let before_y = ny;
         for obs in obstacles {
             (nx, ny) = push_out_of_circle_hard(nx, ny, obs.x, obs.y, obs.radius.add(radius));
         }
@@ -190,6 +192,9 @@ fn resolve_static_contacts(
                 continue;
             }
             (nx, ny) = push_out_of_circle_hard(nx, ny, node.x, node.y, node.radius.add(radius));
+        }
+        if nx == before_x && ny == before_y {
+            break;
         }
     }
 
@@ -293,49 +298,29 @@ pub fn step_movement(
 
         // Mild obstacle look-ahead so the PBD solve starts from a sliding trajectory.
         if intents[i].active && !locked_in_attack && !waiting_in_bay {
-            for obs in obstacles {
-                let dx = u.x.sub(obs.x);
-                let dy = u.y.sub(obs.y);
-                let avoid_r = obs.radius.add(stats.radius).add(Fx::from_ratio(9, 10));
-                if Fx::within_dist(dx, dy, avoid_r) {
-                    let dist = Fx::len(dx, dy).max(Fx::from_ratio(1, 10));
-                    let nx = dx.div(dist);
-                    let ny = dy.div(dist);
-                    let t1x = ny.neg();
-                    let t1y = nx;
-                    let dot = t1x.mul(intents[i].dir_x).add(t1y.mul(intents[i].dir_y));
-                    let (tx, ty) = if dot.0 >= 0 {
-                        (t1x, t1y)
-                    } else {
-                        (ny, nx.neg())
-                    };
-                    let slide = scaled_speed.mul(Fx::from_ratio(45, 100));
-                    total_vx = total_vx.add(tx.mul(slide));
-                    total_vy = total_vy.add(ty.mul(slide));
+            let apply_slide = |tvx: &mut Fx, tvy: &mut Fx, cx: Fx, cy: Fx, cr: Fx| {
+                let dx = u.x.sub(cx);
+                let dy = u.y.sub(cy);
+                let avoid_r = cr.add(stats.radius).add(Fx::from_ratio(9, 10));
+                if !Fx::within_dist(dx, dy, avoid_r) {
+                    return;
                 }
+                let dist = Fx::len(dx, dy).max(Fx::from_ratio(1, 10));
+                let nx = dx.div(dist);
+                let ny = dy.div(dist);
+                let t1x = ny.neg();
+                let dot = t1x.mul(intents[i].dir_x).add(nx.mul(intents[i].dir_y));
+                let (tx, ty) = if dot.0 >= 0 { (t1x, nx) } else { (ny, nx.neg()) };
+                let slide = scaled_speed.mul(Fx::from_ratio(45, 100));
+                *tvx = tvx.add(tx.mul(slide));
+                *tvy = tvy.add(ty.mul(slide));
+            };
+            for obs in obstacles {
+                apply_slide(&mut total_vx, &mut total_vy, obs.x, obs.y, obs.radius);
             }
             for node in resources {
-                if node.amount <= 0 {
-                    continue;
-                }
-                let dx = u.x.sub(node.x);
-                let dy = u.y.sub(node.y);
-                let avoid_r = node.radius.add(stats.radius).add(Fx::from_ratio(9, 10));
-                if Fx::within_dist(dx, dy, avoid_r) {
-                    let dist = Fx::len(dx, dy).max(Fx::from_ratio(1, 10));
-                    let nx = dx.div(dist);
-                    let ny = dy.div(dist);
-                    let t1x = ny.neg();
-                    let t1y = nx;
-                    let dot = t1x.mul(intents[i].dir_x).add(t1y.mul(intents[i].dir_y));
-                    let (tx, ty) = if dot.0 >= 0 {
-                        (t1x, t1y)
-                    } else {
-                        (ny, nx.neg())
-                    };
-                    let slide = scaled_speed.mul(Fx::from_ratio(45, 100));
-                    total_vx = total_vx.add(tx.mul(slide));
-                    total_vy = total_vy.add(ty.mul(slide));
+                if node.amount > 0 {
+                    apply_slide(&mut total_vx, &mut total_vy, node.x, node.y, node.radius);
                 }
             }
         }
@@ -353,11 +338,19 @@ pub fn step_movement(
         u.vy = total_vy;
     }
 
-    grid.rebuild(units);
-
     // Position-based crowd solve. Pair order is canonical (i < j) so the
     // result stays bit-identical across native and WASM.
-    for _ in 0..PBD_ITERS {
+    // `dirty` tracks units that actually moved or were pushed so stationary units
+    // skip redundant 15× static obstacle/building/resource scans.
+    let mut dirty = vec![false; n];
+    for i in 0..n {
+        if units[i].alive && (units[i].x != units[i].prev_x || units[i].y != units[i].prev_y) {
+            dirty[i] = true;
+        }
+    }
+
+    for iter in 0..PBD_ITERS {
+        let mut any_push = false;
         for i in 0..n {
             if !units[i].alive {
                 continue;
@@ -372,8 +365,6 @@ pub fn step_movement(
                 if j <= i || !units[j].alive {
                     continue;
                 }
-                // Stackable units (harvesters by default) may overlap each other so
-                // mining queues and drop-off traffic never jam. Mixed pairs still separate.
                 if units[i].kind.can_stack() && units[j].kind.can_stack() {
                     continue;
                 }
@@ -401,19 +392,28 @@ pub fn step_movement(
                 units[i].y = units[i].y.add(ny.mul(ci));
                 units[j].x = units[j].x.sub(nx.mul(cj));
                 units[j].y = units[j].y.sub(ny.mul(cj));
+                dirty[i] = true;
+                dirty[j] = true;
+                any_push = true;
             }
         }
 
+        let mut any_static = false;
         for i in 0..n {
-            if !units[i].alive {
+            if !units[i].alive || (!dirty[i] && iter > 0) {
                 continue;
             }
+            if !dirty[i] {
+                continue;
+            }
+            let ox = units[i].x;
+            let oy = units[i].y;
             let radius = units[i].kind.stats().radius;
             let hovers = units[i].kind.hovers();
             let pouncing = units[i].pounce_ticks > 0;
             let (nx, ny) = resolve_static_contacts(
-                units[i].x,
-                units[i].y,
+                ox,
+                oy,
                 units[i].prev_x,
                 units[i].prev_y,
                 radius,
@@ -428,6 +428,14 @@ pub fn step_movement(
             );
             units[i].x = nx;
             units[i].y = ny;
+            if nx != ox || ny != oy {
+                any_static = true;
+            } else {
+                dirty[i] = false;
+            }
+        }
+        if !any_push && !any_static {
+            break;
         }
     }
 

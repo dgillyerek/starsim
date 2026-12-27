@@ -312,7 +312,7 @@ export class RtsRenderer {
       dt,
       elapsedSec,
     );
-    this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec);
+    this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec, this.camera.quaternion);
 
     this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
     this.overlays.updateMeshLinkLines(linkData, linkCount);

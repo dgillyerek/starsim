@@ -1,18 +1,22 @@
 use crate::fixed::Fx;
-use crate::types::{ARENA_HALF_H, ARENA_HALF_W, Unit};
+use crate::types::{Unit, ARENA_HALF_H, ARENA_HALF_W};
 
 const DEFAULT_CELL_SIZE_INT: i32 = 4; // 4.0 world units per cell
 
-/// Deterministic fixed-bucket Spatial Hash Grid with dynamic map bounds.
-/// Populated in canonical unit-index order every tick so queries always yield
-/// units in deterministic order.
+/// Deterministic flat CSR Spatial Hash Grid with dynamic map bounds.
+/// Eliminates per-bucket heap `Vec`s while preserving canonical unit-index order
+/// within each cell via a 2-pass counting sort.
 pub struct SpatialGrid {
     origin_x: i32,
     origin_y: i32,
     cell_size: i32,
     grid_w: usize,
     grid_h: usize,
-    cells: Vec<Vec<usize>>,
+    cell_counts: Vec<u32>,
+    cell_offsets: Vec<u32>,
+    write_cursor: Vec<u32>,
+    sorted_units: Vec<usize>,
+    unit_cells: Vec<u32>,
 }
 
 impl SpatialGrid {
@@ -31,17 +35,17 @@ impl SpatialGrid {
         let w = (((max_x - min_x).max(cs) + cs - 1) / cs).max(4) as usize;
         let h = (((max_y - min_y).max(cs) + cs - 1) / cs).max(4) as usize;
         let total = w * h;
-        let mut cells = Vec::with_capacity(total);
-        for _ in 0..total {
-            cells.push(Vec::with_capacity(8));
-        }
         Self {
             origin_x: min_x,
             origin_y: min_y,
             cell_size: cs,
             grid_w: w,
             grid_h: h,
-            cells,
+            cell_counts: vec![0; total],
+            cell_offsets: vec![0; total + 1],
+            write_cursor: vec![0; total],
+            sorted_units: Vec::with_capacity(256),
+            unit_cells: Vec::with_capacity(256),
         }
     }
 
@@ -50,9 +54,9 @@ impl SpatialGrid {
     }
 
     pub fn clear(&mut self) {
-        for c in &mut self.cells {
-            c.clear();
-        }
+        self.cell_counts.fill(0);
+        self.sorted_units.clear();
+        self.unit_cells.clear();
     }
 
     #[inline]
@@ -65,33 +69,61 @@ impl SpatialGrid {
     }
 
     pub fn rebuild(&mut self, units: &[Unit]) {
-        self.clear();
-        for (idx, u) in units.iter().enumerate() {
+        self.cell_counts.fill(0);
+        self.unit_cells.clear();
+        self.unit_cells.reserve(units.len());
+
+        let mut alive_count = 0usize;
+        for u in units {
             if !u.alive {
+                self.unit_cells.push(u32::MAX);
                 continue;
             }
             let (gx, gy) = self.coord_to_cell(u.x, u.y);
             let cell_idx = (gy as usize) * self.grid_w + (gx as usize);
-            self.cells[cell_idx].push(idx);
+            self.unit_cells.push(cell_idx as u32);
+            self.cell_counts[cell_idx] += 1;
+            alive_count += 1;
+        }
+
+        let mut sum = 0u32;
+        for (i, &c) in self.cell_counts.iter().enumerate() {
+            self.cell_offsets[i] = sum;
+            self.write_cursor[i] = sum;
+            sum += c;
+        }
+        self.cell_offsets[self.cell_counts.len()] = sum;
+
+        self.sorted_units.resize(alive_count, 0);
+        for (idx, &cell_idx) in self.unit_cells.iter().enumerate() {
+            if cell_idx == u32::MAX {
+                continue;
+            }
+            let ci = cell_idx as usize;
+            let dst = self.write_cursor[ci] as usize;
+            self.sorted_units[dst] = idx;
+            self.write_cursor[ci] += 1;
         }
     }
 
     /// Collect indices of alive units within `radius` (exact distances checked by caller).
     pub fn query_radius(&self, x: Fx, y: Fx, radius: Fx, out: &mut Vec<usize>) {
         out.clear();
-        let min_x = x.sub(radius);
-        let max_x = x.add(radius);
-        let min_y = y.sub(radius);
-        let max_y = y.add(radius);
-
-        let (gx0, gy0) = self.coord_to_cell(min_x, min_y);
-        let (gx1, gy1) = self.coord_to_cell(max_x, max_y);
+        if self.sorted_units.is_empty() {
+            return;
+        }
+        let (gx0, gy0) = self.coord_to_cell(x.sub(radius), y.sub(radius));
+        let (gx1, gy1) = self.coord_to_cell(x.add(radius), y.add(radius));
 
         for gy in gy0..=gy1 {
             let row = (gy as usize) * self.grid_w;
             for gx in gx0..=gx1 {
-                let cell = &self.cells[row + (gx as usize)];
-                out.extend_from_slice(cell);
+                let ci = row + (gx as usize);
+                let start = self.cell_offsets[ci] as usize;
+                let end = self.cell_offsets[ci + 1] as usize;
+                if start < end {
+                    out.extend_from_slice(&self.sorted_units[start..end]);
+                }
             }
         }
     }

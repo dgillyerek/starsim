@@ -11,7 +11,7 @@ import {
   disposeUnitConstructionRig,
   updateUnitConstructionRig,
   type TrainBayStyle,
-} from '../unitConstructionVfx';
+} from '../constructionVfx';
 import {
   _forgeUp,
   BUILDING_TRAIN_BAYS,
@@ -46,7 +46,6 @@ import {
   updateSingularityForgeRigs as runSingularityForgeRigs,
   updateVanguardGantryRig as runVanguardGantryRig,
 } from './buildingRigs';
-import { buildProceduralBuildingMesh } from './proceduralBuildings';
 
 export class BuildingManager {
   readonly buildingGroup = new THREE.Group();
@@ -78,9 +77,6 @@ export class BuildingManager {
   private get buildingPrefabs(): Map<string, THREE.Group> { return this.assets.buildingPrefabs; }
   private get modelPrefabs(): Map<number, THREE.Group> { return this.assets.modelPrefabs; }
   private get alwaysShowHp(): boolean { return this.hpBars.getAlwaysShowHp(); }
-  private getOrCreateHpBar(id: number, team: number, hasShield: boolean) {
-    return this.hpBars.getOrCreateHpBar(id, team, hasShield);
-  }
   private worldToScreen(wx: number, wy: number, wz: number) {
     return this.worldToScreenFn(wx, wy, wz);
   }
@@ -356,8 +352,6 @@ export class BuildingManager {
 
   private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number; pitBlend?: number } {
     const root = new THREE.Group();
-    const teamCol = team === 0 ? 0x3ba6ff : 0xff465a;
-    const matTrim = new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.65 });
     let spin: THREE.Object3D | undefined;
     let orb: THREE.Object3D | undefined;
     let orbBaseY: number | undefined;
@@ -611,11 +605,6 @@ export class BuildingManager {
         }
       }
       root.add(model);
-    } else {
-      const parts = buildProceduralBuildingMesh(root, faction, kind, radius, matTrim);
-      spin = parts.spin;
-      orb = parts.orb;
-      orbBaseY = parts.orbBaseY;
     }
 
     if (!root.getObjectByName('heroBounceLight')) {
@@ -897,24 +886,23 @@ export class BuildingManager {
         kind === BuildingKind.SingularityForge ||
         kind === BuildingKind.GestationPolyp ||
         kind === BuildingKind.ChrysalisPit;
-      const hpDom = this.getOrCreateHpBar(-id, team, hasShield);
       if (showHp) {
         const hOffset = buildingHpOffset(kind, faction, radius);
         const scr = this.worldToScreen(x, z + hOffset, y);
-        if (scr.visible) {
-          hpDom.root.style.display = 'block';
-          const barW = buildingHpBarWidth(kind);
-          hpDom.root.style.width = `${barW}px`;
-          hpDom.root.style.transform = `translate(${Math.round(scr.x - barW * 0.5)}px, ${Math.round(scr.y - 14)}px)`;
-          hpDom.hpFill.style.width = `${Math.round((constructing ? constructProgress : hpRatio) * 100)}%`;
-          if (hasShield) {
-            hpDom.shieldFill.style.width = `${Math.round(shieldRatio * 100)}%`;
-          }
-        } else {
-          hpDom.root.style.display = 'none';
-        }
+        const barW = buildingHpBarWidth(kind);
+        this.hpBars.updateBar(
+          -id,
+          team,
+          hasShield,
+          scr.visible,
+          scr.x,
+          scr.y - 14,
+          barW,
+          constructing ? constructProgress : hpRatio,
+          shieldRatio,
+        );
       } else {
-        hpDom.root.style.display = 'none';
+        this.hpBars.updateBar(-id, team, hasShield, false, 0, 0, 0, 0, 0);
       }
     }
 
