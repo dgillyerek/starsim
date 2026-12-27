@@ -146,22 +146,12 @@ use crate::*;
         assert_eq!(
             sim.buildings
                 .iter()
-                .find(|b| b.kind == BuildingKind::ChassisCompiler && b.team == 0)
+                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
                 .unwrap()
                 .train_queue
                 .len(),
             2,
-            "T3 Prism Obelisk should queue on the Chassis Compiler"
-        );
-        assert!(
-            sim.buildings
-                .iter()
-                .find(|b| b.kind == BuildingKind::SingularityForge && b.team == 0)
-                .unwrap()
-                .train_queue
-                .iter()
-                .all(|k| *k != UnitKind::PrismObelisk),
-            "Singularity Forge should not queue Prism Obelisk"
+            "T3 Prism Obelisk should queue on the Singularity Forge"
         );
         assert!(sim.cmd_train(0, UnitKind::FabricatorDrone as u8));
         assert_eq!(
@@ -195,17 +185,6 @@ use crate::*;
                 .len(),
             2,
             "T2 Tessera should fall back to Command HQ when the Chassis Compiler is destroyed"
-        );
-        assert!(sim.cmd_train(0, UnitKind::PrismObelisk as u8));
-        assert_eq!(
-            sim.buildings
-                .iter()
-                .find(|b| b.kind == BuildingKind::CommandHQ && b.team == 0)
-                .unwrap()
-                .train_queue
-                .len(),
-            3,
-            "T3 Prism Obelisk should fall back to Command HQ when the Chassis Compiler is destroyed"
         );
     }
 
@@ -845,12 +824,16 @@ use crate::*;
         let valk_id = valk.id;
         assert_eq!(valk.exiting_building_id, Some(gantry_id));
         assert!(
-            Fx::within_dist(valk.x.sub(gx), valk.y.sub(gy), gr),
-            "Valkyrie should spawn inside the Strider Gantry bay, dist from gantry too large"
+            Fx::within_dist(valk.x.sub(gx), valk.y.sub(gy), Fx::from_ratio(5, 100)),
+            "Valkyrie should spawn centered on the Strider Gantry bay pad"
         );
         assert!(
-            valk.x > gx,
-            "west-team Valkyrie should spawn toward the +X gantry exit"
+            valk.exit_target_x == gx && valk.exit_target_y != gy,
+            "Valkyrie should exit along an open +/-Y gantry side, got ({}, {}) vs gantry ({}, {})",
+            valk.exit_target_x.to_f32(),
+            valk.exit_target_y.to_f32(),
+            gx.to_f32(),
+            gy.to_f32()
         );
         assert_eq!(valk.facing, 0);
 
@@ -885,6 +868,66 @@ use crate::*;
             }
         }
         assert!(walked_out, "Valkyrie never cleared the Strider Gantry");
+    }
+
+    #[test]
+    fn test_strider_gantry_rally_chooses_open_side_and_blocks_supports() {
+        let mut sim = Simulation::new(0, 2, 1204);
+        sim.economies[0].alloy = 1600;
+        sim.economies[0].flux = 800;
+        sim.economies[0].resonance = 300;
+        let gantry_id = player_building_id(&sim, BuildingKind::StriderGantry);
+        let (gx, gy, gr) = {
+            let g = sim.buildings.iter().find(|b| b.id == gantry_id).unwrap();
+            (g.x, g.y, g.radius)
+        };
+
+        // Rally to +Y side -> unit should exit toward +Y
+        assert!(sim.cmd_set_rally(0, gantry_id, gx.add(Fx::from_int(8)), gy.add(Fx::from_int(10)), 0));
+        let before: Vec<u32> = sim.units.iter().map(|u| u.id).collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Valkyrie as u8, gantry_id));
+        for _ in 0..UnitKind::Valkyrie.cost().train_ticks {
+            sim.step();
+        }
+        let u_pos = sim.units.iter().find(|u| !before.contains(&u.id)).unwrap();
+        assert!(
+            u_pos.exit_target_y > gy,
+            "expected +Y exit for north rally, got {}",
+            u_pos.exit_target_y.to_f32()
+        );
+        let u_pos_id = u_pos.id;
+
+        // Command unit directly into the +X gantry support; it must not clip through.
+        let support_x = gx.add(gr.mul(Fx::from_ratio(76, 100)));
+        let support_r = gr.mul(Fx::from_ratio(22, 100));
+        let min_sep = support_r
+            .add(UnitKind::Valkyrie.stats().radius)
+            .sub(Fx::from_ratio(4, 100));
+        sim.cmd_move(0, &[u_pos_id], gx.add(Fx::from_int(10)), gy);
+        for _ in 0..20 {
+            sim.step();
+            let u = sim.units.iter().find(|u| u.id == u_pos_id).unwrap();
+            if u.exiting_building_id == Some(gantry_id) {
+                assert!(
+                    !Fx::within_dist(u.x.sub(support_x), u.y.sub(gy), min_sep),
+                    "unit clipped through +X Strider Gantry support"
+                );
+            }
+        }
+
+        // Rally to -Y side -> next unit should exit toward -Y
+        assert!(sim.cmd_set_rally(0, gantry_id, gx.add(Fx::from_int(8)), gy.sub(Fx::from_int(10)), 0));
+        let before2: Vec<u32> = sim.units.iter().map(|u| u.id).collect();
+        assert!(sim.cmd_train_at(0, UnitKind::Argus as u8, gantry_id));
+        for _ in 0..UnitKind::Argus.cost().train_ticks {
+            sim.step();
+        }
+        let u_neg = sim.units.iter().find(|u| !before2.contains(&u.id)).unwrap();
+        assert!(
+            u_neg.exit_target_y < gy,
+            "expected -Y exit for south rally, got {}",
+            u_neg.exit_target_y.to_f32()
+        );
     }
 
     #[test]
@@ -1131,7 +1174,7 @@ use crate::*;
     }
 
     #[test]
-    fn test_chassis_compiler_trains_prism_obelisk() {
+    fn test_singularity_forge_trains_prism_obelisk() {
         let mut sim = Simulation::new(1, 0, 808);
         sim.economies[0].alloy = 800;
         sim.economies[0].flux = 400;
@@ -1149,34 +1192,34 @@ use crate::*;
             .expect("Axiom starts with a Chassis Compiler")
             .id;
 
-        assert!(sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, compiler_id));
+        assert!(sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, forge_id));
         assert!(
-            !sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, forge_id),
-            "Prism Obelisk must not queue on the Singularity Forge while the Chassis Compiler is alive"
+            !sim.cmd_train_at(0, UnitKind::PrismObelisk as u8, compiler_id),
+            "Prism Obelisk must not queue on the Chassis Compiler while the Forge is alive"
         );
         assert!(
             sim.cmd_train(0, UnitKind::PrismObelisk as u8),
-            "global train should route Prism Obelisk onto the Chassis Compiler"
+            "global train should route Prism Obelisk onto the Singularity Forge"
         );
 
+        let forge = sim.buildings.iter().find(|b| b.id == forge_id).unwrap();
+        assert_eq!(forge.train_queue[0], UnitKind::PrismObelisk);
+        assert!(forge
+            .train_queue
+            .iter()
+            .any(|k| *k == UnitKind::PrismObelisk));
         let compiler = sim
             .buildings
             .iter()
             .find(|b| b.id == compiler_id)
             .unwrap();
-        assert_eq!(compiler.train_queue[0], UnitKind::PrismObelisk);
-        assert!(compiler
-            .train_queue
-            .iter()
-            .any(|k| *k == UnitKind::PrismObelisk));
-        let forge = sim.buildings.iter().find(|b| b.id == forge_id).unwrap();
         assert!(
-            forge.train_queue.is_empty(),
-            "Singularity Forge must stay empty when only Prism Obelisk is trained"
+            compiler.train_queue.is_empty(),
+            "Chassis Compiler must stay empty when only Prism Obelisk is trained"
         );
         assert_eq!(
             BuildingKind::producer_for(Faction::Axiom, UnitKind::PrismObelisk),
-            BuildingKind::ChassisCompiler
+            BuildingKind::SingularityForge
         );
         assert_eq!(
             BuildingKind::producer_for(Faction::Axiom, UnitKind::NaniteWeaver),

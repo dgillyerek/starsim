@@ -5,6 +5,7 @@ import {
   _forgeOpenNormal,
   _forgeQActive,
   _forgeQAlign,
+  _forgeQFinal,
   _forgeQIdentity,
   _forgeQOpen,
   _forgeQOrbit,
@@ -66,52 +67,100 @@ export function isHeroBuildingKind(kind: number): boolean {
   }
 
 
+export const GANTRY_BRIDGE_UNDERSIDE_LOCAL = 1.062;
+export const GANTRY_BAY_FLOOR_LOCAL = 0.138;
+export const GANTRY_CLEARANCE_MARGIN_LOCAL = 0.12;
+export const GANTRY_MAX_LIFT_LOCAL = 0.62;
+const GANTRY_LIFT_SPEED = 0.72;
+
+export function computeGantryTargetLiftLocal(unitModelHeight: number, bldgRadius: number): number {
+  const unitHeightLocal = unitModelHeight / Math.max(0.01, bldgRadius);
+  const needed = GANTRY_BAY_FLOOR_LOCAL + unitHeightLocal + GANTRY_CLEARANCE_MARGIN_LOCAL - GANTRY_BRIDGE_UNDERSIDE_LOCAL;
+  return Math.min(GANTRY_MAX_LIFT_LOCAL, Math.max(0, needed));
+}
+
+export interface VanguardGantryRigState {
+  platformReady: boolean;
+  effectiveProgress: number;
+}
+
 export function updateVanguardGantryRig(
-    rig: VanguardGantryBuildingRig,
-    active: boolean,
-    progress: number,
-    elapsedSec: number,
-    dt: number,
-  ): void {
-    const targetLift = active ? 1.0 : 0.0;
-    const ramp = dt > 0 ? Math.min(1.0, dt * 2.6) : 1.0;
-    rig.liftT += (targetLift - rig.liftT) * ramp;
-    if (Math.abs(targetLift - rig.liftT) < 0.002) rig.liftT = targetLift;
-
-    const e = rig.liftT * rig.liftT * (3.0 - 2.0 * rig.liftT);
-    // Raise overhead bridge + telescoping hydraulic/steel struts cleanly above Valkyrie, Vulcan, and Argus
-    rig.bridgeLift.position.y = rig.bridgeBaseY + e * 0.62;
-
-    // Clear idle suspended railgun payload & calibration rings while bay is occupied by unit construction
-    const showIdle = rig.liftT < 0.14;
-    for (const obj of rig.idlePayload) {
-      obj.visible = showIdle;
-    }
-
-    // Articulate the 4 concept-art side-mounted robotic welding arms from their idle pose
-    const p = Math.max(0.0, Math.min(1.0, progress));
-    const weldingActive = active && rig.liftT > 0.35 && p > 0.04 && p < 0.93;
-    const retractOut = p >= 0.91 ? Math.min(1.0, (p - 0.91) / 0.06) : 0.0;
-    const armBlend = active ? e * (1.0 - retractOut) : e;
-
-    for (const arm of rig.arms) {
-      const pitchSign = -arm.side; // +1 for left (-1), -1 for right (+1): rotates arm upward around Z
-      const phase = elapsedSec * 2.1 + arm.index * 1.55;
-      const sweepYaw = Math.sin(phase) * 0.26;
-      const sweepPitch = Math.cos(phase * 1.35) * 0.08;
-      // Track rising construction seam from lower chassis (-0.28 rad) up to upper hull (+0.48 rad)
-      const seamPitch = (-0.28 + p * 0.76 + sweepPitch) * pitchSign;
-      // Pull arms slightly outward around the strider hull so torch tips ride the outer weld seam cleanly
-      const elbowFlex = (0.22 + 0.18 * Math.sin(phase * 0.9) - p * 0.12) * pitchSign;
-
-      arm.shoulder.rotation.set(0, sweepYaw * armBlend, seamPitch * armBlend);
-      arm.elbow.rotation.set(0, -sweepYaw * 0.45 * armBlend, elbowFlex * armBlend);
-
-      const flicker = 0.78 + 0.22 * Math.sin(elapsedSec * 33.0 + arm.index * 4.7);
-      arm.flash.visible = weldingActive;
-      arm.flash.scale.setScalar(0.22 * flicker);
-    }
+  rig: VanguardGantryBuildingRig,
+  active: boolean,
+  unitKind: number,
+  targetLiftLocal: number,
+  progress: number,
+  elapsedSec: number,
+  dt: number,
+): VanguardGantryRigState {
+  const desiredLift = active ? targetLiftLocal : 0.0;
+  const diff = desiredLift - rig.liftY;
+  const step = dt > 0 ? dt * GANTRY_LIFT_SPEED : Math.abs(diff);
+  if (Math.abs(diff) <= step) {
+    rig.liftY = desiredLift;
+  } else {
+    rig.liftY += Math.sign(diff) * step;
   }
+
+  // Raise overhead bridge only as high as needed to clear the unit being constructed
+  rig.bridgeLift.position.y = rig.bridgeBaseY + rig.liftY;
+
+  // Clear idle suspended railgun payload & calibration rings while bay is active or raised
+  const showIdle = !active && rig.liftY < 0.04;
+  for (const obj of rig.idlePayload) {
+    obj.visible = showIdle;
+  }
+
+  // Reset construction gate when training stops, switches unit kind, or begins a new unit
+  if (!active || unitKind !== rig.readyUnitKind || progress < rig.lastTrainProgress - 0.05) {
+    rig.readyUnitKind = active ? unitKind : -1;
+    rig.constructionStartProgress = -1;
+  }
+  rig.lastTrainProgress = active ? progress : 0;
+
+  const platformReady = active && rig.liftY >= targetLiftLocal - 0.02;
+  if (platformReady && rig.constructionStartProgress < 0) {
+    rig.constructionStartProgress = progress;
+  }
+
+  const effectiveProgress = !platformReady
+    ? 0
+    : THREE.MathUtils.clamp(
+        (progress - rig.constructionStartProgress) / Math.max(0.05, 1.0 - rig.constructionStartProgress),
+        0,
+        1,
+      );
+
+  const workTarget = platformReady ? 1.0 : 0.0;
+  const workRamp = dt > 0 ? Math.min(1.0, dt * 3.8) : 1.0;
+  rig.workBlend += (workTarget - rig.workBlend) * workRamp;
+  if (Math.abs(workTarget - rig.workBlend) < 0.002) rig.workBlend = workTarget;
+
+  // Articulate the 4 concept-art side-mounted robotic welding arms from their idle pose
+  const weldingActive = platformReady && effectiveProgress > 0.04 && effectiveProgress < 0.93;
+  const retractOut = effectiveProgress >= 0.91 ? Math.min(1.0, (effectiveProgress - 0.91) / 0.06) : 0.0;
+  const armBlend = rig.workBlend * (1.0 - retractOut);
+
+  for (const arm of rig.arms) {
+    const pitchSign = -arm.side; // +1 for left (-1), -1 for right (+1): rotates arm upward around Z
+    const phase = elapsedSec * 2.1 + arm.index * 1.55;
+    const sweepYaw = Math.sin(phase) * 0.26;
+    const sweepPitch = Math.cos(phase * 1.35) * 0.08;
+    // Track rising construction seam from lower chassis (-0.28 rad) up to upper hull (+0.48 rad)
+    const seamPitch = (-0.28 + effectiveProgress * 0.76 + sweepPitch) * pitchSign;
+    // Pull arms slightly outward around the strider hull so torch tips ride the outer weld seam cleanly
+    const elbowFlex = (0.22 + 0.18 * Math.sin(phase * 0.9) - effectiveProgress * 0.12) * pitchSign;
+
+    arm.shoulder.rotation.set(0, sweepYaw * armBlend, seamPitch * armBlend);
+    arm.elbow.rotation.set(0, -sweepYaw * 0.45 * armBlend, elbowFlex * armBlend);
+
+    const flicker = 0.78 + 0.22 * Math.sin(elapsedSec * 33.0 + arm.index * 4.7);
+    arm.flash.visible = weldingActive;
+    arm.flash.scale.setScalar(0.22 * flicker);
+  }
+
+  return { platformReady, effectiveProgress };
+}
 
 
 export function updateSingularityForgeRigs(
@@ -133,7 +182,6 @@ export function updateSingularityForgeRigs(
         rig.holdTimer = Math.max(0, rig.holdTimer - dt);
       }
 
-      let foundForgeUnit = false;
       let bestDistSq = Infinity;
       let exitUx = 0;
       let exitUy = 0;
@@ -143,17 +191,16 @@ export function updateSingularityForgeRigs(
         const team = Math.round(unitData[off + 1]);
         if (team !== b.team) continue;
         const ukind = Math.round(unitData[off + 2]);
+        if (ukind !== UnitKind.NaniteWeaver && ukind !== UnitKind.PrismObelisk && ukind !== UnitKind.SanctumWarden) continue;
         const ux = unitData[off + 3];
         const uy = unitData[off + 4];
         const urad = unitData[off + 12];
         const dx = ux - b.x;
         const dy = uy - b.y;
-        const maxR = b.radius + urad + 0.55;
+        const maxR = Math.max(0.1, b.radius + urad - 0.12);
         const d2 = dx * dx + dy * dy;
         if (d2 > maxR * maxR) continue;
-        const isForgeUnit = ukind === UnitKind.NaniteWeaver || ukind === UnitKind.SanctumWarden;
-        if ((isForgeUnit && !foundForgeUnit) || (isForgeUnit === foundForgeUnit && d2 < bestDistSq)) {
-          foundForgeUnit = isForgeUnit;
+        if (d2 < bestDistSq) {
           bestDistSq = d2;
           exitUx = dx;
           exitUy = dy;
@@ -173,6 +220,7 @@ export function updateSingularityForgeRigs(
       }
 
       const forging = training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
+      const forgingObelisk = forging && b.activeTrainKind === UnitKind.PrismObelisk;
       const wantOpen = !forging;
 
       const openRate = 2.4;
@@ -183,12 +231,28 @@ export function updateSingularityForgeRigs(
         rig.openBlend = Math.max(0, rig.openBlend - dt * closeRate);
       }
 
+      const obeliskRate = 2.8;
+      if (forgingObelisk) {
+        rig.obeliskBlend = Math.min(1, rig.obeliskBlend + dt * obeliskRate);
+      } else {
+        rig.obeliskBlend = Math.max(0, rig.obeliskBlend - dt * obeliskRate);
+      }
+
       const t = rig.openBlend * rig.openBlend * (3 - 2 * rig.openBlend);
       const active = 1 - t;
+      const obT = rig.obeliskBlend * rig.obeliskBlend * (3 - 2 * rig.obeliskBlend);
+      const gyroActive = active * (1 - obT);
+
+      if (obT > 0.001) {
+        rig.obeliskPhase += dt * 2.2;
+      } else if (rig.obeliskBlend <= 0) {
+        rig.obeliskPhase = 0;
+      }
+      const stackCenterY = 1.0 + Math.sin(rig.obeliskPhase) * 0.36;
 
       for (const ring of rig.rings) {
-        ring.orbitAngle += dt * ring.orbitSpeed * active;
-        ring.spinAngle += dt * ring.spinSpeed * active;
+        ring.orbitAngle += dt * ring.orbitSpeed * gyroActive;
+        ring.spinAngle += dt * ring.spinSpeed * gyroActive;
         _forgeQOrbit.setFromAxisAngle(_forgeUp, ring.orbitAngle);
         _forgeQSpin.setFromAxisAngle(ring.restNormal, ring.spinAngle);
         _forgeQActive.copy(_forgeQOrbit).multiply(_forgeQSpin);
@@ -198,7 +262,14 @@ export function updateSingularityForgeRigs(
         _forgeOpenNormal.set(-rig.exitDirLocal.x * s, c, -rig.exitDirLocal.z * s).normalize();
         _forgeQOpen.setFromUnitVectors(_forgeCurNormal, _forgeOpenNormal);
         _forgeQAlign.copy(_forgeQIdentity).slerp(_forgeQOpen, t);
-        ring.pivot.quaternion.copy(_forgeQAlign).multiply(_forgeQActive);
+        _forgeQFinal.copy(_forgeQAlign).multiply(_forgeQActive);
+        if (obT > 0) {
+          _forgeQFinal.slerp(ring.flatQuat, obT);
+          ring.pivot.position.y = THREE.MathUtils.lerp(ring.baseY, stackCenterY + ring.stackOffsetY, obT);
+        } else {
+          ring.pivot.position.y = ring.baseY;
+        }
+        ring.pivot.quaternion.copy(_forgeQFinal);
       }
 
       if (rig.lightning) {

@@ -24,6 +24,7 @@ fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
         BuildingKind::DropArmory | BuildingKind::GestationPolyp => {
             Fx::from_ratio(36, 100)
         }
+        BuildingKind::StriderGantry => Fx::ZERO,
         _ => Fx::from_ratio(16, 100),
     };
     radius.mul(frac)
@@ -80,9 +81,65 @@ pub fn choose_building_exit(
     resources: &[ResourceNode],
     map: &MapData,
 ) -> (Fx, Fx, Fx, Fx, i32) {
+    let exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+
+    // Strider Gantry support towers block +/-X (angles 0 / 2048). Units spawn centered
+    // on the bay pad facing the gantry axis and rotate out either adjacent open side (+/-Y)
+    // chosen from the rally point.
+    if building.kind == BuildingKind::StriderGantry {
+        let primary = if building.rally_set {
+            if building.rally_y >= building.y {
+                1024
+            } else {
+                3072
+            }
+        } else if building.y > Fx::ZERO {
+            3072
+        } else {
+            1024
+        };
+        let secondary = if primary == 1024 { 3072 } else { 1024 };
+        let candidates = [
+            primary,
+            secondary,
+            (primary + 256) & Fx::ANGLE_MASK,
+            (primary - 256) & Fx::ANGLE_MASK,
+            (secondary + 256) & Fx::ANGLE_MASK,
+            (secondary - 256) & Fx::ANGLE_MASK,
+        ];
+        let mut chosen = primary;
+        for angle in candidates {
+            let (sy, cx) = Fx::sin_cos(angle);
+            let ex = building.x.add(cx.mul(exit_dist));
+            let ey = building.y.add(sy.mul(exit_dist));
+            if exit_point_clear(
+                ex,
+                ey,
+                unit_radius,
+                building.id,
+                buildings,
+                obstacles,
+                resources,
+                map,
+            ) {
+                chosen = angle;
+                break;
+            }
+        }
+        let (sy, cx) = Fx::sin_cos(chosen);
+        let exit_x = building.x.add(cx.mul(exit_dist));
+        let exit_y = building.y.add(sy.mul(exit_dist));
+        return (
+            building.x,
+            building.y,
+            exit_x,
+            exit_y,
+            preferred_exit_angle(building.team),
+        );
+    }
+
     let preferred = preferred_exit_angle(building.team);
     let offsets = [0, 512, -512, 1024, -1024, 1536, -1536, 2048];
-    let exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
     let spawn_dist = bay_spawn_inset(building.kind, building.radius);
     let mut chosen = preferred;
     for off in offsets {

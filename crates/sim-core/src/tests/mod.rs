@@ -187,7 +187,7 @@ mod production;
             .unwrap();
         assert_eq!(hq.radius, Fx::from_ratio(262, 100));
         assert_eq!(armory.radius, Fx::from_ratio(152, 100));
-        assert_eq!(gantry.radius, Fx::from_ratio(168, 100));
+        assert_eq!(gantry.radius, Fx::from_ratio(210, 100));
         assert!(
             armory.radius.0 * 100 < hq.radius.0 * 60,
             "T1/T2 should be under 60% of HQ radius"
@@ -197,12 +197,12 @@ mod production;
             "T1/T2 should be over 58% of HQ radius"
         );
         assert!(
-            gantry.radius.0 * 100 < hq.radius.0 * 66,
-            "T3 should be under 66% of HQ radius"
+            gantry.radius.0 * 100 < hq.radius.0 * 81,
+            "Strider Gantry should be under 81% of HQ radius"
         );
         assert!(
-            gantry.radius.0 * 100 > hq.radius.0 * 64,
-            "T3 should be over 64% of HQ radius"
+            gantry.radius.0 * 100 > hq.radius.0 * 79,
+            "Strider Gantry should be over 79% of HQ radius"
         );
     }
 

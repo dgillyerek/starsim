@@ -95,22 +95,23 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     root.add(upperModel);
 
     if (isEmbeddedGantry) {
+      const bayScale = (options.bayRadius ?? 1.68) / 1.68;
       // Integrated Strider Gantry bay: keep the real rectangular steel grate floor visible!
       // Light up the recessed sub-deck pit underneath the 3D steel grating slats.
-      const underGrateGeo = new THREE.PlaneGeometry(1.86, 2.02);
+      const underGrateGeo = new THREE.PlaneGeometry(1.86 * bayScale, 2.02 * bayScale);
       localGeos.push(underGrateGeo);
       const underGrateMat = createUnderGrateGlowShader();
       localMats.push(underGrateMat);
       state.underGrateMat = underGrateMat;
       const underGrateMesh = new THREE.Mesh(underGrateGeo, underGrateMat);
       underGrateMesh.rotation.x = -Math.PI / 2;
-      underGrateMesh.position.y = -0.024;
+      underGrateMesh.position.y = -0.024 * bayScale;
       root.add(underGrateMesh);
 
       // Sleek rectangular bay perimeter progress strip hugging the real steel grate curb
-      const rectHalfX = 0.935;
-      const rectHalfZ = 1.025;
-      const rectProgGeo = new THREE.PlaneGeometry(rectHalfX * 2.0 + 0.14, rectHalfZ * 2.0 + 0.14);
+      const rectHalfX = 0.935 * bayScale;
+      const rectHalfZ = 1.025 * bayScale;
+      const rectProgGeo = new THREE.PlaneGeometry(rectHalfX * 2.0 + 0.14 * bayScale, rectHalfZ * 2.0 + 0.14 * bayScale);
       localGeos.push(rectProgGeo);
       const rectProgMat = createRectProgressStripShader(rectHalfX, rectHalfZ);
       localMats.push(rectProgMat);
@@ -132,15 +133,15 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       localMats.push(beaconGlowMat);
       const beaconSprites: THREE.Sprite[] = [];
       const cornerCoords: [number, number][] = [
-        [-0.983, -0.864],
-        [ 0.983, -0.864],
-        [-0.983,  0.864],
-        [ 0.983,  0.864],
+        [-0.983 * bayScale, -0.864 * bayScale],
+        [ 0.983 * bayScale, -0.864 * bayScale],
+        [-0.983 * bayScale,  0.864 * bayScale],
+        [ 0.983 * bayScale,  0.864 * bayScale],
       ];
       for (const [bx, bz] of cornerCoords) {
         const glow = new THREE.Sprite(beaconGlowMat);
-        glow.position.set(bx, 0.048, bz);
-        glow.scale.setScalar(0.26);
+        glow.position.set(bx, 0.048 * bayScale, bz);
+        glow.scale.setScalar(0.26 * bayScale);
         root.add(glow);
         beaconSprites.push(glow);
       }
@@ -152,7 +153,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       for (let i = 0; i < 5; i++) {
         const pip = new THREE.Mesh(cache.pipBoxGeo, pipMat);
         pip.scale.set(0.065, 0.020, 0.028);
-        pip.position.set((i - 2) * 0.11, 0.016, rectHalfZ + 0.045);
+        pip.position.set((i - 2) * 0.11 * bayScale, 0.016, rectHalfZ + 0.045 * bayScale);
         pip.visible = false;
         root.add(pip);
         state.queuePips.push(pip);

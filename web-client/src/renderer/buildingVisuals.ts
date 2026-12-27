@@ -13,6 +13,7 @@ import {
   type TrainBayStyle,
 } from '../unitConstructionVfx';
 import {
+  _forgeUp,
   BUILDING_TRAIN_BAYS,
   buildingHpBarWidth,
   buildingHpOffset,
@@ -40,6 +41,7 @@ import {
   createAxiomPylonCrystalLayers,
 } from './axiomCrystalFx';
 import {
+  computeGantryTargetLiftLocal,
   createHeroBounceLight,
   updateSingularityForgeRigs as runSingularityForgeRigs,
   updateVanguardGantryRig as runVanguardGantryRig,
@@ -140,15 +142,6 @@ export class BuildingManager {
   }
 
 
-  private updateVanguardGantryRig(
-    rig: VanguardGantryBuildingRig,
-    active: boolean,
-    progress: number,
-    elapsedSec: number,
-    dt: number,
-  ): void {
-    runVanguardGantryRig(rig, active, progress, elapsedSec, dt);
-  }
   private syncBuildingTrainPreview(
     vis: {
       root: THREE.Group;
@@ -173,8 +166,72 @@ export class BuildingManager {
     dt: number,
   ): void {
     const isActivelyTraining = active && trainKind >= 0;
+
     if (vis.gantryRig) {
-      this.updateVanguardGantryRig(vis.gantryRig, isActivelyTraining, trainProgress, elapsedSec, dt);
+      let targetLiftLocal = 0;
+      if (isActivelyTraining) {
+        if (!vis.trainPreview || vis.trainPreview.kind !== trainKind) {
+          if (vis.trainPreview) {
+            this.disposeTrainPreview(vis.trainPreview);
+            vis.trainPreview = undefined;
+          }
+          const created = this.createTrainPreview(trainKind, faction, bldgKind, team, bldgRadius);
+          if (created) {
+            vis.trainPreview = created;
+            vis.root.add(created.root);
+          }
+        }
+        if (vis.trainPreview) {
+          targetLiftLocal = computeGantryTargetLiftLocal(vis.trainPreview.modelHeight, bldgRadius);
+        }
+      }
+
+      const gantryState = runVanguardGantryRig(
+        vis.gantryRig,
+        isActivelyTraining,
+        trainKind,
+        targetLiftLocal,
+        trainProgress,
+        elapsedSec,
+        dt,
+      );
+
+      if (!isActivelyTraining) {
+        if (vis.trainPreview) {
+          this.disposeTrainPreview(vis.trainPreview);
+          vis.trainPreview = undefined;
+        }
+        return;
+      }
+
+      const preview = vis.trainPreview;
+      if (!preview) return;
+      preview.root.visible = gantryState.platformReady;
+      if (!gantryState.platformReady) {
+        return;
+      }
+
+      const bay = this.getTrainBayConfig(faction, bldgKind);
+      const facingDir = team === 0 ? 1 : -1;
+      const ox = bay.offset[0] * bldgRadius * facingDir;
+      const oy = bay.offset[1] * bldgRadius;
+      const oz = bay.offset[2] * bldgRadius * facingDir;
+      preview.root.position.set(ox, oy, oz);
+
+      updateUnitConstructionRig(preview, {
+        progress: gantryState.effectiveProgress,
+        queueLen,
+        elapsedSec,
+        dt,
+        worldBaseY: bldgZ + oy,
+        appearT: 1,
+        spawnSpark: (sx, sy, sz, col, count = 3) => {
+          this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+        },
+      });
+      void bldgX;
+      void bldgY;
+      return;
     }
 
     const isPit = bldgKind === BuildingKind.ChrysalisPit;
@@ -330,6 +387,7 @@ export class BuildingManager {
           openTiltDeg: number;
           spinSpeed: number;
           orbitSpeed: number;
+          stackOffsetY: number;
         }> = [
           {
             bodyName: 'AxiomForge_RingOuter',
@@ -338,6 +396,7 @@ export class BuildingManager {
             openTiltDeg: 26,
             spinSpeed: 0.42,
             orbitSpeed: 0.58,
+            stackOffsetY: -0.155,
           },
           {
             bodyName: 'AxiomForge_RingMid',
@@ -346,6 +405,7 @@ export class BuildingManager {
             openTiltDeg: 33,
             spinSpeed: -0.58,
             orbitSpeed: -0.76,
+            stackOffsetY: 0,
           },
           {
             bodyName: 'AxiomForge_RingInner',
@@ -354,6 +414,7 @@ export class BuildingManager {
             openTiltDeg: 40,
             spinSpeed: 0.74,
             orbitSpeed: 0.96,
+            stackOffsetY: 0.155,
           },
         ];
         const rings: AxiomForgeRingPivot[] = [];
@@ -380,6 +441,9 @@ export class BuildingManager {
             spinAngle: 0,
             orbitSpeed: spec.orbitSpeed,
             orbitAngle: 0,
+            baseY: ringCenter.y,
+            flatQuat: new THREE.Quaternion().setFromUnitVectors(spec.restNormal, _forgeUp),
+            stackOffsetY: spec.stackOffsetY,
           });
         }
         const lightning = model.getObjectByName('AxiomForge_Lightning') ?? undefined;
@@ -422,6 +486,8 @@ export class BuildingManager {
           openBlend: 1,
           exitDirLocal: new THREE.Vector3(1, 0, 0),
           holdTimer: 0,
+          obeliskBlend: 0,
+          obeliskPhase: 0,
         };
       }
       model.scale.setScalar(radius);
@@ -501,7 +567,11 @@ export class BuildingManager {
             bridgeBaseY: bridgeLift.position.y,
             idlePayload,
             arms,
-            liftT: 0,
+            liftY: 0,
+            workBlend: 0,
+            readyUnitKind: -1,
+            constructionStartProgress: -1,
+            lastTrainProgress: 0,
           };
         }
       } else if (modelKey === 'axiom_pylon') {

@@ -289,7 +289,11 @@ export interface VanguardGantryBuildingRig {
   bridgeBaseY: number;
   idlePayload: THREE.Object3D[];
   arms: VanguardGantryArmNode[];
-  liftT: number;
+  liftY: number;
+  workBlend: number;
+  readyUnitKind: number;
+  constructionStartProgress: number;
+  lastTrainProgress: number;
 }
 
 
@@ -301,6 +305,9 @@ export interface AxiomForgeRingPivot {
   spinAngle: number;
   orbitSpeed: number;
   orbitAngle: number;
+  baseY: number;
+  flatQuat: THREE.Quaternion;
+  stackOffsetY: number;
 }
 
 export interface AxiomForgeRig {
@@ -314,6 +321,8 @@ export interface AxiomForgeRig {
   openBlend: number;
   exitDirLocal: THREE.Vector3;
   holdTimer: number;
+  obeliskBlend: number;
+  obeliskPhase: number;
 }
 
 

@@ -4,8 +4,8 @@ use crate::pathfinding::FlowFieldCache;
 use crate::spatial::SpatialGrid;
 use crate::terrain::{resolve_cliff_collision, slide_tangential, terrain_height};
 use crate::types::{
-    AttackPhase, Building, Obstacle, Order, ResourceNode, TeamEconomy, TuningParams, Unit,
-    ARENA_HALF_H, ARENA_HALF_W, DT,
+    AttackPhase, Building, BuildingKind, Obstacle, Order, ResourceNode, TeamEconomy, TuningParams,
+    Unit, ARENA_HALF_H, ARENA_HALF_W, DT,
 };
 
 #[derive(Copy, Clone)]
@@ -55,6 +55,29 @@ fn push_out_of_circle(
     slide_tangential(prev_x, prev_y, nx, ny, rx, ry)
 }
 
+fn push_out_of_gantry_supports(
+    nx: Fx,
+    ny: Fx,
+    prev_x: Fx,
+    prev_y: Fx,
+    b: &Building,
+    radius: Fx,
+) -> (Fx, Fx) {
+    let support_off = b.radius.mul(Fx::from_ratio(76, 100));
+    let support_r = b.radius.mul(Fx::from_ratio(22, 100));
+    let min_r = support_r.add(radius);
+    let (sx, sy) = push_out_of_circle(nx, ny, prev_x, prev_y, b.x.sub(support_off), b.y, min_r);
+    push_out_of_circle(sx, sy, prev_x, prev_y, b.x.add(support_off), b.y, min_r)
+}
+
+fn push_out_of_gantry_supports_hard(nx: Fx, ny: Fx, b: &Building, radius: Fx) -> (Fx, Fx) {
+    let support_off = b.radius.mul(Fx::from_ratio(76, 100));
+    let support_r = b.radius.mul(Fx::from_ratio(22, 100));
+    let min_r = support_r.add(radius);
+    let (sx, sy) = push_out_of_circle_hard(nx, ny, b.x.sub(support_off), b.y, min_r);
+    push_out_of_circle_hard(sx, sy, b.x.add(support_off), b.y, min_r)
+}
+
 fn resolve_static_contacts(
     x: Fx,
     y: Fx,
@@ -84,6 +107,11 @@ fn resolve_static_contacts(
             continue;
         }
         if ignore_building_id == Some(b.id) {
+            if b.kind == BuildingKind::StriderGantry {
+                let (sx, sy) = push_out_of_gantry_supports(nx, ny, prev_x, prev_y, b, radius);
+                nx = sx;
+                ny = sy;
+            }
             continue;
         }
         let (sx, sy) = push_out_of_circle(nx, ny, prev_x, prev_y, b.x, b.y, b.radius.add(radius));
@@ -150,6 +178,9 @@ fn resolve_static_contacts(
                 continue;
             }
             if ignore_building_id == Some(b.id) {
+                if b.kind == BuildingKind::StriderGantry {
+                    (nx, ny) = push_out_of_gantry_supports_hard(nx, ny, b, radius);
+                }
                 continue;
             }
             (nx, ny) = push_out_of_circle_hard(nx, ny, b.x, b.y, b.radius.add(radius));
@@ -218,7 +249,7 @@ pub fn step_movement(
             .effective_speed_with_overdrive(overdrive)
             .mul(tuning.move_speed_scale);
 
-        let (desired_vx, desired_vy) = if intents[i].active && !locked_in_attack {
+        let (mut desired_vx, mut desired_vy) = if intents[i].active && !locked_in_attack {
             (
                 intents[i].dir_x.mul(scaled_speed),
                 intents[i].dir_y.mul(scaled_speed),
@@ -226,6 +257,18 @@ pub fn step_movement(
         } else {
             (Fx::ZERO, Fx::ZERO)
         };
+
+        if intents[i].active && !locked_in_attack && (desired_vx.0 != 0 || desired_vy.0 != 0) {
+            let target_angle = Fx::angle_from_vec(desired_vx, desired_vy);
+            let diff = Fx::angle_diff(u.facing, target_angle);
+            let step = diff.clamp(-stats.turn_per_tick, stats.turn_per_tick);
+            u.facing = (u.facing + step) & Fx::ANGLE_MASK;
+            // While exiting a production bay (e.g. Strider Gantry), turn in place before walking out.
+            if u.is_exiting_building() && diff.abs() > 384 {
+                desired_vx = Fx::ZERO;
+                desired_vy = Fx::ZERO;
+            }
+        }
 
         let accel_ticks = stats.accel_ticks.max(1);
         let base_alpha = Fx::from_ratio(1, accel_ticks).mul(tuning.accel_scale);
@@ -242,13 +285,6 @@ pub fn step_movement(
         } else {
             u.vx = u.vx.add(desired_vx.sub(u.vx).mul(alpha));
             u.vy = u.vy.add(desired_vy.sub(u.vy).mul(alpha));
-        }
-
-        if intents[i].active && !locked_in_attack && (desired_vx.0 != 0 || desired_vy.0 != 0) {
-            let target_angle = Fx::angle_from_vec(desired_vx, desired_vy);
-            let diff = Fx::angle_diff(u.facing, target_angle);
-            let step = diff.clamp(-stats.turn_per_tick, stats.turn_per_tick);
-            u.facing = (u.facing + step) & Fx::ANGLE_MASK;
         }
 
         let mut total_vx = u.vx;

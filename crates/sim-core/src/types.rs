@@ -55,7 +55,7 @@ pub enum UnitKind {
     Tessera = 4,
     NaniteWeaver = 5,
     RazorMite = 6,
-    /// T3 vertical tri-stave anti-armor focusing spire trained at the Chassis Compiler.
+    /// T3 vertical tri-stave anti-armor focusing spire trained at the Singularity Forge.
     PrismObelisk = 15,
     /// T3 floating hexagonal shield-petal Mesh-Link anchor trained at the Singularity Forge.
     SanctumWarden = 16,
@@ -207,7 +207,10 @@ impl UnitKind {
 
     /// T3 Singularity Forge combat constructs.
     pub const fn is_axiom_forge_unit(self) -> bool {
-        matches!(self, Self::NaniteWeaver | Self::SanctumWarden)
+        matches!(
+            self,
+            Self::NaniteWeaver | Self::PrismObelisk | Self::SanctumWarden
+        )
     }
 
     pub const fn cost(self) -> UnitCost {
@@ -767,9 +770,9 @@ pub enum BuildingKind {
     DropArmory = 3,
     /// Vanguard T3 production: Valkyrie Walker, Vulcan Siege Strider, Argus Faraday Strider.
     StriderGantry = 4,
-    /// Axiom production: Vector Drone, Tessera, Prism Obelisk.
+    /// Axiom T1/T2 production: Vector Drone + Tessera.
     ChassisCompiler = 5,
-    /// Axiom T3 production: Nanite Weaver, Sanctum Warden.
+    /// Axiom T3 production: Nanite Weaver, Prism Obelisk, Sanctum Warden.
     SingularityForge = 6,
     /// Xenovir T1/T2 production: Nyx Lasher + Vesper Slinger.
     GestationPolyp = 7,
@@ -946,7 +949,7 @@ impl BuildingKind {
                 max_shield: Fx::ZERO,
             },
             Self::StriderGantry => BuildingStats {
-                radius: Fx::from_ratio(168, 100),
+                radius: Fx::from_ratio(210, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },
