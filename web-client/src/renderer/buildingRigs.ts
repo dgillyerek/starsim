@@ -106,10 +106,10 @@ export function updateVanguardGantryRig(
   // Raise overhead bridge only as high as needed to clear the unit being constructed
   rig.bridgeLift.position.y = rig.bridgeBaseY + rig.liftY;
 
-  // Clear idle suspended railgun payload & calibration rings while bay is active or raised
-  const showIdle = !active && rig.liftY < 0.04;
+  // Keep the bay empty: hide the idle railgun, hoist cables, and calibration rings
+  // whether the gantry is waiting, constructing, or returning from a finished/cancelled queue.
   for (const obj of rig.idlePayload) {
-    obj.visible = showIdle;
+    obj.visible = false;
   }
 
   // Reset construction gate when training stops, switches unit kind, or begins a new unit

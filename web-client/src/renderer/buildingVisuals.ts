@@ -552,7 +552,10 @@ export class BuildingManager {
           const idlePayload: THREE.Object3D[] = [];
           for (const n of ['Hoist_Rig', 'Suspended_Payload', 'Holo_Calibration_Rings']) {
             const obj = model.getObjectByName(n);
-            if (obj) idlePayload.push(obj);
+            if (obj) {
+              obj.visible = false;
+              idlePayload.push(obj);
+            }
           }
           const arms: VanguardGantryArmNode[] = [];
           for (let i = 0; i < 4; i++) {
