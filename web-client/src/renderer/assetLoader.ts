@@ -15,14 +15,12 @@ import {
 } from './config';
 import { UnitKind } from '../simBridge';
 import type { AssetLoadTick, FileProgress } from './types';
-import type { VfxTextureCache } from './vfxTextures';
 import type { EnvironmentManager } from './environment';
 
 export class AssetLoader {
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly textures: VfxTextureCache;
   private readonly env: EnvironmentManager;
 
   readonly modelPrefabs = new Map<number, THREE.Group>();
@@ -54,19 +52,16 @@ export class AssetLoader {
     scene: THREE.Scene,
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
-    textures: VfxTextureCache,
     env: EnvironmentManager,
   ) {
     this.scene = scene;
     this.renderer = renderer;
     this.camera = camera;
-    this.textures = textures;
     this.env = env;
     this.scene.add(this.levelGroup);
   }
 
   private get skyReady(): Promise<void> { return this.env.skyReady; }
-  private get microWearMap(): THREE.CanvasTexture { return this.textures.microWearMap; }
   private get terrainPbr() { return this.env.terrainPbr; }
   private set terrainPbr(v) { this.env.terrainPbr = v; }
   private fbmPixel(x: number, y: number, seed: number): number { return this.env.fbmPixel(x, y, seed); }
@@ -852,10 +847,6 @@ export class AssetLoader {
         m.castShadow = m.name === 'Torso' || m.name === 'Chassis' || m.name === 'Cockpit' || m.name === 'Body' || m.name === 'Hull' || m.name === 'Bell';
         m.receiveShadow = true;
         if (m.material instanceof THREE.MeshStandardMaterial) {
-          if (m.material.emissiveIntensity === 0) {
-            m.material.bumpMap = this.microWearMap;
-            m.material.bumpScale = 0.018;
-          }
           this.calibrateLoadedPbrMaterial(m.material, 1.32);
           if (
             kind === UnitKind.NyxLasher ||

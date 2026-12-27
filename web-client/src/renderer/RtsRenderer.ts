@@ -106,7 +106,7 @@ export class RtsRenderer {
 
     this.textures = new VfxTextureCache();
     this.env = new EnvironmentManager(this.scene, this.renderer);
-    this.assets = new AssetLoader(this.scene, this.renderer, this.camera, this.textures, this.env);
+    this.assets = new AssetLoader(this.scene, this.renderer, this.camera, this.env);
     this.env.onToggleLevelGroup = (visible) => {
       this.assets.levelGroup.visible = visible;
     };
@@ -156,6 +156,16 @@ export class RtsRenderer {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.34, 1.22);
+    // Guard against NaN/Inf/FP16 overflow poisoning the bloom mip chain
+    this.bloomPass.materialHighPassFilter.fragmentShader =
+      this.bloomPass.materialHighPassFilter.fragmentShader.replace(
+        'vec4 texel = texture2D( tDiffuse, vUv );',
+        `vec4 texel = texture2D( tDiffuse, vUv );
+        texel.r = ( texel.r >= 0.0 && texel.r <= 65000.0 ) ? min( texel.r, 64.0 ) : 0.0;
+        texel.g = ( texel.g >= 0.0 && texel.g <= 65000.0 ) ? min( texel.g, 64.0 ) : 0.0;
+        texel.b = ( texel.b >= 0.0 && texel.b <= 65000.0 ) ? min( texel.b, 64.0 ) : 0.0;`,
+      );
+    this.bloomPass.materialHighPassFilter.needsUpdate = true;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 

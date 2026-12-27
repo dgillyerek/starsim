@@ -78,7 +78,8 @@ export function createAxiomHqCrystalLayers(crystalNode: THREE.Object3D, auraTex:
       varying vec3 vWorldPos;
       varying vec3 vLocalPos;
       void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 rawN = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+        vec3 N = dot(rawN, rawN) > 1e-12 ? normalize(rawN) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
         vec3 col = mix(uDeepColor, uMidColor, 0.25 + 0.60 * ndv);
@@ -130,7 +131,8 @@ export function createAxiomHqCrystalLayers(crystalNode: THREE.Object3D, auraTex:
       varying vec3 vCenterWorld;
       varying float vWorldScale;
       void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 rawN = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+        vec3 N = dot(rawN, rawN) > 1e-12 ? normalize(rawN) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float NdotV = clamp(abs(dot(N, V)), 0.0, 1.0);
         float NdotL = clamp(dot(N, uLightDir), 0.0, 1.0);
@@ -152,7 +154,7 @@ export function createAxiomHqCrystalLayers(crystalNode: THREE.Object3D, auraTex:
         body = mix(body, uCoreColor * uCoreBoost, clamp(coreMask * 0.92, 0.0, 0.92));
 
         vec3 d = fwidth(vBary);
-        vec3 sharpEdge = smoothstep(vec3(0.0), d * 1.35, vBary);
+        vec3 sharpEdge = smoothstep(vec3(0.0), max(d * 1.35, vec3(1e-5)), vBary);
         float ridgeSharp = 1.0 - min(min(sharpEdge.x, sharpEdge.y), sharpEdge.z);
         float frontWeight = smoothstep(0.25, 0.85, NdotV);
 
@@ -382,11 +384,12 @@ export function createAxiomPylonCrystalLayers(crystalNode: THREE.Object3D, auraT
       varying vec3 vBary;
       varying vec3 vWorldPos;
       void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 rawN = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+        vec3 N = dot(rawN, rawN) > 1e-12 ? normalize(rawN) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
         vec3 d = fwidth(vBary);
-        vec3 a3 = smoothstep(vec3(0.0), d * 1.4, vBary);
+        vec3 a3 = smoothstep(vec3(0.0), max(d * 1.4, vec3(1e-5)), vBary);
         float edge = 1.0 - min(min(a3.x, a3.y), a3.z);
         vec3 col = mix(uDeepColor, uMidColor, 0.30 + 0.55 * ndv);
         col = mix(col, uRidgeColor, edge * 0.45);
@@ -430,13 +433,14 @@ export function createAxiomPylonCrystalLayers(crystalNode: THREE.Object3D, auraT
       varying vec3 vWorldPos;
       varying vec3 vLocalPos;
       void main() {
-        vec3 N = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+        vec3 rawN = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+        vec3 N = dot(rawN, rawN) > 1e-12 ? normalize(rawN) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float fres = pow(1.0 - ndv, 2.0);
 
         vec3 d = fwidth(vBary);
-        vec3 a3 = smoothstep(vec3(0.0), d * 1.7, vBary);
+        vec3 a3 = smoothstep(vec3(0.0), max(d * 1.7, vec3(1e-5)), vBary);
         float ridge = 1.0 - min(min(a3.x, a3.y), a3.z);
 
         vec3 localV = V;

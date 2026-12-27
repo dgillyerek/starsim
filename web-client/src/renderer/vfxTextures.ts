@@ -18,15 +18,10 @@ export class VfxTextureCache {
   private vfxMyceliumTex?: THREE.CanvasTexture;
   private axiomHqCrystalAuraTex?: THREE.CanvasTexture;
   private axiomPylonCrystalAuraTex?: THREE.CanvasTexture;
-  microWearMap: THREE.CanvasTexture;
   plasmaSwirlTex?: THREE.CanvasTexture;
   acidPoolTex?: THREE.CanvasTexture;
   plasmaVaporTex?: THREE.CanvasTexture;
   resourceGlowTex = new Map<number, THREE.CanvasTexture>();
-
-  constructor() {
-    this.microWearMap = this.createMicroWearTexture();
-  }
 
   getAxiomHqCrystalAuraTex(): THREE.CanvasTexture {
     if (!this.axiomHqCrystalAuraTex) {
@@ -55,27 +50,6 @@ export class VfxTextureCache {
     const t = new THREE.CanvasTexture(cv);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
-  }
-
-  createMicroWearTexture(): THREE.CanvasTexture {
-    const size = 256;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d')!;
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, size, size);
-    const img = ctx.getImageData(0, 0, size, size);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const n = (Math.random() - 0.5) * 44;
-      const v = Math.max(0, Math.min(255, Math.round(128 + n)));
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(3, 3);
-    return tex;
   }
 
   createSoftShadowTexture(): THREE.CanvasTexture {
