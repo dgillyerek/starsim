@@ -387,7 +387,8 @@ export class BuildingManager {
           openTiltDeg: number;
           spinSpeed: number;
           orbitSpeed: number;
-          stackOffsetY: number;
+          obeliskInitVelY: number;
+          raiseStackOffsetY: number;
         }> = [
           {
             bodyName: 'AxiomForge_RingOuter',
@@ -396,7 +397,8 @@ export class BuildingManager {
             openTiltDeg: 26,
             spinSpeed: 0.42,
             orbitSpeed: 0.58,
-            stackOffsetY: -0.155,
+            obeliskInitVelY: 1.05,
+            raiseStackOffsetY: 0,
           },
           {
             bodyName: 'AxiomForge_RingMid',
@@ -405,7 +407,8 @@ export class BuildingManager {
             openTiltDeg: 33,
             spinSpeed: -0.58,
             orbitSpeed: -0.76,
-            stackOffsetY: 0,
+            obeliskInitVelY: -1.2,
+            raiseStackOffsetY: 0.13,
           },
           {
             bodyName: 'AxiomForge_RingInner',
@@ -414,7 +417,8 @@ export class BuildingManager {
             openTiltDeg: 40,
             spinSpeed: 0.74,
             orbitSpeed: 0.96,
-            stackOffsetY: 0.155,
+            obeliskInitVelY: 0.95,
+            raiseStackOffsetY: 0.26,
           },
         ];
         const rings: AxiomForgeRingPivot[] = [];
@@ -443,7 +447,10 @@ export class BuildingManager {
             orbitAngle: 0,
             baseY: ringCenter.y,
             flatQuat: new THREE.Quaternion().setFromUnitVectors(spec.restNormal, _forgeUp),
-            stackOffsetY: spec.stackOffsetY,
+            obeliskY: ringCenter.y,
+            obeliskVelY: spec.obeliskInitVelY,
+            obeliskInitVelY: spec.obeliskInitVelY,
+            raiseStackOffsetY: spec.raiseStackOffsetY,
           });
         }
         const lightning = model.getObjectByName('AxiomForge_Lightning') ?? undefined;
@@ -487,7 +494,10 @@ export class BuildingManager {
           exitDirLocal: new THREE.Vector3(1, 0, 0),
           holdTimer: 0,
           obeliskBlend: 0,
-          obeliskPhase: 0,
+          obeliskSimInit: false,
+          obeliskRaiseBlend: 0,
+          obeliskExitHold: 0,
+          obeliskHeightLocal: 1.55,
         };
       }
       model.scale.setScalar(radius);

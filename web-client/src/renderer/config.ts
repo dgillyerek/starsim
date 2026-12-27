@@ -262,6 +262,7 @@ export const _forgeQSpin = new THREE.Quaternion();
 export const _forgeQActive = new THREE.Quaternion();
 export const _forgeQOpen = new THREE.Quaternion();
 export const _forgeQAlign = new THREE.Quaternion();
+export const _forgeQFinal = new THREE.Quaternion();
 export const _forgeQIdentity = new THREE.Quaternion();
 
 export function buildingHpBarWidth(kind: number): number {

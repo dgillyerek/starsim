@@ -268,6 +268,10 @@ pub fn step_building_exits(
         if !units[i].alive || !units[i].is_exiting_building() {
             continue;
         }
+        if units[i].exit_wait_ticks > 0 {
+            units[i].exit_wait_ticks -= 1;
+            continue;
+        }
         if units[i].exit_ticks_left > 0 {
             units[i].exit_ticks_left -= 1;
         }

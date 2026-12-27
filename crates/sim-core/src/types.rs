@@ -1235,6 +1235,8 @@ pub struct Unit {
     pub exit_target_y: Fx,
     /// Remaining ticks before a stuck exit is force-cleared.
     pub exit_ticks_left: u16,
+    /// Ticks to wait inside the production bay before moving out (e.g. while Singularity Forge rings clear).
+    pub exit_wait_ticks: u16,
     /// Rally / gather / idle order applied once the unit clears the bay.
     pub pending_exit_order: Order,
     /// After emerging, auto-assign the nearest resource node (harvesters with no rally).
@@ -1300,6 +1302,7 @@ impl Unit {
             exit_target_x: x,
             exit_target_y: y,
             exit_ticks_left: 0,
+            exit_wait_ticks: 0,
             pending_exit_order: Order::Idle,
             pending_auto_gather: false,
         }
@@ -1313,6 +1316,7 @@ impl Unit {
     pub fn clear_building_exit(&mut self) {
         self.exiting_building_id = None;
         self.exit_ticks_left = 0;
+        self.exit_wait_ticks = 0;
         self.pending_exit_order = Order::Idle;
         self.pending_auto_gather = false;
     }

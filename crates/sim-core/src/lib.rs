@@ -611,6 +611,7 @@ impl Simulation {
             mix(u.exit_target_x.raw() as u32 as u64);
             mix(u.exit_target_y.raw() as u32 as u64);
             mix(u.exit_ticks_left as u64);
+            mix(u.exit_wait_ticks as u64);
             mix(order_hash(u.pending_exit_order));
             mix(u.pending_auto_gather as u64);
             mix(order_hash(u.order));

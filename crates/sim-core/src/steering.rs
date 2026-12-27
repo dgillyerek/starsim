@@ -263,8 +263,8 @@ pub fn step_movement(
             let diff = Fx::angle_diff(u.facing, target_angle);
             let step = diff.clamp(-stats.turn_per_tick, stats.turn_per_tick);
             u.facing = (u.facing + step) & Fx::ANGLE_MASK;
-            // While exiting a production bay (e.g. Strider Gantry), turn in place before walking out.
-            if u.is_exiting_building() && diff.abs() > 384 {
+            // While exiting a production bay (e.g. Strider Gantry or Singularity Forge), wait or turn in place before moving out.
+            if u.is_exiting_building() && (u.exit_wait_ticks > 0 || diff.abs() > 384) {
                 desired_vx = Fx::ZERO;
                 desired_vy = Fx::ZERO;
             }

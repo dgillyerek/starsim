@@ -307,7 +307,10 @@ export interface AxiomForgeRingPivot {
   orbitAngle: number;
   baseY: number;
   flatQuat: THREE.Quaternion;
-  stackOffsetY: number;
+  obeliskY: number;
+  obeliskVelY: number;
+  obeliskInitVelY: number;
+  raiseStackOffsetY: number;
 }
 
 export interface AxiomForgeRig {
@@ -322,7 +325,10 @@ export interface AxiomForgeRig {
   exitDirLocal: THREE.Vector3;
   holdTimer: number;
   obeliskBlend: number;
-  obeliskPhase: number;
+  obeliskSimInit: boolean;
+  obeliskRaiseBlend: number;
+  obeliskExitHold: number;
+  obeliskHeightLocal: number;
 }
 
 

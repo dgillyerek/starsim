@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BuildingKind, Faction, UNIT_STRIDE, UnitKind } from '../simBridge';
 import {
+  BUILDING_TRAIN_BAYS,
   _forgeCurNormal,
   _forgeOpenNormal,
   _forgeQActive,
@@ -172,8 +173,13 @@ export function updateSingularityForgeRigs(
 ): void {
     for (const b of lastBuildings.values()) {
       if (b.kind !== BuildingKind.SingularityForge) continue;
-      const rig = buildingVisuals.get(b.id)?.forgeRig;
+      const vis = buildingVisuals.get(b.id);
+      const rig = vis?.forgeRig;
       if (!rig) continue;
+
+      if (vis?.trainPreview && vis.trainPreview.kind === UnitKind.PrismObelisk) {
+        rig.obeliskHeightLocal = vis.trainPreview.modelHeight / Math.max(0.01, b.radius);
+      }
 
       const constructing = b.constructProgress < 0.999;
       const training = !constructing && b.queueLen > 0;
@@ -186,6 +192,7 @@ export function updateSingularityForgeRigs(
       let exitUx = 0;
       let exitUy = 0;
       let hasExitUnit = false;
+      let hasExitObelisk = false;
       for (let i = 0; i < unitCount; i++) {
         const off = i * UNIT_STRIDE;
         const team = Math.round(unitData[off + 1]);
@@ -200,6 +207,9 @@ export function updateSingularityForgeRigs(
         const maxR = Math.max(0.1, b.radius + urad - 0.12);
         const d2 = dx * dx + dy * dy;
         if (d2 > maxR * maxR) continue;
+        if (ukind === UnitKind.PrismObelisk) {
+          hasExitObelisk = true;
+        }
         if (d2 < bestDistSq) {
           bestDistSq = d2;
           exitUx = dx;
@@ -219,8 +229,19 @@ export function updateSingularityForgeRigs(
         rig.exitDirLocal.lerp(_forgeTargetDir, Math.min(1, dt * 2.5)).normalize();
       }
 
-      const forging = training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
-      const forgingObelisk = forging && b.activeTrainKind === UnitKind.PrismObelisk;
+      const trainingObelisk = training && b.activeTrainKind === UnitKind.PrismObelisk;
+      const forging = trainingObelisk
+        ? rig.holdTimer <= 0 && !hasExitUnit
+        : training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
+      const forgingObelisk = forging && trainingObelisk;
+      if (hasExitObelisk) {
+        rig.obeliskExitHold = Math.max(rig.obeliskExitHold, 0.15);
+      }
+      if (rig.obeliskExitHold > 0 && !hasExitObelisk) {
+        rig.obeliskExitHold = Math.max(0, rig.obeliskExitHold - dt);
+      }
+      const raisingForObelisk = hasExitObelisk || (rig.obeliskExitHold > 0 && !forging);
+      const wantObeliskFlat = forgingObelisk || raisingForObelisk;
       const wantOpen = !forging;
 
       const openRate = 2.4;
@@ -232,23 +253,80 @@ export function updateSingularityForgeRigs(
       }
 
       const obeliskRate = 2.8;
-      if (forgingObelisk) {
+      if (wantObeliskFlat) {
         rig.obeliskBlend = Math.min(1, rig.obeliskBlend + dt * obeliskRate);
       } else {
         rig.obeliskBlend = Math.max(0, rig.obeliskBlend - dt * obeliskRate);
       }
 
+      if (raisingForObelisk) {
+        rig.obeliskRaiseBlend = Math.min(1, rig.obeliskRaiseBlend + dt * 2.4);
+      } else if (forgingObelisk) {
+        rig.obeliskRaiseBlend = Math.max(0, rig.obeliskRaiseBlend - dt * 2.4);
+      } else if (rig.obeliskBlend <= 0.001) {
+        rig.obeliskRaiseBlend = 0;
+      }
+
       const t = rig.openBlend * rig.openBlend * (3 - 2 * rig.openBlend);
       const active = 1 - t;
       const obT = rig.obeliskBlend * rig.obeliskBlend * (3 - 2 * rig.obeliskBlend);
+      const raiseT = rig.obeliskRaiseBlend * rig.obeliskRaiseBlend * (3 - 2 * rig.obeliskRaiseBlend);
       const gyroActive = active * (1 - obT);
 
-      if (obT > 0.001) {
-        rig.obeliskPhase += dt * 2.2;
-      } else if (rig.obeliskBlend <= 0) {
-        rig.obeliskPhase = 0;
+      const MIN_RING_GAP = 0.13;
+      const platformY = BUILDING_TRAIN_BAYS.axiom_forge.offset[1];
+      const minY = platformY + 0.07;
+      const maxY = platformY + rig.obeliskHeightLocal;
+      const ringCount = rig.rings.length;
+      const effectiveMaxY = Math.max(minY + MIN_RING_GAP * Math.max(0, ringCount - 1) + 0.05, maxY);
+      const clearBottomY = maxY + 0.14;
+
+      if (rig.obeliskBlend <= 0) {
+        rig.obeliskSimInit = false;
+      } else if (obT > 0.001) {
+        if (!rig.obeliskSimInit) {
+          const span = effectiveMaxY - minY;
+          for (let i = 0; i < ringCount; i++) {
+            const frac = ringCount > 1 ? (i + 0.5) / ringCount : 0.5;
+            const lo = minY + i * MIN_RING_GAP;
+            const hi = effectiveMaxY - (ringCount - 1 - i) * MIN_RING_GAP;
+            rig.rings[i].obeliskY = THREE.MathUtils.clamp(minY + frac * span, lo, hi);
+            rig.rings[i].obeliskVelY = rig.rings[i].obeliskInitVelY;
+          }
+          rig.obeliskSimInit = true;
+        }
+        if (raiseT < 0.99) {
+          const simDt = Math.min(dt, 0.05) * (1 - raiseT);
+          for (const ring of rig.rings) {
+            ring.obeliskY += ring.obeliskVelY * simDt;
+          }
+          for (let pass = 0; pass < 2; pass++) {
+            for (let i = 0; i < ringCount - 1; i++) {
+              const lower = rig.rings[i];
+              const upper = rig.rings[i + 1];
+              const overlap = lower.obeliskY + MIN_RING_GAP - upper.obeliskY;
+              if (overlap > 0) {
+                lower.obeliskY -= overlap * 0.5;
+                upper.obeliskY += overlap * 0.5;
+                lower.obeliskVelY = -Math.abs(lower.obeliskVelY);
+                upper.obeliskVelY = Math.abs(upper.obeliskVelY);
+              }
+            }
+            for (let i = 0; i < ringCount; i++) {
+              const ring = rig.rings[i];
+              const lo = minY + i * MIN_RING_GAP;
+              const hi = effectiveMaxY - (ringCount - 1 - i) * MIN_RING_GAP;
+              if (ring.obeliskY < lo) {
+                ring.obeliskY = lo;
+                ring.obeliskVelY = Math.abs(ring.obeliskVelY);
+              } else if (ring.obeliskY > hi) {
+                ring.obeliskY = hi;
+                ring.obeliskVelY = -Math.abs(ring.obeliskVelY);
+              }
+            }
+          }
+        }
       }
-      const stackCenterY = 1.0 + Math.sin(rig.obeliskPhase) * 0.36;
 
       for (const ring of rig.rings) {
         ring.orbitAngle += dt * ring.orbitSpeed * gyroActive;
@@ -264,8 +342,10 @@ export function updateSingularityForgeRigs(
         _forgeQAlign.copy(_forgeQIdentity).slerp(_forgeQOpen, t);
         _forgeQFinal.copy(_forgeQAlign).multiply(_forgeQActive);
         if (obT > 0) {
+          const raisedY = clearBottomY + ring.raiseStackOffsetY;
+          const targetY = THREE.MathUtils.lerp(ring.obeliskY, raisedY, raiseT);
           _forgeQFinal.slerp(ring.flatQuat, obT);
-          ring.pivot.position.y = THREE.MathUtils.lerp(ring.baseY, stackCenterY + ring.stackOffsetY, obT);
+          ring.pivot.position.y = THREE.MathUtils.lerp(ring.baseY, targetY, obT);
         } else {
           ring.pivot.position.y = ring.baseY;
         }

@@ -927,6 +927,7 @@ pub fn step_economy(
         Fx,
         i32,
         u32,
+        BuildingKind,
         Fx,
         Fx,
         Option<(bool, Fx, Fx, Option<u32>)>,
@@ -1127,6 +1128,7 @@ pub fn step_economy(
                                 map,
                             );
                             let building_id = buildings[bi].id;
+                            let building_kind = buildings[bi].kind;
                             let rally = Some((
                                 buildings[bi].rally_set,
                                 buildings[bi].rally_x,
@@ -1140,6 +1142,7 @@ pub fn step_economy(
                                 sy,
                                 facing,
                                 building_id,
+                                building_kind,
                                 exit_x,
                                 exit_y,
                                 rally,
@@ -1154,7 +1157,10 @@ pub fn step_economy(
     }
 
     // 4. Spawn newly trained units inside the bay; rally / gather waits until they emerge.
-    for (team, kind, sx, sy, facing, building_id, exit_x, exit_y, rally) in trained_spawns {
+    const FORGE_OBELISK_EXIT_WAIT_TICKS: u16 = 36;
+    for (team, kind, sx, sy, facing, building_id, building_kind, exit_x, exit_y, rally) in
+        trained_spawns
+    {
         let sz = terrain_height(sx, sy);
         let id = *next_unit_id;
         *next_unit_id = next_unit_id.wrapping_add(1);
@@ -1162,7 +1168,12 @@ pub fn step_economy(
         u.exiting_building_id = Some(building_id);
         u.exit_target_x = exit_x;
         u.exit_target_y = exit_y;
-        u.exit_ticks_left = BUILDING_EXIT_TIMEOUT_TICKS;
+        if building_kind == BuildingKind::SingularityForge && kind == UnitKind::PrismObelisk {
+            u.exit_wait_ticks = FORGE_OBELISK_EXIT_WAIT_TICKS;
+            u.exit_ticks_left = BUILDING_EXIT_TIMEOUT_TICKS + FORGE_OBELISK_EXIT_WAIT_TICKS;
+        } else {
+            u.exit_ticks_left = BUILDING_EXIT_TIMEOUT_TICKS;
+        }
         u.order = Order::Move {
             x: exit_x,
             y: exit_y,
