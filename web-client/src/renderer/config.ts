@@ -254,6 +254,7 @@ export function isAxiomForgeFxMesh(mesh: THREE.Mesh): boolean {
 
 
 export const _forgeUp = new THREE.Vector3(0, 1, 0);
+export const _forgeAxisZ = new THREE.Vector3(0, 0, 1);
 export const _forgeCurNormal = new THREE.Vector3();
 export const _forgeOpenNormal = new THREE.Vector3();
 export const _forgeTargetDir = new THREE.Vector3();
@@ -264,6 +265,10 @@ export const _forgeQOpen = new THREE.Quaternion();
 export const _forgeQAlign = new THREE.Quaternion();
 export const _forgeQFinal = new THREE.Quaternion();
 export const _forgeQIdentity = new THREE.Quaternion();
+export const _forgeQWardenSpin = new THREE.Quaternion();
+export const _forgeQWardenTilt = new THREE.Quaternion();
+export const _forgeQWardenYaw = new THREE.Quaternion();
+export const _forgeQWarden = new THREE.Quaternion();
 
 export function buildingHpBarWidth(kind: number): number {
   if (kind === BuildingKind.CommandHQ) return 62;

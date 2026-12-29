@@ -4,6 +4,7 @@ import {
   BuildingKind,
   Faction,
   TRAIN_QUEUE_CAP,
+  UnitKind,
 } from '../simBridge';
 import {
   createUnitConstructionRig,
@@ -143,6 +144,7 @@ export class BuildingManager {
       root: THREE.Group;
       trainPreview?: BuildingTrainPreview;
       gantryRig?: VanguardGantryBuildingRig;
+      forgeRig?: AxiomForgeRig;
       pitBlend?: number;
       pitHoldKind?: number;
       pitHoldProgress?: number;
@@ -278,15 +280,57 @@ export class BuildingManager {
       vis.root.add(created.root);
     }
 
+    if (vis.forgeRig) {
+      if (!isActivelyTraining || trainKind !== UnitKind.SanctumWarden) {
+        vis.forgeRig.wardenReadyUnitKind = -1;
+        vis.forgeRig.wardenConstructionStartProgress = -1;
+        vis.forgeRig.wardenLastTrainProgress = 0;
+      } else {
+        if (
+          trainKind !== vis.forgeRig.wardenReadyUnitKind ||
+          trainProgress < vis.forgeRig.wardenLastTrainProgress - 0.05
+        ) {
+          vis.forgeRig.wardenReadyUnitKind = trainKind;
+          vis.forgeRig.wardenConstructionStartProgress = -1;
+        }
+        vis.forgeRig.wardenLastTrainProgress = trainProgress;
+        const ringsInPosition =
+          vis.forgeRig.wardenBlend >= 0.99 && vis.forgeRig.wardenRaiseBlend <= 0.02;
+        if (ringsInPosition && vis.forgeRig.wardenConstructionStartProgress < 0) {
+          vis.forgeRig.wardenConstructionStartProgress = trainProgress;
+        }
+        if (vis.forgeRig.wardenConstructionStartProgress < 0) {
+          if (vis.trainPreview) {
+            vis.trainPreview.root.visible = false;
+          }
+          return;
+        }
+      }
+    }
+
     const preview = vis.trainPreview;
+    preview.root.visible = true;
     const facingDir = team === 0 ? 1 : -1;
     const ox = bay.offset[0] * bldgRadius * facingDir;
     const oy = bay.offset[1] * bldgRadius;
     const oz = bay.offset[2] * bldgRadius * facingDir;
     preview.root.position.set(ox, oy, oz);
 
+    const effectivePreviewProgress =
+      vis.forgeRig &&
+      isActivelyTraining &&
+      trainKind === UnitKind.SanctumWarden &&
+      vis.forgeRig.wardenConstructionStartProgress >= 0
+        ? THREE.MathUtils.clamp(
+            (previewProgress - vis.forgeRig.wardenConstructionStartProgress) /
+              Math.max(0.05, 1.0 - vis.forgeRig.wardenConstructionStartProgress),
+            0,
+            1,
+          )
+        : previewProgress;
+
     updateUnitConstructionRig(preview, {
-      progress: previewProgress,
+      progress: effectivePreviewProgress,
       queueLen,
       elapsedSec,
       dt,
@@ -445,6 +489,7 @@ export class BuildingManager {
             obeliskVelY: spec.obeliskInitVelY,
             obeliskInitVelY: spec.obeliskInitVelY,
             raiseStackOffsetY: spec.raiseStackOffsetY,
+            wardenSpinAngle: 0,
           });
         }
         const lightning = model.getObjectByName('AxiomForge_Lightning') ?? undefined;
@@ -493,6 +538,14 @@ export class BuildingManager {
           obeliskRaiseBlend: 0,
           obeliskExitHold: 0,
           obeliskHeightLocal: 1.55,
+          wardenBlend: 0,
+          wardenRaiseBlend: 0,
+          wardenExitHold: 0,
+          wardenOrbitYaw: 0,
+          wardenPulsePhase: 0,
+          wardenReadyUnitKind: -1,
+          wardenConstructionStartProgress: -1,
+          wardenLastTrainProgress: 0,
         };
       }
       model.scale.setScalar(radius);

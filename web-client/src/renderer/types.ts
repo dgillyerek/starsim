@@ -311,6 +311,7 @@ export interface AxiomForgeRingPivot {
   obeliskVelY: number;
   obeliskInitVelY: number;
   raiseStackOffsetY: number;
+  wardenSpinAngle: number;
 }
 
 export interface AxiomForgeRig {
@@ -330,6 +331,14 @@ export interface AxiomForgeRig {
   obeliskRaiseBlend: number;
   obeliskExitHold: number;
   obeliskHeightLocal: number;
+  wardenBlend: number;
+  wardenRaiseBlend: number;
+  wardenExitHold: number;
+  wardenOrbitYaw: number;
+  wardenPulsePhase: number;
+  wardenReadyUnitKind: number;
+  wardenConstructionStartProgress: number;
+  wardenLastTrainProgress: number;
 }
 
 
