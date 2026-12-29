@@ -771,11 +771,13 @@ export class RtsInput {
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
     const radius =
-      this.placingBuildingKind === BuildingKind.StriderGantry ||
-      this.placingBuildingKind === BuildingKind.SingularityForge ||
-      this.placingBuildingKind === BuildingKind.ChrysalisPit
-        ? 1.68
-        : 1.52;
+      this.placingBuildingKind === BuildingKind.DropArmory
+        ? 5.62
+        : this.placingBuildingKind === BuildingKind.StriderGantry ||
+            this.placingBuildingKind === BuildingKind.SingularityForge ||
+            this.placingBuildingKind === BuildingKind.ChrysalisPit
+          ? 1.68
+          : 1.52;
     this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
   }
 

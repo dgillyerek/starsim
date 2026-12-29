@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type TrainBayStyle = 'gantry' | 'hologram' | 'cocoon';
+export type TrainBayStyle = 'gantry' | 'hologram' | 'cocoon' | 'drop_pod';
 
 export interface UnitConstructionRigOptions {
   unitKind: number;
@@ -22,6 +22,37 @@ export interface UnitConstructionUpdateParams {
   dt: number;
   worldBaseY: number;
   spawnSpark?: (x: number, y: number, z: number, color: number, count?: number) => void;
+  spawnSparkBurst?: (
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    count: number,
+    speed: number,
+    gravity: number,
+    scale?: number,
+  ) => void;
+  spawnFlash?: (
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    startScale: number,
+    endScale: number,
+    dur: number,
+  ) => void;
+  spawnSmoke?: (
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    startScale: number,
+    endScale: number,
+    dur: number,
+    rise: number,
+  ) => void;
+  bayRadius?: number;
+  facingDir?: number;
   /** 0 = fully retracted/idle, 1 = fully emerged. Used by Chrysalis Pit so construction VFX can ease in and out. */
   appearT?: number;
 }
@@ -101,6 +132,19 @@ export interface RigInternalState {
   pitTendrilOrbs?: THREE.Mesh[];
   pitTendrilOrbMats?: THREE.MeshStandardMaterial[];
   pitBubbleGlow?: THREE.Sprite;
+  // Vanguard Drop Armory orbital pod
+  bayRadius?: number;
+  facingDir?: number;
+  dropPodCenterX?: number;
+  dropPodCenterZ?: number;
+  dropPodRoot?: THREE.Group;
+  dropPodHeatMat?: THREE.MeshStandardMaterial;
+  dropPodFlame?: THREE.Mesh;
+  orbitalBeam?: THREE.Mesh;
+  orbitalRings?: THREE.Mesh[];
+  roofBeacons?: THREE.Sprite[];
+  bayGlow?: THREE.Sprite;
+  podImpactFired?: boolean;
   localGeos: THREE.BufferGeometry[];
   localMats: THREE.Material[];
 }

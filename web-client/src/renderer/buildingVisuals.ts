@@ -9,6 +9,7 @@ import {
   createUnitConstructionRig,
   createVanguardWeldFlashSprite,
   disposeUnitConstructionRig,
+  DROP_ARMORY_RAMP_Y,
   updateUnitConstructionRig,
   type TrainBayStyle,
 } from '../constructionVfx';
@@ -221,8 +222,19 @@ export class BuildingManager {
         dt,
         worldBaseY: bldgZ + oy,
         appearT: 1,
+        bayRadius: bldgRadius,
+        facingDir,
         spawnSpark: (sx, sy, sz, col, count = 3) => {
           this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+        },
+        spawnSparkBurst: (sx, sy, sz, col, count, speed, gravity, scale = 1) => {
+          this.spawnSparkBurst(sx, sy, sz, col, count, speed, gravity, scale);
+        },
+        spawnFlash: (sx, sy, sz, col, startScale, endScale, dur) => {
+          this.vfx.spawnFlashSprite(sx, sy, sz, col, startScale, endScale, dur);
+        },
+        spawnSmoke: (sx, sy, sz, col, startScale, endScale, dur, rise) => {
+          this.vfx.spawnSmokePuff(sx, sy, sz, col, startScale, endScale, dur, rise);
         },
       });
       void bldgX;
@@ -280,9 +292,10 @@ export class BuildingManager {
 
     const preview = vis.trainPreview;
     const facingDir = team === 0 ? 1 : -1;
-    const ox = bay.offset[0] * bldgRadius * facingDir;
-    const oy = bay.offset[1] * bldgRadius;
-    const oz = bay.offset[2] * bldgRadius * facingDir;
+    const dropPod = bay.style === 'drop_pod';
+    const ox = dropPod ? 0 : bay.offset[0] * bldgRadius * facingDir;
+    const oy = dropPod ? 0 : bay.offset[1] * bldgRadius;
+    const oz = dropPod ? 0 : bay.offset[2] * bldgRadius * facingDir;
     preview.root.position.set(ox, oy, oz);
 
     updateUnitConstructionRig(preview, {
@@ -292,8 +305,19 @@ export class BuildingManager {
       dt,
       worldBaseY: bldgZ + oy,
       appearT: isPit ? (vis.pitBlend ?? 0) : 1,
+      bayRadius: bldgRadius,
+      facingDir,
       spawnSpark: (sx, sy, sz, col, count = 3) => {
         this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+      },
+      spawnSparkBurst: (sx, sy, sz, col, count, speed, gravity, scale = 1) => {
+        this.spawnSparkBurst(sx, sy, sz, col, count, speed, gravity, scale);
+      },
+      spawnFlash: (sx, sy, sz, col, startScale, endScale, dur) => {
+        this.vfx.spawnFlashSprite(sx, sy, sz, col, startScale, endScale, dur);
+      },
+      spawnSmoke: (sx, sy, sz, col, startScale, endScale, dur, rise) => {
+        this.vfx.spawnSmokePuff(sx, sy, sz, col, startScale, endScale, dur, rise);
       },
     });
     void bldgX;
@@ -731,7 +755,8 @@ export class BuildingManager {
       const d = Math.hypot(x - b.x, y - b.y);
       if (d >= b.radius) continue;
       const t = d / Math.max(0.001, b.radius);
-      lift = Math.max(lift, bay.offset[1] * (1 - t));
+      const ramp = bay.style === 'drop_pod' ? DROP_ARMORY_RAMP_Y * b.radius : bay.offset[1];
+      lift = Math.max(lift, ramp * (1 - t));
     }
     return lift;
   }

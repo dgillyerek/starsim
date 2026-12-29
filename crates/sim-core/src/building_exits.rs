@@ -21,9 +21,8 @@ fn preferred_exit_angle(team: u8) -> i32 {
 fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
     let frac = match kind {
         BuildingKind::CommandHQ => Fx::from_ratio(56, 100),
-        BuildingKind::DropArmory | BuildingKind::GestationPolyp => {
-            Fx::from_ratio(36, 100)
-        }
+        BuildingKind::DropArmory => Fx::from_ratio(80, 100),
+        BuildingKind::GestationPolyp => Fx::from_ratio(36, 100),
         BuildingKind::StriderGantry => Fx::ZERO,
         _ => Fx::from_ratio(16, 100),
     };
@@ -166,9 +165,21 @@ pub fn choose_building_exit(
     }
     let (sy, cx) = Fx::sin_cos(chosen);
     let spawn_x = building.x.add(cx.mul(spawn_dist));
-    let spawn_y = building.y.add(sy.mul(spawn_dist));
+    let mut spawn_y = building.y.add(sy.mul(spawn_dist));
     let exit_x = building.x.add(cx.mul(exit_dist));
-    let exit_y = building.y.add(sy.mul(exit_dist));
+    let mut exit_y = building.y.add(sy.mul(exit_dist));
+    // Drop Armory doorway sits slightly off the building centerline (GLB z = -0.10).
+    // Team 1 is mirrored, so the lateral shift flips with facing.
+    if building.kind == BuildingKind::DropArmory && chosen == preferred {
+        let door_lat = building.radius.mul(Fx::from_ratio(10, 100));
+        let lat = if building.team == 0 {
+            Fx::ZERO.sub(door_lat)
+        } else {
+            door_lat
+        };
+        spawn_y = spawn_y.add(lat);
+        exit_y = exit_y.add(lat);
+    }
     (spawn_x, spawn_y, exit_x, exit_y, chosen)
 }
 

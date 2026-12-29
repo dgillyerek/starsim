@@ -9,8 +9,16 @@ import type {
 } from './types';
 import { getSharedCache } from './sharedAssets';
 import { buildVanguardGantryRig, updateVanguardGantryRig } from './vanguardGantry';
+import { buildVanguardDropPodRig, updateVanguardDropPodRig } from './vanguardDropPod';
 import { buildAxiomHologramRig, updateAxiomHologramRig } from './axiomHologram';
 import { buildXenovirCocoonRig, updateXenovirCocoonRig } from './xenovirCocoon';
+
+export {
+  DROP_ARMORY_DOOR_Z,
+  DROP_ARMORY_EXIT_START_FRAC,
+  DROP_ARMORY_RAMP_Y,
+  DROP_ARMORY_SPAWN_FRAC,
+} from './vanguardDropPod';
 
 export type {
   TrainBayStyle,
@@ -43,6 +51,15 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
   solidModel.userData._fullScale = s;
   solidModel.position.y = baseModelY;
   solidModel.rotation.y = team === 0 ? 0 : Math.PI;
+  const rawCenterX = ((rawBox.min.x + rawBox.max.x) * 0.5) * s;
+  const rawCenterZ = ((rawBox.min.z + rawBox.max.z) * 0.5) * s;
+  // Position is applied in parent space after the model's yaw, so team 1's PI turn flips the recenter.
+  const dropPodCenterX = style === 'drop_pod' ? (team === 0 ? -rawCenterX : rawCenterX) : 0;
+  const dropPodCenterZ = style === 'drop_pod' ? (team === 0 ? -rawCenterZ : rawCenterZ) : 0;
+  if (style === 'drop_pod') {
+    solidModel.position.x = dropPodCenterX;
+    solidModel.position.z = dropPodCenterZ;
+  }
   solidModel.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
@@ -68,6 +85,10 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     upperClipPlane,
     queuePips: [],
     sparkTimer: 0,
+    bayRadius: options.bayRadius,
+    facingDir: team === 0 ? 1 : -1,
+    dropPodCenterX,
+    dropPodCenterZ,
     localGeos,
     localMats,
   };
@@ -94,6 +115,8 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     buildVanguardGantryRig(ctx);
   } else if (style === 'hologram') {
     buildAxiomHologramRig(ctx);
+  } else if (style === 'drop_pod') {
+    buildVanguardDropPodRig(ctx);
   } else {
     buildXenovirCocoonRig(ctx);
   }
@@ -129,6 +152,8 @@ export function updateUnitConstructionRig(
     updateVanguardGantryRig(rig, params);
   } else if (rig.style === 'hologram') {
     updateAxiomHologramRig(rig, params);
+  } else if (rig.style === 'drop_pod') {
+    updateVanguardDropPodRig(rig, params);
   } else {
     updateXenovirCocoonRig(rig, params);
   }

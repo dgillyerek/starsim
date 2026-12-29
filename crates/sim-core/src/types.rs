@@ -943,7 +943,7 @@ impl BuildingKind {
                 max_shield: Fx::ZERO,
             },
             Self::DropArmory => BuildingStats {
-                radius: Fx::from_ratio(152, 100),
+                radius: Fx::from_ratio(562, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
             },
