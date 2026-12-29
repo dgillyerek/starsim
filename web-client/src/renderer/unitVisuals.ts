@@ -82,7 +82,7 @@ export class UnitManager {
     return this.cameraCtrl.worldToScreen(wx, wy, wz);
   }
 
-  private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
+  private createUnitVisual(team: number, kind: number, radius: number, initialHealth: number): UnitVisual {
     const root = new THREE.Group();
     const modelRoot = new THREE.Group();
     root.add(modelRoot);
@@ -306,7 +306,7 @@ export class UnitManager {
       flashTargets,
       flashRestoreMats,
       flashTimer: 0,
-      lastHealth: 2,
+      lastHealth: initialHealth,
       team,
       kind,
       recoil: 0,
@@ -461,12 +461,12 @@ export class UnitManager {
         }
         vis = undefined;
       }
+      const totalHealth = hpRatio + shieldRatio;
       if (!vis) {
-        vis = this.createUnitVisual(team, kind, radius);
+        vis = this.createUnitVisual(team, kind, radius, totalHealth);
         this.unitVisuals.set(id, vis);
       }
 
-      const totalHealth = hpRatio + shieldRatio;
       if (totalHealth < vis.lastHealth - 0.002) {
         vis.flashTimer = 0.075;
         for (const m of vis.flashTargets) {
