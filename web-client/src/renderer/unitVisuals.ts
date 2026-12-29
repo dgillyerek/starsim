@@ -484,7 +484,8 @@ export class UnitManager {
         }
       }
 
-      vis.root.position.set(ix, iz + this.buildingExitRampLift(ix, iy, team), iy);
+      const polypSqueeze = this.buildings.getPolypMawSqueeze(ix, iy, team, kind);
+      vis.root.position.set(ix, iz + (polypSqueeze ? polypSqueeze.liftY : this.buildingExitRampLift(ix, iy, team)), iy);
 
       const isMoving = animState === 1;
       const isWindup = animState === 2;
@@ -584,7 +585,7 @@ export class UnitManager {
       let harvYawExtra = 0;
       let harvWorldX = 0;
       let harvWorldZ = 0;
-      const rampLift = this.buildingExitRampLift(ix, iy, team);
+      const rampLift = polypSqueeze ? polypSqueeze.liftY : this.buildingExitRampLift(ix, iy, team);
 
 
       if (vis.harvesterRig && isHarvesterKind(kind)) {
@@ -662,6 +663,11 @@ export class UnitManager {
         : sampleAttackPose(kind, vis.brace, vis.shotAge);
       vis.root.position.set(ix + harvWorldX, iz + rampLift, iy + harvWorldZ);
       vis.modelRoot.position.set(harvOffsetX + attackPose.x, hoverBob + harvOffsetY + attackPose.y, 0);
+      if (polypSqueeze) {
+        vis.modelRoot.scale.set(polypSqueeze.sx, polypSqueeze.sy, polypSqueeze.sz);
+      } else {
+        vis.modelRoot.scale.set(1, 1, 1);
+      }
       vis.modelRoot.rotation.x = attackPose.roll;
       vis.modelRoot.rotation.z = harvPitchZ + attackPose.pitch;
       vis.modelRoot.rotation.y = -vis.visualFacing + harvYawExtra;

@@ -491,18 +491,20 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
     uniforms: {
       uTime: { value: 0 },
       uProgress: { value: 0.2 },
-      uOpacity: { value: 0.88 },
+      uOpacity: { value: 0.92 },
+      uTear: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uProgress;
+      uniform float uTear;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
       void main() {
         vec3 p = position;
-        float pulse = sin(uTime * 4.2 + p.y * 5.0 + p.x * 3.0) * (0.015 + uProgress * 0.012);
-        p += normal * pulse;
+        float pulse = sin(uTime * 3.8 + p.y * 4.5 + p.x * 2.8) * (0.012 + uProgress * 0.010);
+        p += normal * (pulse + uTear * 0.06 * smoothstep(0.0, 1.0, p.y * 0.5 + 0.5));
         vLocalPos = p;
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorldPos = wp.xyz;
@@ -514,6 +516,7 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uProgress;
       uniform float uOpacity;
+      uniform float uTear;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
@@ -543,44 +546,292 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
         for (int i = 0; i < 3; i++) {
           float n = noise3(p);
           float r = 1.0 - abs(n * 2.0 - 1.0);
-          v += pow(r, 7.0) * amp;
-          p = p * 2.2 + vec3(1.7, 3.1, 2.3);
+          v += pow(r, 6.0) * amp;
+          p = p * 2.15 + vec3(1.7, 3.1, 2.3);
           amp *= 0.48;
         }
         return clamp(v, 0.0, 1.0);
       }
 
       void main() {
+        // Normalized vertical coordinate: -1 bottom, +1 crown
+        float hNorm = clamp(vLocalPos.y, -1.0, 1.0);
+
+        // Top-down tear dissolution when popping
+        float tearNoise = noise3(vLocalPos * 4.8 + vec3(0.0, uTime * 0.2, 0.0)) * 0.28;
+        float tearLine = 1.08 - uTear * 2.35 + tearNoise;
+        if (uTear > 0.001 && hNorm > tearLine) {
+          discard;
+        }
+        float tearEdge = uTear > 0.001
+          ? smoothstep(tearLine - 0.14, tearLine, hNorm)
+          : 0.0;
+
         vec3 n = normalize(vWorldNormal);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float ndv = abs(dot(n, viewDir));
-        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85);
+        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65);
 
-        vec3 q = vLocalPos * vec3(4.5, 2.6, 4.5) + vec3(0.0, -uTime * 0.16, 0.0);
+        vec3 q = vLocalPos * vec3(4.2, 2.5, 4.2) + vec3(0.0, -uTime * 0.10, 0.0);
         float veinA = ridgedVein(q);
-        float veinB = ridgedVein(q * 1.7 + vec3(4.2, uTime * 0.14, 1.9));
-        float veins = smoothstep(0.28, 0.78, veinA + veinB * 0.50);
+        float veinB = ridgedVein(q * 1.65 + vec3(3.9, uTime * 0.10, 1.7));
+        float veins = smoothstep(0.32, 0.80, veinA + veinB * 0.45);
 
-        float magMix = smoothstep(0.32, 0.72, uProgress);
-        vec3 cyanOpalescent = vec3(0.26, 0.90, 1.04);
-        vec3 magentaVivid = vec3(1.10, 0.22, 1.06);
-        vec3 deepMembrane = mix(vec3(0.06, 0.22, 0.30), vec3(0.05, 0.08, 0.14), magMix);
+        // Pool-reflected magenta at the bottom transitioning to opalescent aqua-cyan upward
+        float bottomPool = smoothstep(0.15, -0.88, hNorm);
+        float topCrown = smoothstep(-0.1, 0.92, hNorm);
+        vec3 aquaCyan = vec3(0.30, 0.92, 1.04);
+        vec3 paleOpalescent = vec3(0.62, 0.95, 1.05);
+        vec3 poolMagenta = vec3(0.95, 0.28, 0.96);
+        vec3 lavenderVeins = vec3(0.84, 0.56, 1.02);
 
-        // At 65%, veins concentrate near rim & top/bottom so the dark Xenovir unit inside is super clear!
-        float centerWindow = mix(1.0, 0.28 + 0.72 * fresnel, magMix);
-        vec3 veinCol = mix(cyanOpalescent, mix(cyanOpalescent, magentaVivid, smoothstep(-0.1, 0.5, veinB)), magMix);
-        vec3 rimCol = mix(cyanOpalescent, mix(cyanOpalescent, magentaVivid, 0.16), magMix) * 1.22;
+        vec3 baseTint = mix(vec3(0.10, 0.22, 0.28), vec3(0.26, 0.09, 0.30), bottomPool * 0.65);
+        vec3 rimCol = mix(aquaCyan, mix(aquaCyan, poolMagenta, 0.55), bottomPool * 0.72);
+        vec3 veinCol = mix(aquaCyan, lavenderVeins, bottomPool * 0.70 + veinB * 0.30);
 
-        vec3 lightDir = normalize(vec3(0.45, 0.8, 0.4));
-        float spec = pow(max(0.0, dot(reflect(-lightDir, n), viewDir)), 28.0) * 0.55;
+        // Keep center very clear so the dark armored Maw Leviathan reads crisply inside
+        float centerWindow = mix(0.22, 1.0, fresnel);
+        float lowerVeinBoost = smoothstep(0.25, -0.85, hNorm) * 0.75;
 
-        vec3 col = deepMembrane * (0.36 + 0.28 * ndv)
-          + veinCol * veins * 1.48 * centerWindow
-          + rimCol * fresnel * 1.12
-          + vec3(0.75, 0.96, 1.0) * spec;
+        // Glossy wet studio specular highlights on upper-left crown (like concept art!)
+        vec3 keyLightDir = normalize(vec3(-0.52, 0.72, 0.52));
+        vec3 rimLightDir = normalize(vec3(0.65, 0.45, -0.35));
+        float specKey = pow(max(0.0, dot(reflect(-keyLightDir, n), viewDir)), 42.0) * 1.15;
+        float specBroad = pow(max(0.0, dot(reflect(-keyLightDir, n), viewDir)), 9.0) * 0.24 * topCrown;
+        float specRim = pow(max(0.0, dot(reflect(-rimLightDir, n), viewDir)), 24.0) * 0.42;
 
-        float centerAlpha = mix(0.58, 0.05, smoothstep(0.28, 0.58, uProgress));
-        float alpha = clamp((centerAlpha + fresnel * 0.82 + veins * 0.44 * centerWindow) * uOpacity, 0.0, 0.90);
+        vec3 col = baseTint * (0.48 + 0.35 * ndv)
+          + rimCol * fresnel * 1.18
+          + veinCol * veins * (0.58 * centerWindow + lowerVeinBoost * 0.45)
+          + paleOpalescent * (specKey + specBroad)
+          + poolMagenta * bottomPool * 0.38 * (0.35 + fresnel * 0.65)
+          + vec3(0.75, 0.98, 1.0) * specRim
+          + vec3(0.85, 1.0, 1.0) * tearEdge * 1.65;
+
+        float baseAlpha = 0.08 + fresnel * 0.72 + veins * (0.20 * centerWindow + lowerVeinBoost * 0.26);
+        float alpha = clamp((baseAlpha + specKey * 0.65 + bottomPool * 0.22 + tearEdge * 0.85) * uOpacity, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createXenovirSplashCrownShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.94 },
+      uPhase: { value: 0.5 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uPhase;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - abs(dot(n, viewDir)), 1.65);
+
+        // Organic curving liquid splash crown (connected wavy collar, not rigid icicles)
+        float wrapU = vUv.x * 6.2831853;
+        float spikeA = pow(0.5 + 0.5 * sin(wrapU * 10.0 + 0.25), 1.45);
+        float spikeB = pow(0.5 + 0.5 * sin(wrapU * 16.0 - 1.15), 1.35);
+        float spikeC = 0.5 + 0.5 * sin(wrapU * 24.0 + 2.0);
+        float crest = 0.38 + spikeA * 0.26 + spikeB * 0.16 + spikeC * 0.08;
+        float distFromEdge = crest - vUv.y;
+        if (distFromEdge < 0.0) discard;
+
+        // Thin crisp glossy white-cyan liquid meniscus rim
+        float rimMask = 1.0 - smoothstep(0.0, 0.036, distFromEdge);
+        float subRim = 1.0 - smoothstep(0.02, 0.12, distFromEdge);
+
+        // Lacy wet stretching liquid filaments running pool -> tip
+        float nA = noise2(vec2(sin(wrapU * 5.0) * 5.5 + cos(wrapU * 4.0) * 5.5, vUv.y * 5.2 - uTime * 0.6));
+        float nB = noise2(vec2(cos(wrapU * 9.0) * 6.5 + sin(wrapU * 7.0) * 6.5, vUv.y * 10.0 + 1.4));
+        float ridge = 1.0 - abs(nA * 2.0 - 1.0);
+        float lace = pow(clamp(ridge, 0.0, 1.0), 4.8) * 0.95 + pow(nB, 3.2) * 0.45;
+
+        // Vivid pink-magenta pool glow across lower 65% -> translucent violet -> electric aqua-cyan -> wet rim
+        vec3 baseMagenta = vec3(1.02, 0.28, 1.00);
+        vec3 midLavender = vec3(0.68, 0.40, 1.02);
+        vec3 outerAqua = vec3(0.26, 0.94, 1.05);
+        vec3 wetRim = vec3(0.92, 1.00, 1.06);
+
+        float hRatio = clamp(vUv.y / max(0.18, crest), 0.0, 1.0);
+        vec3 col = mix(baseMagenta, midLavender, smoothstep(0.28, 0.72, hRatio));
+        col = mix(col, outerAqua, smoothstep(0.56, 0.90, hRatio));
+        col = mix(col, wetRim, rimMask * 0.86 + lace * 0.38);
+
+        // Sharp wet specular sheen
+        vec3 keyDir = normalize(vec3(-0.48, 0.78, 0.48));
+        float spec = pow(max(0.0, dot(reflect(-keyDir, n), viewDir)), 40.0) * 1.25;
+        col += vec3(0.94, 1.0, 1.0) * (spec + fresnel * 0.44);
+
+        // Gossamer transparent interior film catching vivid magenta-violet pool glow
+        float baseSoft = smoothstep(0.0, 0.08, vUv.y);
+        float lowerGlow = (1.0 - smoothstep(0.0, 0.65, hRatio)) * 0.26;
+        float sheetAlpha = 0.12 + lowerGlow + fresnel * 0.24 + lace * 0.36 + subRim * 0.18 + rimMask * 0.66;
+        float alpha = clamp(sheetAlpha * baseSoft * uOpacity, 0.0, 0.86);
+        if (alpha < 0.012) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createXenovirSplashJetShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uOpacity: { value: 0.90 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - abs(dot(n, viewDir)), 1.3);
+        vec3 baseMag = vec3(0.98, 0.32, 1.0);
+        vec3 midAqua = vec3(0.32, 0.92, 1.04);
+        vec3 tipWhite = vec3(0.92, 1.0, 1.06);
+        vec3 col = mix(baseMag, midAqua, smoothstep(0.05, 0.52, vUv.y));
+        col = mix(col, tipWhite, smoothstep(0.55, 0.98, vUv.y) * 0.72 + fresnel * 0.35);
+        float endFade = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+        float alpha = clamp((0.52 + fresnel * 0.40) * endFade * uOpacity, 0.0, 0.88);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createXenovirWebbingShader(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.85 },
+      uTintMix: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uTintMix;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 19.19);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - abs(dot(n, viewDir)), 1.4);
+
+        // Stretched fibrous sinews along vUv.y
+        float fiber = noise2(vec2(vUv.x * 16.0, vUv.y * 4.0));
+        float fine = noise2(vec2(vUv.x * 30.0 + 2.4, vUv.y * 8.0));
+        float strand = pow(clamp(fiber * 0.65 + fine * 0.45, 0.0, 1.0), 1.6);
+
+        // Stage 1 fleshy pink-lavender webbing -> Stage 3 glistening translucent cyan-lavender ribbons
+        vec3 fleshyLavender = vec3(0.76, 0.52, 0.84);
+        vec3 wetAquaPale = vec3(0.42, 0.86, 0.98);
+        vec3 darkEdge = vec3(0.28, 0.12, 0.38);
+
+        vec3 col = mix(fleshyLavender, wetAquaPale, uTintMix * 0.76 + vUv.y * 0.20);
+        col = mix(darkEdge, col, 0.42 + 0.58 * strand);
+        col += vec3(0.76, 0.98, 1.0) * fresnel * 0.58;
+
+        vec3 keyDir = normalize(vec3(-0.45, 0.82, 0.45));
+        float spec = pow(max(0.0, dot(reflect(-keyDir, n), viewDir)), 34.0) * 0.92;
+        col += vec3(0.92, 0.99, 1.0) * spec;
+
+        // Soft feathered edges on both U sides and ends
+        float sideFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+        float endFade = smoothstep(0.0, 0.10, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
+        float alpha = clamp((0.22 + strand * 0.40 + fresnel * 0.36) * sideFade * endFade * uOpacity, 0.0, 0.72);
+        if (alpha < 0.015) discard;
         gl_FragColor = vec4(col, alpha);
       }
     `,

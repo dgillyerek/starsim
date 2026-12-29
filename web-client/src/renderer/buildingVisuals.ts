@@ -27,6 +27,7 @@ import type {
   AxiomForgeRingPivot,
   BuildingTrainPreview,
   BuildingVisual,
+  GestationPolypRig,
   RenderedBuildingInfo,
   TrainBayConfig,
   VanguardGantryArmNode,
@@ -394,7 +395,7 @@ export class BuildingManager {
   }
 
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number; pitBlend?: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; polypRig?: GestationPolypRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number; pitBlend?: number } {
     const root = new THREE.Group();
     let spin: THREE.Object3D | undefined;
     let orb: THREE.Object3D | undefined;
@@ -403,6 +404,7 @@ export class BuildingManager {
     let gimbalInner: THREE.Object3D | undefined;
     let gantryRig: VanguardGantryBuildingRig | undefined;
     let forgeRig: AxiomForgeRig | undefined;
+    let polypRig: GestationPolypRig | undefined;
 
     const modelKey = buildingModelKey(faction, kind);
     const buildingPrefab = modelKey ? this.buildingPrefabs.get(modelKey) : undefined;
@@ -656,6 +658,34 @@ export class BuildingManager {
           orb = crystalNode;
           orbBaseY = crystalNode.position.y;
         }
+      } else if (modelKey === 'xenovir_polyp') {
+        const mawPivot = new THREE.Group();
+        mawPivot.name = 'PolypMaw_Pivot';
+        mawPivot.position.set(0.36, 0.28, 0.44);
+        const mawNodeNames = [
+          'maw_ribbed_throat',
+          'maw_fangs',
+          'maw_saliva_strands',
+          'maw_chitin_brow',
+          'maw_chin_tusks',
+        ];
+        const mawNodes: THREE.Object3D[] = [];
+        for (const n of mawNodeNames) {
+          const obj = model.getObjectByName(n);
+          if (obj) mawNodes.push(obj);
+        }
+        if (mawNodes.length > 0) {
+          model.add(mawPivot);
+          for (const obj of mawNodes) {
+            obj.position.set(
+              obj.position.x - 0.36,
+              obj.position.y - 0.28,
+              obj.position.z - 0.44,
+            );
+            mawPivot.add(obj);
+          }
+          polypRig = { mawPivot, dilateBlend: 0 };
+        }
       }
       root.add(model);
     }
@@ -756,6 +786,7 @@ export class BuildingManager {
       gimbalInner,
       gantryRig,
       forgeRig,
+      polypRig,
       baseRing,
       footprint,
       scaffold,
@@ -770,6 +801,91 @@ export class BuildingManager {
 
   updateSingularityForgeRigs(unitData: Float32Array, unitCount: number, dt: number): void {
     runSingularityForgeRigs(this.buildingVisuals, this.lastBuildings, unitData, unitCount, dt);
+    this.updateGestationPolypRigs(unitData, unitCount, dt);
+  }
+
+  private updateGestationPolypRigs(unitData: Float32Array, unitCount: number, dt: number): void {
+    const stride = 21; // matches UNIT_STRIDE
+    for (const b of this.lastBuildings.values()) {
+      if (b.kind !== BuildingKind.GestationPolyp) continue;
+      const vis = this.buildingVisuals.get(b.id);
+      const rig = vis?.polypRig;
+      if (!rig) continue;
+
+      const constructing = b.constructProgress < 0.999;
+      let wantOpen = !constructing && b.queueLen > 0 && b.trainProgress > 0.84;
+      if (!wantOpen && !constructing) {
+        const sign = b.team === 0 ? 1 : -1;
+        const r = b.radius;
+        const mx = b.x + 0.45 * r * sign;
+        const my = b.y + 0.67 * r * sign;
+        const dirX = 0.364 * sign;
+        const dirZ = 0.931 * sign;
+        for (let i = 0; i < unitCount; i++) {
+          const off = i * stride;
+          const uTeam = Math.round(unitData[off + 1]);
+          if (uTeam !== b.team) continue;
+          const uKind = Math.round(unitData[off + 2]);
+          if (uKind !== UnitKind.NyxLasher && uKind !== UnitKind.VesperSlinger) continue;
+          const dx = unitData[off + 3] - mx;
+          const dy = unitData[off + 4] - my;
+          const axial = dx * dirX + dy * dirZ;
+          const lateral = Math.abs(-dx * dirZ + dy * dirX);
+          if (lateral < r * 0.55 && axial > -r * 0.30 && axial < r * 0.70) {
+            wantOpen = true;
+            break;
+          }
+        }
+      }
+
+      const target = wantOpen ? 1 : 0;
+      const rate = wantOpen ? 3.2 : 1.8;
+      if (rig.dilateBlend < target) {
+        rig.dilateBlend = Math.min(target, rig.dilateBlend + dt * rate);
+      } else {
+        rig.dilateBlend = Math.max(target, rig.dilateBlend - dt * rate);
+      }
+      const d = rig.dilateBlend * rig.dilateBlend * (3 - 2 * rig.dilateBlend);
+      rig.mawPivot.scale.set(1 + 0.14 * d, 1 + 0.16 * d, 1 + 0.08 * d);
+    }
+  }
+
+  getPolypMawSqueeze(
+    x: number,
+    y: number,
+    team: number,
+    kind: number,
+  ): { sx: number; sy: number; sz: number; liftY: number } | null {
+    if (kind !== UnitKind.NyxLasher && kind !== UnitKind.VesperSlinger) return null;
+    for (const b of this.lastBuildings.values()) {
+      if (b.kind !== BuildingKind.GestationPolyp || b.team !== team || b.constructProgress < 0.999) continue;
+      const r = b.radius;
+      const maxDist = r * 1.65;
+      const bdx = x - b.x;
+      const bdy = y - b.y;
+      if (bdx * bdx + bdy * bdy > maxDist * maxDist) continue;
+      const sign = team === 0 ? 1 : -1;
+      const mx = b.x + 0.45 * r * sign;
+      const my = b.y + 0.67 * r * sign;
+      const dirX = 0.364 * sign;
+      const dirZ = 0.931 * sign;
+      const dx = x - mx;
+      const dy = y - my;
+      const axial = dx * dirX + dy * dirZ;
+      const lateral = Math.abs(-dx * dirZ + dy * dirX);
+      if (lateral < r * 0.55 && axial > -r * 0.30 && axial < r * 0.70) {
+        const u = THREE.MathUtils.clamp(axial / (r * 0.70), 0, 1);
+        const ease = u * u * (3 - 2 * u);
+        const pop = Math.sin(u * Math.PI) * 0.10 * u;
+        return {
+          sx: THREE.MathUtils.lerp(0.62, 1.0, ease) + pop * 0.4,
+          sy: THREE.MathUtils.lerp(0.58, 1.0, ease) + pop * 0.8,
+          sz: THREE.MathUtils.lerp(0.58, 1.0, ease) + pop * 0.8,
+          liftY: 0.09 * r * (1 - ease),
+        };
+      }
+    }
+    return null;
   }
 
   /** Units emerging from a bay sit on the ramp/pad until they clear the footprint. */
@@ -777,6 +893,7 @@ export class BuildingManager {
     let lift = 0;
     for (const b of this.lastBuildings.values()) {
       if (b.team !== team || b.constructProgress < 0.999) continue;
+      if (b.kind === BuildingKind.GestationPolyp) continue;
       const key = buildingModelKey(b.faction, b.kind);
       if (!key) continue;
       const bay = BUILDING_TRAIN_BAYS[key];

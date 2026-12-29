@@ -1366,3 +1366,65 @@ use crate::*;
         assert!(UnitKind::UmbraBombard.is_xenovir_pit_unit());
         assert_eq!(UnitKind::UmbraBombard.stats().min_range, Fx::from_int(3));
     }
+
+    #[test]
+    fn test_gestation_polyp_units_exit_through_maw() {
+        let mut sim = Simulation::new(2, 0, 1210);
+        sim.economies[0].alloy = 800;
+        sim.economies[0].flux = 400;
+        sim.economies[0].resonance = 120;
+        let polyp_id = player_building_id(&sim, BuildingKind::GestationPolyp);
+        let (px, py, pr) = {
+            let p = sim.buildings.iter().find(|b| b.id == polyp_id).unwrap();
+            (p.x, p.y, p.radius)
+        };
+
+        for kind in [UnitKind::NyxLasher, UnitKind::VesperSlinger] {
+            let before: Vec<u32> = sim.units.iter().map(|u| u.id).collect();
+            assert!(sim.cmd_train_at(0, kind as u8, polyp_id));
+            for _ in 0..kind.cost().train_ticks {
+                sim.step();
+            }
+            let u = sim
+                .units
+                .iter()
+                .find(|u| u.alive && u.team == 0 && u.kind == kind && !before.contains(&u.id))
+                .expect("trained gestation unit");
+            let unit_id = u.id;
+            assert_eq!(u.exiting_building_id, Some(polyp_id));
+            assert!(
+                u.x > px && u.y > py,
+                "{kind:?} should spawn at the bottom-right maw of the polyp, got ({}, {}) vs ({}, {})",
+                u.x.to_f32(),
+                u.y.to_f32(),
+                px.to_f32(),
+                py.to_f32()
+            );
+            assert!(
+                u.exit_target_x > px && u.exit_target_y > py,
+                "{kind:?} should exit out the bottom-right maw, got ({}, {}) vs ({}, {})",
+                u.exit_target_x.to_f32(),
+                u.exit_target_y.to_f32(),
+                px.to_f32(),
+                py.to_f32()
+            );
+            let facing_diff = (u.facing - 781).abs();
+            assert!(
+                facing_diff <= 256,
+                "{kind:?} facing should align with maw angle 781, got {}",
+                u.facing
+            );
+
+            wait_until_unit_emerged(&mut sim, unit_id);
+            let emerged = sim.units.iter().find(|u| u.id == unit_id).unwrap();
+            assert!(emerged.alive, "{kind:?} should still be alive after exiting");
+            assert!(
+                !Fx::within_dist(
+                    emerged.x.sub(px),
+                    emerged.y.sub(py),
+                    pr.add(kind.stats().radius).sub(Fx::from_ratio(8, 100))
+                ),
+                "{kind:?} should clear the Gestation Polyp collision ring"
+            );
+        }
+    }
