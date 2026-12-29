@@ -82,7 +82,7 @@ export class UnitManager {
     return this.cameraCtrl.worldToScreen(wx, wy, wz);
   }
 
-  private createUnitVisual(team: number, kind: number, radius: number): UnitVisual {
+  private createUnitVisual(team: number, kind: number, radius: number, initialHealth: number): UnitVisual {
     const root = new THREE.Group();
     const modelRoot = new THREE.Group();
     root.add(modelRoot);
@@ -306,7 +306,7 @@ export class UnitManager {
       flashTargets,
       flashRestoreMats,
       flashTimer: 0,
-      lastHealth: 2,
+      lastHealth: initialHealth,
       team,
       kind,
       recoil: 0,
@@ -461,12 +461,12 @@ export class UnitManager {
         }
         vis = undefined;
       }
+      const totalHealth = hpRatio + shieldRatio;
       if (!vis) {
-        vis = this.createUnitVisual(team, kind, radius);
+        vis = this.createUnitVisual(team, kind, radius, totalHealth);
         this.unitVisuals.set(id, vis);
       }
 
-      const totalHealth = hpRatio + shieldRatio;
       if (totalHealth < vis.lastHealth - 0.002) {
         vis.flashTimer = 0.075;
         for (const m of vis.flashTargets) {
@@ -492,7 +492,13 @@ export class UnitManager {
         kind === UnitKind.SanctumWarden ||
         kind === UnitKind.VesperSlinger ||
         kind === UnitKind.FabricatorDrone;
-      vis.root.position.set(ix, iz + (hoverLiftSkip ? 0 : this.buildingExitRampLift(ix, iy, team)), iy);
+      const polypSqueeze = this.buildings.getPolypMawSqueeze(ix, iy, team, kind);
+      const exitLift = polypSqueeze
+        ? polypSqueeze.liftY
+        : hoverLiftSkip
+          ? 0
+          : this.buildingExitRampLift(ix, iy, team);
+      vis.root.position.set(ix, iz + exitLift, iy);
 
       const isMoving = animState === 1;
       const isWindup = animState === 2;
@@ -592,7 +598,7 @@ export class UnitManager {
       let harvYawExtra = 0;
       let harvWorldX = 0;
       let harvWorldZ = 0;
-      const rampLift = hoverLiftSkip ? 0 : this.buildingExitRampLift(ix, iy, team);
+      const rampLift = exitLift;
 
 
       if (vis.harvesterRig && isHarvesterKind(kind)) {
@@ -670,6 +676,11 @@ export class UnitManager {
         : sampleAttackPose(kind, vis.brace, vis.shotAge);
       vis.root.position.set(ix + harvWorldX, iz + rampLift, iy + harvWorldZ);
       vis.modelRoot.position.set(harvOffsetX + attackPose.x, hoverBob + harvOffsetY + attackPose.y, 0);
+      if (polypSqueeze) {
+        vis.modelRoot.scale.set(polypSqueeze.sx, polypSqueeze.sy, polypSqueeze.sz);
+      } else {
+        vis.modelRoot.scale.set(1, 1, 1);
+      }
       vis.modelRoot.rotation.x = attackPose.roll;
       vis.modelRoot.rotation.z = harvPitchZ + attackPose.pitch;
       vis.modelRoot.rotation.y = -vis.visualFacing + harvYawExtra;

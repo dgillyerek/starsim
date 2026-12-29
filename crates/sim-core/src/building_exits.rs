@@ -145,6 +145,57 @@ pub fn choose_building_exit(
         );
     }
 
+    // Gestation Polyp units squeeze out the fanged mouth doorway near the bottom-right
+    // of the model (local +0.36 X, +0.45 Y, facing ~(0.364, 0.931) = 781 for team 0).
+    if building.kind == BuildingKind::GestationPolyp {
+        let maw_angle = if building.team == 0 { 781 } else { 2829 };
+        let sign = if building.team == 0 {
+            Fx::ONE
+        } else {
+            Fx::ONE.neg()
+        };
+        let maw_x = building
+            .x
+            .add(building.radius.mul(Fx::from_ratio(45, 100)).mul(sign));
+        let maw_y = building
+            .y
+            .add(building.radius.mul(Fx::from_ratio(67, 100)).mul(sign));
+        let offsets = [0, 256, -256, 512, -512, 1024, -1024, 1536, -1536, 2048];
+        let mut chosen = maw_angle;
+        for off in offsets {
+            let angle = (maw_angle + off) & Fx::ANGLE_MASK;
+            let (sy, cx) = Fx::sin_cos(angle);
+            let ex = building.x.add(cx.mul(exit_dist));
+            let ey = building.y.add(sy.mul(exit_dist));
+            if exit_point_clear(
+                ex,
+                ey,
+                unit_radius,
+                building.id,
+                buildings,
+                obstacles,
+                resources,
+                map,
+            ) {
+                chosen = angle;
+                break;
+            }
+        }
+        let (sy, cx) = Fx::sin_cos(chosen);
+        let spawn_dist = bay_spawn_inset(building.kind, building.radius);
+        let (spawn_x, spawn_y) = if map.is_terrain_walkable_at(maw_x, maw_y) {
+            (maw_x, maw_y)
+        } else {
+            (
+                building.x.add(cx.mul(spawn_dist)),
+                building.y.add(sy.mul(spawn_dist)),
+            )
+        };
+        let exit_x = building.x.add(cx.mul(exit_dist));
+        let exit_y = building.y.add(sy.mul(exit_dist));
+        return (spawn_x, spawn_y, exit_x, exit_y, chosen);
+    }
+
     let preferred = preferred_exit_angle(building.team);
     let offsets = [0, 512, -512, 1024, -1024, 1536, -1536, 2048];
     let spawn_dist = bay_spawn_inset(building.kind, building.radius);

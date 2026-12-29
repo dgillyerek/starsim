@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BuildingKind, Faction, UNIT_STRIDE, UnitKind } from '../simBridge';
 import {
   BUILDING_TRAIN_BAYS,
+  _forgeAxisZ,
   _forgeCurNormal,
   _forgeOpenNormal,
   _forgeQActive,
@@ -11,6 +12,10 @@ import {
   _forgeQOpen,
   _forgeQOrbit,
   _forgeQSpin,
+  _forgeQWarden,
+  _forgeQWardenSpin,
+  _forgeQWardenTilt,
+  _forgeQWardenYaw,
   _forgeTargetDir,
   _forgeUp,
 } from './config';
@@ -193,6 +198,7 @@ export function updateSingularityForgeRigs(
       let exitUy = 0;
       let hasExitUnit = false;
       let hasExitObelisk = false;
+      let hasExitWarden = false;
       for (let i = 0; i < unitCount; i++) {
         const off = i * UNIT_STRIDE;
         const team = Math.round(unitData[off + 1]);
@@ -209,6 +215,9 @@ export function updateSingularityForgeRigs(
         if (d2 > maxR * maxR) continue;
         if (ukind === UnitKind.PrismObelisk) {
           hasExitObelisk = true;
+        }
+        if (ukind === UnitKind.SanctumWarden) {
+          hasExitWarden = true;
         }
         if (d2 < bestDistSq) {
           bestDistSq = d2;
@@ -230,22 +239,38 @@ export function updateSingularityForgeRigs(
       }
 
       const trainingObelisk = training && b.activeTrainKind === UnitKind.PrismObelisk;
+      const trainingWarden = training && b.activeTrainKind === UnitKind.SanctumWarden;
       const forging = trainingObelisk
         ? rig.holdTimer <= 0 && !hasExitUnit
-        : training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
+        : trainingWarden
+          ? b.trainProgress < 0.86 && rig.holdTimer <= 0 && !hasExitUnit
+          : training && b.trainProgress < 0.82 && rig.holdTimer <= 0 && !hasExitUnit;
       const forgingObelisk = forging && trainingObelisk;
+      const forgingWarden = forging && trainingWarden;
       if (hasExitObelisk) {
         rig.obeliskExitHold = Math.max(rig.obeliskExitHold, 0.15);
       }
       if (rig.obeliskExitHold > 0 && !hasExitObelisk) {
         rig.obeliskExitHold = Math.max(0, rig.obeliskExitHold - dt);
       }
+      if (hasExitWarden) {
+        rig.wardenExitHold = Math.max(rig.wardenExitHold, 0.15);
+      }
+      if (rig.wardenExitHold > 0 && !hasExitWarden) {
+        rig.wardenExitHold = Math.max(0, rig.wardenExitHold - dt);
+      }
       const raisingForObelisk = hasExitObelisk || (rig.obeliskExitHold > 0 && !forging);
       const wantObeliskFlat = forgingObelisk || raisingForObelisk;
+      const raisingForWarden =
+        (trainingWarden && b.trainProgress >= 0.86) ||
+        hasExitWarden ||
+        (rig.wardenExitHold > 0 && !forging) ||
+        (rig.holdTimer > 0 && rig.wardenBlend > 0.1 && !trainingObelisk && !forging);
+      const wantWardenTriad = forgingWarden || raisingForWarden;
       const wantOpen =
-        (training && !trainingObelisk && b.trainProgress >= 0.82) ||
-        (hasExitUnit && !hasExitObelisk) ||
-        (rig.holdTimer > 0 && !raisingForObelisk);
+        (training && !trainingObelisk && !trainingWarden && b.trainProgress >= 0.82) ||
+        (hasExitUnit && !hasExitObelisk && !hasExitWarden) ||
+        (rig.holdTimer > 0 && !raisingForObelisk && !raisingForWarden && rig.wardenBlend < 0.05);
 
       const openRate = 2.4;
       const closeRate = 1.6;
@@ -276,11 +301,33 @@ export function updateSingularityForgeRigs(
         rig.obeliskRaiseBlend = 0;
       }
 
+      const wardenRate = 2.8;
+      if (wantWardenTriad) {
+        rig.wardenBlend = Math.min(1, rig.wardenBlend + dt * wardenRate);
+      } else {
+        rig.wardenBlend = Math.max(0, rig.wardenBlend - dt * wardenRate);
+      }
+
+      if (raisingForWarden) {
+        rig.wardenRaiseBlend = Math.min(1, rig.wardenRaiseBlend + dt * 3.0);
+      } else if (forgingWarden) {
+        rig.wardenRaiseBlend = Math.max(0, rig.wardenRaiseBlend - dt * 3.0);
+      } else if (rig.wardenBlend <= 0.001) {
+        rig.wardenRaiseBlend = 0;
+      }
+
       const t = rig.openBlend * rig.openBlend * (3 - 2 * rig.openBlend);
       const active = 1 - t;
       const obT = rig.obeliskBlend * rig.obeliskBlend * (3 - 2 * rig.obeliskBlend);
       const raiseT = rig.obeliskRaiseBlend * rig.obeliskRaiseBlend * (3 - 2 * rig.obeliskRaiseBlend);
-      const gyroActive = active * (1 - obT) * (forging ? 1.0 : 0.62);
+      const wardenT = rig.wardenBlend * rig.wardenBlend * (3 - 2 * rig.wardenBlend);
+      const wRaiseT = rig.wardenRaiseBlend * rig.wardenRaiseBlend * (3 - 2 * rig.wardenRaiseBlend);
+      const gyroActive = active * (1 - obT) * (1 - wardenT) * (forging ? 1.0 : 0.62);
+
+      if (wardenT > 0.001) {
+        rig.wardenOrbitYaw += dt * (0.55 * (1 - wRaiseT * 0.45)) * wardenT;
+        rig.wardenPulsePhase += dt * 2.8 * wardenT;
+      }
 
       const MIN_RING_GAP = 0.13;
       const bay = BUILDING_TRAIN_BAYS.axiom_forge;
@@ -340,7 +387,8 @@ export function updateSingularityForgeRigs(
         }
       }
 
-      for (const ring of rig.rings) {
+      for (let i = 0; i < rig.rings.length; i++) {
+        const ring = rig.rings[i];
         ring.orbitAngle += dt * ring.orbitSpeed * gyroActive;
         ring.spinAngle += dt * ring.spinSpeed * gyroActive;
         _forgeQOrbit.setFromAxisAngle(_forgeUp, ring.orbitAngle);
@@ -360,6 +408,31 @@ export function updateSingularityForgeRigs(
           ring.pivot.position.y = THREE.MathUtils.lerp(ring.baseY, targetY, obT);
         } else {
           ring.pivot.position.y = ring.baseY;
+        }
+        if (wardenT > 0) {
+          ring.wardenSpinAngle += dt * ring.spinSpeed * 1.65 * wardenT * (1 - wRaiseT * 0.4);
+          const azimuth = rig.wardenOrbitYaw + (i * 2 * Math.PI) / 3;
+          const orbitR = THREE.MathUtils.lerp(0.62 + Math.sin(rig.wardenPulsePhase) * 0.035, 0.92, wRaiseT);
+          const targetX = Math.cos(azimuth) * orbitR;
+          const targetZ = -Math.sin(azimuth) * orbitR;
+          const triadY = ring.baseY - 0.20;
+          const raisedY = ring.baseY + 0.34;
+          const targetWardenY = THREE.MathUtils.lerp(triadY, raisedY, wRaiseT);
+          ring.pivot.position.x = THREE.MathUtils.lerp(0, targetX, wardenT);
+          ring.pivot.position.z = THREE.MathUtils.lerp(0, targetZ, wardenT);
+          ring.pivot.position.y = THREE.MathUtils.lerp(ring.pivot.position.y, targetWardenY, wardenT);
+          const tiltAngle = THREE.MathUtils.lerp(-0.96, 0.35, wRaiseT);
+          _forgeQWardenSpin.setFromAxisAngle(_forgeUp, ring.wardenSpinAngle);
+          _forgeQWardenTilt.setFromAxisAngle(_forgeAxisZ, tiltAngle);
+          _forgeQWardenYaw.setFromAxisAngle(_forgeUp, azimuth);
+          _forgeQWarden.copy(_forgeQWardenYaw).multiply(_forgeQWardenTilt).multiply(_forgeQWardenSpin).multiply(ring.flatQuat);
+          _forgeQFinal.slerp(_forgeQWarden, wardenT);
+          const targetScale = THREE.MathUtils.lerp(1.0, THREE.MathUtils.lerp(0.78, 0.82, wRaiseT), wardenT);
+          ring.pivot.scale.setScalar(targetScale);
+        } else {
+          ring.pivot.position.x = 0;
+          ring.pivot.position.z = 0;
+          ring.pivot.scale.setScalar(1);
         }
         ring.pivot.quaternion.copy(_forgeQFinal);
       }

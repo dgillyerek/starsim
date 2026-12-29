@@ -311,6 +311,7 @@ export interface AxiomForgeRingPivot {
   obeliskVelY: number;
   obeliskInitVelY: number;
   raiseStackOffsetY: number;
+  wardenSpinAngle: number;
 }
 
 export interface AxiomForgeRig {
@@ -330,6 +331,14 @@ export interface AxiomForgeRig {
   obeliskRaiseBlend: number;
   obeliskExitHold: number;
   obeliskHeightLocal: number;
+  wardenBlend: number;
+  wardenRaiseBlend: number;
+  wardenExitHold: number;
+  wardenOrbitYaw: number;
+  wardenPulsePhase: number;
+  wardenReadyUnitKind: number;
+  wardenConstructionStartProgress: number;
+  wardenLastTrainProgress: number;
 }
 
 
@@ -361,6 +370,11 @@ export type ResourceVisual = {
 };
 
 
+export interface GestationPolypRig {
+  mawPivot: THREE.Group;
+  dilateBlend: number;
+}
+
 export interface BuildingVisual {
   root: THREE.Group;
   spin?: THREE.Object3D;
@@ -370,6 +384,7 @@ export interface BuildingVisual {
   gimbalInner?: THREE.Object3D;
   gantryRig?: VanguardGantryBuildingRig;
   forgeRig?: AxiomForgeRig;
+  polypRig?: GestationPolypRig;
   baseRing: THREE.Mesh;
   footprint: THREE.Mesh;
   scaffold: THREE.Mesh;

@@ -976,7 +976,7 @@ impl BuildingKind {
                 max_shield: Fx::ZERO,
             },
             Self::ChrysalisPit => BuildingStats {
-                radius: Fx::from_ratio(168, 100),
+                radius: Fx::from_ratio(210, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
             },

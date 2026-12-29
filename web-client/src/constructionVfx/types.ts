@@ -55,6 +55,8 @@ export interface UnitConstructionUpdateParams {
   facingDir?: number;
   /** 0 = fully retracted/idle, 1 = fully emerged. Used by Chrysalis Pit so construction VFX can ease in and out. */
   appearT?: number;
+  /** Optional override for deterministic preview/debug screenshots (seconds since pop; -1 = unpopped). */
+  forcePopAge?: number;
 }
 
 export interface UnitConstructionRig {
@@ -113,6 +115,8 @@ export interface RigInternalState {
   // Xenovir
   cocoonMesh?: THREE.Mesh;
   cocoonMat?: THREE.ShaderMaterial;
+  cocoonPopAge?: number;
+  cocoonPopRing?: THREE.Mesh;
   sporeInstanced?: THREE.InstancedMesh;
   sporeGlowSprites?: THREE.Sprite[];
   petalGroup?: THREE.Group;
@@ -124,6 +128,9 @@ export interface RigInternalState {
   cradleVeinsMat?: THREE.MeshStandardMaterial;
   pitMode?: boolean;
   pitBayRadius?: number;
+  polypMode?: boolean;
+  polypBayRadius?: number;
+  polypTeamSign?: number;
   pitSpikePivots?: THREE.Group[];
   pitSpikeMats?: THREE.MeshStandardMaterial[];
   pitTendrilGroup?: THREE.Group;
@@ -132,6 +139,17 @@ export interface RigInternalState {
   pitTendrilOrbs?: THREE.Mesh[];
   pitTendrilOrbMats?: THREE.MeshStandardMaterial[];
   pitBubbleGlow?: THREE.Sprite;
+  pitEggWebbing?: THREE.Group;
+  pitSplashGroup?: THREE.Group;
+  pitSplashMeshes?: THREE.Mesh[];
+  pitSplashMat?: THREE.ShaderMaterial;
+  pitSplashJetMat?: THREE.ShaderMaterial;
+  pitDroplets?: THREE.InstancedMesh;
+  pitDropletSeeds?: Float32Array;
+  pitRibbonsGroup?: THREE.Group;
+  pitRibbonMeshes?: THREE.Mesh[];
+  pitWebbingMat?: THREE.ShaderMaterial;
+  pitRibbonMat?: THREE.ShaderMaterial;
   // Vanguard Drop Armory orbital pod
   bayRadius?: number;
   facingDir?: number;

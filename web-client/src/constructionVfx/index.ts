@@ -48,14 +48,25 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
   solidModel.updateMatrixWorld(true);
   const rawBox = new THREE.Box3().setFromObject(solidModel);
   const rawSize = rawBox.getSize(new THREE.Vector3());
+  const rawCenter = rawBox.getCenter(new THREE.Vector3());
   const maxHoriz = Math.max(0.01, rawSize.x, rawSize.z);
   const s = targetW / maxHoriz;
   const baseModelY = -rawBox.min.y * s;
   const modelHeight = Math.max(0.6, rawSize.y * s);
+  const rotSign = team === 0 ? 1 : -1;
+  const baseOffsetX = -rawCenter.x * s * rotSign;
+  const baseOffsetZ = -rawCenter.z * s * rotSign;
+  const fullHorizR = Math.max(
+    Math.max(rawSize.x, rawSize.z) * 0.5 * s * 1.15,
+    Math.hypot(rawSize.x * 0.5 * s, rawSize.z * 0.5 * s) * 0.90,
+  );
 
   solidModel.scale.setScalar(s);
   solidModel.userData._fullScale = s;
-  solidModel.position.y = baseModelY;
+  solidModel.userData._baseOffsetX = baseOffsetX;
+  solidModel.userData._baseOffsetZ = baseOffsetZ;
+  solidModel.userData._fullHorizR = fullHorizR;
+  solidModel.position.set(baseOffsetX, baseModelY, baseOffsetZ);
   solidModel.rotation.y = team === 0 ? 0 : Math.PI;
   const rawCenterX = ((rawBox.min.x + rawBox.max.x) * 0.5) * s;
   const rawCenterZ = ((rawBox.min.z + rawBox.max.z) * 0.5) * s;
