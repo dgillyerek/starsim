@@ -4,17 +4,20 @@ import type {
   UnitConstructionUpdateParams,
 } from './types';
 import type { BuildRigContext } from './vanguardGantry';
+import {
+  DROP_ARMORY_DOOR_Z,
+  DROP_ARMORY_EXIT_START_FRAC,
+  DROP_ARMORY_SPAWN_FRAC,
+  dropArmoryStairHeight,
+} from './dropArmoryStairs';
+
+export {
+  DROP_ARMORY_DOOR_Z,
+  DROP_ARMORY_EXIT_START_FRAC,
+  DROP_ARMORY_SPAWN_FRAC,
+} from './dropArmoryStairs';
 
 const _world = new THREE.Vector3();
-
-/** Door centerline in GLB units; the opening sits slightly toward -Z. */
-export const DROP_ARMORY_DOOR_Z = -0.1;
-/** Spawn / handoff along the door axis, as a fraction of building radius. */
-export const DROP_ARMORY_SPAWN_FRAC = 0.8;
-/** Interior start of the walk-out, as a fraction of building radius. */
-export const DROP_ARMORY_EXIT_START_FRAC = 0.28;
-/** Ramp deck height in GLB units. */
-export const DROP_ARMORY_RAMP_Y = 0.055;
 
 function localToWorld(
   root: THREE.Object3D,
@@ -358,9 +361,10 @@ export function updateVanguardDropPodRig(
     rig.solidModel.scale.setScalar(rig.solidModel.userData._fullScale ?? rig.solidModel.scale.x);
     const startX = DROP_ARMORY_EXIT_START_FRAC * bldgRadius * facingDir;
     const endX = DROP_ARMORY_SPAWN_FRAC * bldgRadius * facingDir;
+    const along = THREE.MathUtils.lerp(DROP_ARMORY_EXIT_START_FRAC, DROP_ARMORY_SPAWN_FRAC, sExit);
     rig.solidModel.position.set(
       THREE.MathUtils.lerp(startX, endX, sExit) + (st.dropPodCenterX ?? 0),
-      rig.baseModelY + DROP_ARMORY_RAMP_Y * bldgRadius,
+      rig.baseModelY + dropArmoryStairHeight(along) * bldgRadius,
       doorZ + (st.dropPodCenterZ ?? 0),
     );
 

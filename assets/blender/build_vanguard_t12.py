@@ -314,10 +314,12 @@ def make_rib_strap_y(name, pts_yz, x_center, half_w, thickness, mat):
 BX0, BX1 = -0.36, 0.60   # depth = 0.96 (X)
 BY0, BY1 = -0.60, 0.78   # width = 1.38 (Y), centered at Y = +0.09
 BAY_CY   =  0.10         # center of open armory bay on +X face
-BAY_HW   =  0.295        # half-width of doorway (total opening = 0.59)
-BAY_TOP  =  0.755        # lintel underside; tall enough for full-size infantry at gantry scale
-BAY_FRONT_TOP = 0.820    # raised front portico above the taller doorway
-BAY_DOOR_SCALE = (BAY_TOP - 0.060) / (0.318 - 0.060)
+BAY_HW   =  0.280        # half-width of doorway (total opening = 0.56)
+PIT_Z    = -0.400        # sunken stairwell floor, below terrain
+STAIR_X0 =  0.580        # stairs begin at the doorway
+STAIR_X1 =  1.000        # stairs reach ground at the footprint edge
+N_STEPS  =  8
+LINTEL_Z =  0.320        # original header underside; roof stays low
 
 
 # ==============================================================================
@@ -332,39 +334,61 @@ def build_foundation(hull, mats):
     hull.append(make_chamfer_prism("Base_Catcher_Lower", -0.92, BX0 + 0.02, -0.58, 0.26, 0.000, 0.028, 0.10, mats["concrete"], bevel=0.005))
     hull.append(make_chamfer_prism("Base_Catcher_Upper", -0.89, BX0 + 0.02, -0.55, 0.23, 0.028, 0.054, 0.09, mats["concrete"], bevel=0.004, top_inset=0.008))
 
-    # Angled deployment ramp on +X front bay
-    bm = bmesh.new()
-    y0, y1 = BAY_CY - BAY_HW, BAY_CY + BAY_HW
-    x_in, x_out = BX1 + 0.01, BX1 + 0.30
-    z_in_top, z_out_top = 0.054, 0.009
-    v = [
-        bm.verts.new((x_in, y0, 0.0)), bm.verts.new((x_out, y0, 0.0)),
-        bm.verts.new((x_out, y1, 0.0)), bm.verts.new((x_in, y1, 0.0)),
-        bm.verts.new((x_in, y0, z_in_top)), bm.verts.new((x_out, y0, z_out_top)),
-        bm.verts.new((x_out, y1, z_out_top)), bm.verts.new((x_in, y1, z_in_top)),
-    ]
-    bm.faces.new([v[0], v[3], v[2], v[1]])
-    bm.faces.new([v[4], v[5], v[6], v[7]])
-    bm.faces.new([v[0], v[1], v[5], v[4]])
-    bm.faces.new([v[2], v[3], v[7], v[6]])
-    bm.faces.new([v[1], v[2], v[6], v[5]])
-    bm.faces.new([v[3], v[0], v[4], v[7]])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.004, segments=1, affect="EDGES", clamp_overlap=True)
-    m = bpy.data.meshes.new("Base_Ramp_Mesh"); bm.to_mesh(m); bm.free(); set_flat(m)
-    hull.append(add_obj("Base_Ramp", m, None, mats["concrete"]))
+    # Cut the foundation so the sunken stairwell can drop through the front pad.
+    bay_y0, bay_y1 = BAY_CY - BAY_HW, BAY_CY + BAY_HW
+    cutter = make_box(
+        "Stairwell_FoundationCut",
+        0.10,
+        STAIR_X1 + 0.01,
+        bay_y0 - 0.004,
+        bay_y1 + 0.004,
+        PIT_Z - 0.02,
+        0.080,
+        mats["concrete"],
+        bevel=0.0,
+    )
+    for target_name in ("Base_Main_Lower", "Base_Main_Upper", "Base_Trim_Dark"):
+        target = bpy.data.objects[target_name]
+        mod = target.modifiers.new("StairCut", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cutter
+        mod.solver = "EXACT"
+        bpy.context.view_layer.objects.active = target
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(cutter, do_unlink=True)
 
-    for sgn, nm in ((-1, "L"), (1, "R")):
-        ry = BAY_CY + sgn * (BAY_HW - 0.006)
-        hull.append(make_cyl(f"Ramp_Curb_{nm}", (x_in, ry, z_in_top + 0.006), (x_out - 0.006, ry, z_out_top + 0.006), 0.010, 0.009, 6, mats["gunmetal"], smooth=False))
+    # Sunken armored stairwell: pit floor, treads, and side walls in the bunker style.
+    hull.append(make_box("Stair_PitFloor", 0.12, STAIR_X0, bay_y0, bay_y1, PIT_Z - 0.018, PIT_Z, mats["concrete"], bevel=0.002))
+    hull.append(make_box("Stair_PitBed", 0.12, STAIR_X1, bay_y0 - 0.018, bay_y1 + 0.018, PIT_Z - 0.034, PIT_Z - 0.016, mats["gunmetal"], bevel=0.002))
 
-    # Yellow & black hazard stripe sill at doorway threshold
-    n_stripes = 14
-    sy0, sy1 = BAY_CY - BAY_HW + 0.01, BAY_CY + BAY_HW - 0.01
-    dy = (sy1 - sy0) / n_stripes
-    for k in range(n_stripes):
-        mat_h = mats["hazard_y"] if k % 2 == 0 else mats["hazard_b"]
-        hull.append(make_box(f"Threshold_Stripe_{k}", BX1 - 0.035, BX1 + 0.030, sy0 + k * dy, sy0 + (k + 1) * dy, 0.050, 0.059, mat_h, bevel=0.001))
+    rise = (0.0 - PIT_Z) / N_STEPS
+    run = (STAIR_X1 - STAIR_X0) / N_STEPS
+    for i in range(N_STEPS):
+        z_top = PIT_Z + (i + 1) * rise
+        x0 = STAIR_X0 + i * run
+        x1 = STAIR_X0 + (i + 1) * run
+        hull.append(make_box(f"Stair_Tread_{i}", x0, x1 + 0.004, bay_y0 + 0.006, bay_y1 - 0.006, PIT_Z - 0.012, z_top, mats["concrete"], bevel=0.002))
+        hull.append(make_box(f"Stair_Nosing_{i}", x1 - 0.008, x1 + 0.004, bay_y0 + 0.008, bay_y1 - 0.008, z_top - 0.006, z_top + 0.003, mats["gunmetal"], bevel=0.001))
+
+    for sgn, tag in ((-1, "L"), (1, "R")):
+        y_in = BAY_CY + sgn * BAY_HW
+        y_out = BAY_CY + sgn * (BAY_HW + 0.034)
+        y0, y1 = (y_out, y_in) if sgn < 0 else (y_in, y_out)
+        hull.append(make_box(f"Stair_Wall_{tag}", 0.12, STAIR_X1, y0, y1, PIT_Z - 0.034, 0.028, mats["white"], bevel=0.003))
+        hull.append(make_box(f"Stair_WallCap_{tag}", 0.12, STAIR_X1 + 0.006, y0 - 0.004, y1 + 0.004, 0.022, 0.042, mats["gunmetal"], bevel=0.002))
+        hull.append(make_box(f"Stair_WallBlue_{tag}", 0.18, STAIR_X1 - 0.02, y0 + 0.006, y1 - 0.006, PIT_Z + 0.04, PIT_Z + 0.09, mats["blue"], bevel=0.002))
+
+    hull.append(make_box("Stair_HeadWall", 0.10, 0.13, bay_y0 - 0.034, bay_y1 + 0.034, PIT_Z - 0.034, 0.054, mats["gunmetal"], bevel=0.002))
+    hull.append(make_box("Stair_Lip", STAIR_X1 - 0.01, STAIR_X1 + 0.028, bay_y0 - 0.034, bay_y1 + 0.034, -0.012, 0.010, mats["gunmetal"], bevel=0.002))
+
+    # Hazard marks sit on the stairwell rim, clear of the walking path.
+    n_stripes = 8
+    for sgn, tag in ((-1, "L"), (1, "R")):
+        y_c = BAY_CY + sgn * (BAY_HW + 0.017)
+        for k in range(n_stripes):
+            mat_h = mats["hazard_y"] if k % 2 == 0 else mats["hazard_b"]
+            x0 = STAIR_X0 + 0.02 + k * 0.046
+            hull.append(make_box(f"Stair_Hazard_{tag}_{k}", x0, x0 + 0.022, y_c - 0.010, y_c + 0.010, 0.040, 0.046, mat_h, bevel=0.001))
 
 
 # ==============================================================================
@@ -383,7 +407,7 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     ):
         bm = bmesh.new()
         vb = [bm.verts.new((px, py, 0.054)) for px, py in pts]
-        vt = [bm.verts.new((px, py, BAY_FRONT_TOP)) for px, py in pts]
+        vt = [bm.verts.new((px, py, 0.360)) for px, py in pts]
         bm.faces.new(list(reversed(vb))); bm.faces.new(vt)
         for i in range(len(vb)):
             ni = (i + 1) % len(vb)
@@ -403,11 +427,10 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     ch_panel.rotation_euler = (0.0, 0.0, math.radians(45.0))
     hull.append(ch_panel)
     # Dark horizontal trim band around base of blue shoulder fascia (frames LED strips!)
-    trim_dark = make_chamfer_prism("Shoulder_TrimDark", BX0 - 0.004, BX1 + 0.004, BY0 - 0.004, BY1 + 0.004, 0.344, 0.362, ch, mats["gunmetal"], bevel=0.002)
-    hull.append(trim_dark)
+    hull.append(make_chamfer_prism("Shoulder_TrimDark", BX0 - 0.004, BX1 + 0.004, BY0 - 0.004, BY1 + 0.004, 0.344, 0.362, ch, mats["gunmetal"], bevel=0.002))
 
     # Header lintel above armory bay opening
-    hull.append(make_box("Bunker_BayHeader", 0.12, BX1, bay_y0 - 0.01, bay_y1 + 0.01, BAY_TOP, BAY_FRONT_TOP, mats["gunmetal"], bevel=0.004))
+    hull.append(make_box("Bunker_BayHeader", 0.12, BX1, bay_y0 - 0.01, bay_y1 + 0.01, 0.320, 0.362, mats["gunmetal"], bevel=0.004))
 
     # 3. Sloped 45-degree Shoulder Fascia (z = 0.355 -> 0.468)
     bm = bmesh.new()
@@ -452,33 +475,10 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     hull.append(urf_obj)
 
     # Roof armor detail plates + dark recessed panel seam lines
-    roof_plate_1 = make_box("Roof_Plate_1", rx0 + 0.10, rx1 - 0.10, ry0 + 0.20, BAY_CY - 0.04, 0.556, 0.566, mats["white_inset"], bevel=0.003)
-    roof_plate_2 = make_box("Roof_Plate_2", rx0 + 0.10, rx1 - 0.10, BAY_CY + 0.04, ry1 - 0.20, 0.556, 0.565, mats["white_inset"], bevel=0.003)
-    roof_seam = make_box("Roof_Seam_Mid", rx0 + 0.08, rx1 - 0.08, BAY_CY - 0.006, BAY_CY + 0.006, 0.555, 0.561, mats["gunmetal"], bevel=0.001)
-    hull.extend((roof_plate_1, roof_plate_2, roof_seam))
-    roof_vent = make_box("Roof_Vent_Center", -0.02, 0.12, -0.02, 0.14, 0.556, 0.576, mats["gunmetal"], bevel=0.003)
-    hull.append(roof_vent)
-
-    # Keep the taller bay open through the shoulder fascia, roof, and roof plates.
-    cutter = make_box(
-        "Bay_OpeningCut",
-        0.08,
-        BX1 + 0.04,
-        bay_y0 + 0.002,
-        bay_y1 - 0.002,
-        0.060,
-        BAY_TOP,
-        mats["gunmetal"],
-        bevel=0.0,
-    )
-    for target in (sh_obj, urf_obj, trim_dark, roof_plate_1, roof_plate_2, roof_seam, roof_vent):
-        mod = target.modifiers.new("BayCut", "BOOLEAN")
-        mod.operation = "DIFFERENCE"
-        mod.object = cutter
-        mod.solver = "EXACT"
-        bpy.context.view_layer.objects.active = target
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    bpy.data.objects.remove(cutter, do_unlink=True)
+    hull.append(make_box("Roof_Plate_1", rx0 + 0.10, rx1 - 0.10, ry0 + 0.20, BAY_CY - 0.04, 0.556, 0.566, mats["white_inset"], bevel=0.003))
+    hull.append(make_box("Roof_Plate_2", rx0 + 0.10, rx1 - 0.10, BAY_CY + 0.04, ry1 - 0.20, 0.556, 0.565, mats["white_inset"], bevel=0.003))
+    hull.append(make_box("Roof_Seam_Mid", rx0 + 0.08, rx1 - 0.08, BAY_CY - 0.006, BAY_CY + 0.006, 0.555, 0.561, mats["gunmetal"], bevel=0.001))
+    hull.append(make_box("Roof_Vent_Center", -0.02, 0.12, -0.02, 0.14, 0.556, 0.576, mats["gunmetal"], bevel=0.003))
     hull.append(make_box("Roof_Pad_BackR",  -0.14, -0.02, 0.44, 0.56, 0.556, 0.572, mats["steel"], bevel=0.003))
     # Dark vertical panel seams on front chamfer & side walls
     hull.append(make_box("Wall_Seam_Left1", -0.02, 0.00, BY0 - 0.006, BY0 + 0.006, 0.070, 0.348, mats["gunmetal"], bevel=0.001))
@@ -491,7 +491,7 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     pts_x_arch = [
         (BX0 - 0.002, 0.054), (BX0 - 0.002, 0.356), (BX0 + 0.098, 0.468),
         (rx0, 0.468), (rx0 + 0.08, 0.559), (rx1 - 0.08, 0.559),
-        (rx1, 0.468), (BX1 - 0.098, 0.468), (BX1 + 0.002, BAY_FRONT_TOP - 0.020), (BX1 + 0.002, 0.054),
+        (rx1, 0.468), (BX1 - 0.098, 0.468), (BX1 + 0.002, 0.356), (BX1 + 0.002, 0.054),
     ]
     for ry, tag in ((bay_y0 - 0.015, "L"), (bay_y1 + 0.015, "R")):
         hull.append(make_rib_strap(f"ArchRibX_{tag}", pts_x_arch, ry, half_w=0.025, thickness=0.022, mat=mats["gunmetal"]))
@@ -505,18 +505,16 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
         hull.append(make_rib_strap_y(f"ArchRibY_{tag}", pts_y_arch, rx, half_w=0.024, thickness=0.022, mat=mats["gunmetal"]))
 
     # Recessed horizontal ribbed pipe/conduit on +X upper roof bevel (above bay door)
-    conduit_z = BAY_FRONT_TOP - 0.028
-    hull.append(make_box("Roof_ConduitRecess", rx1 - 0.07, rx1 + 0.005, bay_y0 + 0.03, bay_y1 - 0.03, conduit_z - 0.025, conduit_z + 0.025, mats["gunmetal"], bevel=0.003))
-    hull.append(make_cyl("Roof_ConduitPipe", (rx1 - 0.012, bay_y0 + 0.04, conduit_z), (rx1 - 0.012, bay_y1 - 0.04, conduit_z), 0.017, 0.017, 12, mats["steel"], smooth=True))
+    hull.append(make_box("Roof_ConduitRecess", rx1 - 0.07, rx1 + 0.005, bay_y0 + 0.03, bay_y1 - 0.03, 0.475, 0.525, mats["gunmetal"], bevel=0.003))
+    hull.append(make_cyl("Roof_ConduitPipe", (rx1 - 0.012, bay_y0 + 0.04, 0.502), (rx1 - 0.012, bay_y1 - 0.04, 0.502), 0.017, 0.017, 12, mats["steel"], smooth=True))
     for k in range(-4, 5):
         cy_k = BAY_CY + k * 0.038
-        hull.append(make_cyl(f"Roof_ConduitRing_{k}", (rx1 - 0.012, cy_k - 0.005, conduit_z), (rx1 - 0.012, cy_k + 0.005, conduit_z), 0.022, 0.022, 12, mats["gunmetal"], smooth=False))
+        hull.append(make_cyl(f"Roof_ConduitRing_{k}", (rx1 - 0.012, cy_k - 0.005, 0.502), (rx1 - 0.012, cy_k + 0.005, 0.502), 0.022, 0.022, 12, mats["gunmetal"], smooth=False))
 
     # Thin Cyan LED accent strips along shoulder fascia
-    led_z0, led_z1 = BAY_FRONT_TOP - 0.018, BAY_FRONT_TOP - 0.005
-    emiss_cyan.append(make_box("LED_BayCenter", BX1 - 0.005, BX1 + 0.008, BAY_CY - 0.10, BAY_CY + 0.10, led_z0, led_z1, mats["cyan_glow"], bevel=0.001))
-    emiss_cyan.append(make_box("LED_FrontL",    BX1 - 0.005, BX1 + 0.008, bay_y0 - 0.19, bay_y0 - 0.08, led_z0, led_z1, mats["cyan_glow"], bevel=0.001))
-    emiss_cyan.append(make_box("LED_FrontR",    BX1 - 0.005, BX1 + 0.008, bay_y1 + 0.08, bay_y1 + 0.19, led_z0, led_z1, mats["cyan_glow"], bevel=0.001))
+    emiss_cyan.append(make_box("LED_BayCenter", BX1 - 0.005, BX1 + 0.008, BAY_CY - 0.10, BAY_CY + 0.10, 0.358, 0.371, mats["cyan_glow"], bevel=0.001))
+    emiss_cyan.append(make_box("LED_FrontL",    BX1 - 0.005, BX1 + 0.008, bay_y0 - 0.19, bay_y0 - 0.08, 0.358, 0.371, mats["cyan_glow"], bevel=0.001))
+    emiss_cyan.append(make_box("LED_FrontR",    BX1 - 0.005, BX1 + 0.008, bay_y1 + 0.08, bay_y1 + 0.19, 0.358, 0.371, mats["cyan_glow"], bevel=0.001))
     emiss_cyan.append(make_box("LED_LeftF",     0.04, 0.20,  BY0 - 0.008, BY0 + 0.005, 0.358, 0.371, mats["cyan_glow"], bevel=0.001))
     emiss_cyan.append(make_box("LED_LeftB",    -0.25, -0.11, BY0 - 0.008, BY0 + 0.005, 0.358, 0.371, mats["cyan_glow"], bevel=0.001))
 
@@ -541,45 +539,43 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     # ==========================================================================
     # ARMORY BAY INTERIOR + RIFLE RACKS + DOUBLE HINGED BLAST DOORS
     # ==========================================================================
-    hull.append(make_box("Bay_Floor",    0.12, BX1 - 0.03, bay_y0, bay_y1, 0.054, 0.064, mats["bay_warm"], bevel=0.002))
-    hull.append(make_box("Bay_BackWall", 0.12, 0.15,       bay_y0, bay_y1, 0.064, BAY_TOP, mats["bay_warm"], bevel=0.003))
-    hull.append(make_box("Bay_WallL",    0.12, BX1 - 0.03, bay_y0, bay_y0 + 0.02, 0.064, BAY_TOP, mats["bay_warm"], bevel=0.002))
-    hull.append(make_box("Bay_WallR",    0.12, BX1 - 0.03, bay_y1 - 0.02, bay_y1, 0.064, BAY_TOP, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_Floor",    0.12, BX1 - 0.03, bay_y0, bay_y1, PIT_Z, PIT_Z + 0.012, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_BackWall", 0.12, 0.15,       bay_y0, bay_y1, PIT_Z, 0.320, mats["bay_warm"], bevel=0.003))
+    hull.append(make_box("Bay_WallL",    0.12, BX1 - 0.03, bay_y0, bay_y0 + 0.02, PIT_Z, 0.320, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_WallR",    0.12, BX1 - 0.03, bay_y1 - 0.02, bay_y1, PIT_Z, 0.320, mats["bay_warm"], bevel=0.002))
     for k in range(5):
         fx = 0.18 + k * 0.090
-        hull.append(make_box(f"Bay_FloorRib_{k}", fx, fx + 0.014, bay_y0 + 0.02, bay_y1 - 0.02, 0.063, 0.068, mats["gunmetal"], bevel=0.001))
+        hull.append(make_box(f"Bay_FloorRib_{k}", fx, fx + 0.014, bay_y0 + 0.02, bay_y1 - 0.02, PIT_Z + 0.010, PIT_Z + 0.016, mats["gunmetal"], bevel=0.001))
 
-    emiss_amber.append(make_box("Bay_CeilingLight1", 0.22, BX1 - 0.06, BAY_CY - 0.14, BAY_CY + 0.14, BAY_TOP - 0.012, BAY_TOP - 0.003, mats["bay_light"], bevel=0.001))
+    emiss_amber.append(make_box("Bay_CeilingLight1", 0.22, BX1 - 0.06, BAY_CY - 0.14, BAY_CY + 0.14, 0.312, 0.321, mats["bay_light"], bevel=0.001))
 
     # Rifle racks along inside of left & right bay walls
     for sgn, tag in ((-1, "L"), (1, "R")):
-        wy = BAY_CY + sgn * (BAY_HW - 0.016)
-        hull.append(make_box(f"Bay_RackRail_{tag}", 0.18, BX1 - 0.06, wy - 0.008, wy + 0.008, 0.145, 0.165, mats["gunmetal"], bevel=0.002))
-        hull.append(make_box(f"Bay_RackBase_{tag}", 0.18, BX1 - 0.06, wy - 0.010, wy + 0.010, 0.064, 0.095, mats["gunmetal"], bevel=0.002))
+        wy = BAY_CY + sgn * (BAY_HW - 0.008)
+        hull.append(make_box(f"Bay_RackRail_{tag}", 0.18, BX1 - 0.06, wy - 0.006, wy + 0.006, 0.145, 0.165, mats["gunmetal"], bevel=0.002))
+        hull.append(make_box(f"Bay_RackBase_{tag}", 0.18, BX1 - 0.06, wy - 0.007, wy + 0.007, PIT_Z + 0.012, PIT_Z + 0.043, mats["gunmetal"], bevel=0.002))
         for k in range(6):
             rx = 0.21 + k * 0.058
-            hull.append(make_box(f"Bay_Rifle_{tag}_{k}", rx - 0.006, rx + 0.006, wy - 0.006, wy + 0.006, 0.095, 0.255, mats["gunmetal"], bevel=0.002))
+            hull.append(make_box(f"Bay_Rifle_{tag}_{k}", rx - 0.005, rx + 0.005, wy - 0.005, wy + 0.005, PIT_Z + 0.043, PIT_Z + 0.203, mats["gunmetal"], bevel=0.002))
 
-    # Doorway dark bevel jambs
-    hull.append(make_box("Bay_JambL", BX1 - 0.04, BX1 + 0.008, bay_y0 - 0.015, bay_y0 + 0.015, 0.054, BAY_TOP, mats["gunmetal"], bevel=0.003))
-    hull.append(make_box("Bay_JambR", BX1 - 0.04, BX1 + 0.008, bay_y1 - 0.015, bay_y1 + 0.015, 0.054, BAY_TOP, mats["gunmetal"], bevel=0.003))
+    # Doorway dark bevel jambs, extended down into the sunken stairwell
+    hull.append(make_box("Bay_JambL", BX1 - 0.04, BX1 + 0.008, bay_y0 - 0.015, bay_y0 + 0.015, PIT_Z, 0.325, mats["gunmetal"], bevel=0.003))
+    hull.append(make_box("Bay_JambR", BX1 - 0.04, BX1 + 0.008, bay_y1 - 0.015, bay_y1 + 0.015, PIT_Z, 0.325, mats["gunmetal"], bevel=0.003))
 
     # Double Hinged Heavy Blast Doors swung open outward
     for sgn, tag in ((-1, "L"), (1, "R")):
         hinge_y = BAY_CY + sgn * (BAY_HW - 0.005)
         hinge_x = BX1 + 0.008
-        def door_z(z):
-            return 0.060 + (z - 0.060) * BAY_DOOR_SCALE
-        d_slab    = make_box(f"Bay_Door_{tag}",   0.00, 0.235, -0.015, 0.015, 0.060, door_z(0.318), mats["steel"], bevel=0.004)
-        d_frame_t = make_box(f"Bay_DoorFT_{tag}", 0.01, 0.228, -0.024, 0.024, door_z(0.285), door_z(0.315), mats["gunmetal"], bevel=0.002)
+        d_slab    = make_box(f"Bay_Door_{tag}",   0.00, 0.235, -0.015, 0.015, 0.060, 0.318, mats["steel"], bevel=0.004)
+        d_frame_t = make_box(f"Bay_DoorFT_{tag}", 0.01, 0.228, -0.024, 0.024, 0.285, 0.315, mats["gunmetal"], bevel=0.002)
         d_frame_b = make_box(f"Bay_DoorFB_{tag}", 0.01, 0.228, -0.024, 0.024, 0.063, 0.093, mats["gunmetal"], bevel=0.002)
-        d_frame_m = make_box(f"Bay_DoorFM_{tag}", 0.01, 0.228, -0.024, 0.024, door_z(0.175), door_z(0.205), mats["gunmetal"], bevel=0.002)
-        d_frame_e = make_box(f"Bay_DoorFE_{tag}", 0.205, 0.235, -0.024, 0.024, 0.060, door_z(0.318), mats["gunmetal"], bevel=0.002)
-        d_frame_h = make_box(f"Bay_DoorFH_{tag}", 0.00, 0.032, -0.024, 0.024, 0.060, door_z(0.318), mats["gunmetal"], bevel=0.002)
-        d_blue    = make_box(f"Bay_DoorBlue_{tag}", 0.04, 0.180, -0.020, 0.020, door_z(0.215), door_z(0.275), mats["blue"], bevel=0.002)
-        d_white   = make_box(f"Bay_DoorWhite_{tag}", 0.04, 0.180, -0.019, 0.019, door_z(0.100), door_z(0.168), mats["white_inset"], bevel=0.002)
-        d_diag1   = make_cyl(f"Bay_DoorD1_{tag}", (0.025, 0.0, door_z(0.085)), (0.205, 0.0, door_z(0.295)), 0.012, 0.012, 4, mats["gunmetal"], smooth=False)
-        d_diag2   = make_cyl(f"Bay_DoorD2_{tag}", (0.025, 0.0, door_z(0.295)), (0.205, 0.0, door_z(0.085)), 0.012, 0.012, 4, mats["gunmetal"], smooth=False)
+        d_frame_m = make_box(f"Bay_DoorFM_{tag}", 0.01, 0.228, -0.024, 0.024, 0.175, 0.205, mats["gunmetal"], bevel=0.002)
+        d_frame_e = make_box(f"Bay_DoorFE_{tag}", 0.205, 0.235, -0.024, 0.024, 0.060, 0.318, mats["gunmetal"], bevel=0.002)
+        d_frame_h = make_box(f"Bay_DoorFH_{tag}", 0.00, 0.032, -0.024, 0.024, 0.060, 0.318, mats["gunmetal"], bevel=0.002)
+        d_blue    = make_box(f"Bay_DoorBlue_{tag}", 0.04, 0.180, -0.020, 0.020, 0.215, 0.275, mats["blue"], bevel=0.002)
+        d_white   = make_box(f"Bay_DoorWhite_{tag}", 0.04, 0.180, -0.019, 0.019, 0.100, 0.168, mats["white_inset"], bevel=0.002)
+        d_diag1   = make_cyl(f"Bay_DoorD1_{tag}", (0.025, 0.0, 0.085), (0.205, 0.0, 0.295), 0.012, 0.012, 4, mats["gunmetal"], smooth=False)
+        d_diag2   = make_cyl(f"Bay_DoorD2_{tag}", (0.025, 0.0, 0.295), (0.205, 0.0, 0.085), 0.012, 0.012, 4, mats["gunmetal"], smooth=False)
         rot_z = math.radians(-10.0 if sgn < 0 else 10.0)
         for part in (d_slab, d_frame_t, d_frame_b, d_frame_m, d_frame_e, d_frame_h, d_blue, d_white, d_diag1, d_diag2):
             part.location = (hinge_x, hinge_y, 0.0)
@@ -650,8 +646,8 @@ def build_roof_props(hull, emiss_amber, mats):
     hull.append(make_box("Roof_HatchBlue", 0.01, 0.08, -0.275, -0.145, z_roof + 0.015, z_roof + 0.050, mats["blue"], bevel=0.003))
 
     # Small twin-lens sensor pod near front-right of roof
-    hull.append(make_box("Roof_SensorBox", 0.18, 0.27, 0.48, 0.59, z_roof, z_roof + 0.040, mats["steel"], bevel=0.004))
-    for sy in (0.505, 0.560):
+    hull.append(make_box("Roof_SensorBox", 0.18, 0.27, 0.24, 0.35, z_roof, z_roof + 0.040, mats["steel"], bevel=0.004))
+    for sy in (0.265, 0.320):
         hull.append(make_cyl(f"Roof_Lens_{sy:.2f}", (0.265, sy, z_roof + 0.020), (0.285, sy, z_roof + 0.020), 0.013, 0.013, 12, mats["blue"]))
 
     # Two rooftop amber warning beacons + thin vertical whip antennas

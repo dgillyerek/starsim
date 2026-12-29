@@ -484,7 +484,15 @@ export class UnitManager {
         }
       }
 
-      vis.root.position.set(ix, iz + this.buildingExitRampLift(ix, iy, team), iy);
+      const hoverLiftSkip =
+        kind === UnitKind.VectorDrone ||
+        kind === UnitKind.Tessera ||
+        kind === UnitKind.NaniteWeaver ||
+        kind === UnitKind.PrismObelisk ||
+        kind === UnitKind.SanctumWarden ||
+        kind === UnitKind.VesperSlinger ||
+        kind === UnitKind.FabricatorDrone;
+      vis.root.position.set(ix, iz + (hoverLiftSkip ? 0 : this.buildingExitRampLift(ix, iy, team)), iy);
 
       const isMoving = animState === 1;
       const isWindup = animState === 2;
@@ -584,7 +592,7 @@ export class UnitManager {
       let harvYawExtra = 0;
       let harvWorldX = 0;
       let harvWorldZ = 0;
-      const rampLift = this.buildingExitRampLift(ix, iy, team);
+      const rampLift = hoverLiftSkip ? 0 : this.buildingExitRampLift(ix, iy, team);
 
 
       if (vis.harvesterRig && isHarvesterKind(kind)) {

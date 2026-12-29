@@ -293,6 +293,7 @@ export class RtsRenderer {
 
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
     this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
+    this.assets.setArmoryPits(this.buildings.lastBuildings.values());
     this.buildings.updateSingularityForgeRigs(unitData, unitCount, dt);
     this.overlays.syncCommandOverlays(
       selectedIds,

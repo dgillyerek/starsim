@@ -16,9 +16,15 @@ import { buildXenovirCocoonRig, updateXenovirCocoonRig } from './xenovirCocoon';
 export {
   DROP_ARMORY_DOOR_Z,
   DROP_ARMORY_EXIT_START_FRAC,
-  DROP_ARMORY_RAMP_Y,
   DROP_ARMORY_SPAWN_FRAC,
 } from './vanguardDropPod';
+export {
+  DROP_ARMORY_PIT_ALONG_MAX,
+  DROP_ARMORY_PIT_ALONG_MIN,
+  DROP_ARMORY_PIT_HALF_W,
+  dropArmoryAlongLat,
+  dropArmoryStairHeight,
+} from './dropArmoryStairs';
 
 export type {
   TrainBayStyle,

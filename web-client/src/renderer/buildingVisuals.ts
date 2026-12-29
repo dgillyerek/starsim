@@ -9,7 +9,11 @@ import {
   createUnitConstructionRig,
   createVanguardWeldFlashSprite,
   disposeUnitConstructionRig,
-  DROP_ARMORY_RAMP_Y,
+  DROP_ARMORY_PIT_ALONG_MAX,
+  DROP_ARMORY_PIT_ALONG_MIN,
+  DROP_ARMORY_PIT_HALF_W,
+  dropArmoryAlongLat,
+  dropArmoryStairHeight,
   updateUnitConstructionRig,
   type TrainBayStyle,
 } from '../constructionVfx';
@@ -746,19 +750,31 @@ export class BuildingManager {
   /** Units emerging from a bay sit on the ramp/pad until they clear the footprint. */
   buildingExitRampLift(x: number, y: number, team: number): number {
     let lift = 0;
+    let pitLift = 0;
     for (const b of this.lastBuildings.values()) {
-      if (b.team !== team || b.constructProgress < 0.999) continue;
+      if (b.constructProgress < 0.999) continue;
       const key = buildingModelKey(b.faction, b.kind);
       if (!key) continue;
       const bay = BUILDING_TRAIN_BAYS[key];
       if (!bay) continue;
+      if (bay.style === 'drop_pod') {
+        const { along, lat } = dropArmoryAlongLat(x, y, b.x, b.y, b.radius, b.team);
+        if (
+          along >= DROP_ARMORY_PIT_ALONG_MIN &&
+          along <= DROP_ARMORY_PIT_ALONG_MAX &&
+          Math.abs(lat) <= DROP_ARMORY_PIT_HALF_W
+        ) {
+          pitLift = Math.min(pitLift, dropArmoryStairHeight(along) * b.radius);
+        }
+        continue;
+      }
+      if (b.team !== team) continue;
       const d = Math.hypot(x - b.x, y - b.y);
       if (d >= b.radius) continue;
       const t = d / Math.max(0.001, b.radius);
-      const ramp = bay.style === 'drop_pod' ? DROP_ARMORY_RAMP_Y * b.radius : bay.offset[1];
-      lift = Math.max(lift, ramp * (1 - t));
+      lift = Math.max(lift, bay.offset[1] * (1 - t));
     }
-    return lift;
+    return pitLift < 0 ? pitLift : lift;
   }
 
   syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number, selectedBuildingId: number | null): void {

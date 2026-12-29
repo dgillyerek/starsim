@@ -14,8 +14,16 @@ import {
   SKYBOX_URL,
 } from './config';
 import { UnitKind } from '../simBridge';
-import type { AssetLoadTick, FileProgress } from './types';
+import type { AssetLoadTick, FileProgress, RenderedBuildingInfo } from './types';
 import type { EnvironmentManager } from './environment';
+import {
+  DROP_ARMORY_DOOR_Z,
+  DROP_ARMORY_MAX_PITS,
+  DROP_ARMORY_PIT_ALONG_MAX,
+  DROP_ARMORY_PIT_ALONG_MIN,
+  DROP_ARMORY_PIT_HALF_W,
+} from '../constructionVfx/dropArmoryStairs';
+import { BuildingKind } from '../simBridge';
 
 export class AssetLoader {
   private readonly scene: THREE.Scene;
@@ -36,6 +44,12 @@ export class AssetLoader {
   private relayLight?: THREE.PointLight;
   private coreHaloSprite?: THREE.Sprite;
   private coreSpireMesh?: THREE.Mesh;
+  private readonly pitMaterials = new Set<THREE.Material>();
+  private readonly pitUniforms = {
+    uPitCount: { value: 0 },
+    uPitA: { value: Array.from({ length: DROP_ARMORY_MAX_PITS }, () => new THREE.Vector4()) },
+    uPitB: { value: Array.from({ length: DROP_ARMORY_MAX_PITS }, () => new THREE.Vector4()) },
+  };
 
   private readonly gltfLoader = new GLTFLoader();
   private readonly texLoader = new THREE.TextureLoader();
@@ -639,6 +653,10 @@ export class AssetLoader {
           });
 
           mesh.material = Array.isArray(mesh.material) ? outMats : outMats[0];
+          if (isTerrain || isRampDeck) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const mat of mats) this.applyArmoryPitCutout(mat);
+          }
         }
       });
 
@@ -909,6 +927,69 @@ export class AssetLoader {
       }
     });
     this.buildingPrefabs.set(key, gltf.scene);
+  }
+
+  /** Punch terrain holes over completed Drop Armory stairwells. */
+  setArmoryPits(buildings: Iterable<RenderedBuildingInfo>): void {
+    let count = 0;
+    for (const b of buildings) {
+      if (count >= DROP_ARMORY_MAX_PITS) break;
+      if (b.kind !== BuildingKind.DropArmory || b.constructProgress < 0.999) continue;
+      const facing = b.team === 0 ? 1 : -1;
+      this.pitUniforms.uPitA.value[count].set(b.x, b.y, facing, DROP_ARMORY_DOOR_Z * b.radius);
+      this.pitUniforms.uPitB.value[count].set(
+        DROP_ARMORY_PIT_ALONG_MIN * b.radius,
+        DROP_ARMORY_PIT_ALONG_MAX * b.radius,
+        DROP_ARMORY_PIT_HALF_W * b.radius,
+        b.z,
+      );
+      count++;
+    }
+    this.pitUniforms.uPitCount.value = count;
+  }
+
+  private applyArmoryPitCutout(mat: THREE.Material): void {
+    if (this.pitMaterials.has(mat)) return;
+    this.pitMaterials.add(mat);
+    const prevCompile = mat.onBeforeCompile;
+    const prevKey = mat.customProgramCacheKey.bind(mat);
+    mat.customProgramCacheKey = () => `${prevKey()}|armory-pit-v1`;
+    mat.onBeforeCompile = (shader, renderer) => {
+      prevCompile.call(mat, shader, renderer);
+      shader.uniforms.uPitCount = this.pitUniforms.uPitCount;
+      shader.uniforms.uPitA = this.pitUniforms.uPitA;
+      shader.uniforms.uPitB = this.pitUniforms.uPitB;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vArmoryPitWorldPos;')
+        .replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvArmoryPitWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vArmoryPitWorldPos;
+uniform int uPitCount;
+uniform vec4 uPitA[${DROP_ARMORY_MAX_PITS}];
+uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
+        )
+        .replace(
+          'void main() {',
+          `void main() {
+	for (int i = 0; i < ${DROP_ARMORY_MAX_PITS}; i++) {
+		if (i >= uPitCount) break;
+		vec4 a = uPitA[i];
+		vec4 b = uPitB[i];
+		float along = (vArmoryPitWorldPos.x - a.x) * a.z;
+		float lat = (vArmoryPitWorldPos.z - a.y) * a.z - a.w;
+		if (along >= b.x && along <= b.y && abs(lat) <= b.z && vArmoryPitWorldPos.y <= b.w + 0.55) {
+			discard;
+		}
+	}`,
+        );
+    };
+    mat.needsUpdate = true;
   }
 
   private async loadHarvestModel(key: string): Promise<void> {

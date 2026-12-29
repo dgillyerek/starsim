@@ -21,7 +21,7 @@ fn preferred_exit_angle(team: u8) -> i32 {
 fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
     let frac = match kind {
         BuildingKind::CommandHQ => Fx::from_ratio(56, 100),
-        BuildingKind::DropArmory => Fx::from_ratio(80, 100),
+        BuildingKind::DropArmory => Fx::from_ratio(100, 100),
         BuildingKind::GestationPolyp => Fx::from_ratio(36, 100),
         BuildingKind::StriderGantry => Fx::ZERO,
         _ => Fx::from_ratio(16, 100),
