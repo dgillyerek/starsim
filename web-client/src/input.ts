@@ -772,7 +772,7 @@ export class RtsInput {
     if (!world) return;
     const radius =
       this.placingBuildingKind === BuildingKind.DropArmory
-        ? 5.62
+        ? 2.10
         : this.placingBuildingKind === BuildingKind.StriderGantry ||
             this.placingBuildingKind === BuildingKind.SingularityForge ||
             this.placingBuildingKind === BuildingKind.ChrysalisPit

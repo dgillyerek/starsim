@@ -186,11 +186,15 @@ mod production;
             .find(|b| b.team == 0 && b.kind == BuildingKind::StriderGantry)
             .unwrap();
         assert_eq!(hq.radius, Fx::from_ratio(262, 100));
-        assert_eq!(armory.radius, Fx::from_ratio(562, 100));
+        assert_eq!(armory.radius, Fx::from_ratio(210, 100));
         assert_eq!(gantry.radius, Fx::from_ratio(210, 100));
         assert!(
-            armory.y.0 > hq.y.0,
-            "Drop Armory should sit north of HQ"
+            armory.radius.0 * 100 < hq.radius.0 * 85,
+            "Drop Armory should stay in the same size class as the Strider Gantry"
+        );
+        assert!(
+            armory.radius.0 * 100 > hq.radius.0 * 75,
+            "Drop Armory should stay in the same size class as the Strider Gantry"
         );
         assert!(
             gantry.radius.0 * 100 < hq.radius.0 * 81,

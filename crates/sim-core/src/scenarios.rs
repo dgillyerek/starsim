@@ -119,9 +119,6 @@ pub fn setup_matchup(
             ),
             Faction::Xenovir => (BuildingKind::GestationPolyp, BuildingKind::ChrysalisPit),
         };
-        // Drop Armory is scaled so Rangers and Aegis fit the doorway; park it farther
-        // north so the larger footprint stays clear of the HQ and mineral line.
-        let t12_y = if matches!(faction, Faction::Vanguard) { 100 } else { 50 };
         spawn_production_building(
             buildings,
             next_building_id,
@@ -129,7 +126,7 @@ pub fn setup_matchup(
             faction,
             t12,
             hq_x * 10 + toward_center * 38,
-            t12_y,
+            50,
         );
         spawn_production_building(
             buildings,

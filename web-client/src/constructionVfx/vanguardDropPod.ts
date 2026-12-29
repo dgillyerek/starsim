@@ -180,7 +180,7 @@ export function updateVanguardDropPodRig(
   const st = rig._state;
   const { progress, elapsedSec, dt } = params;
   const p = THREE.MathUtils.clamp(progress, 0, 1);
-  const bldgRadius = Math.max(0.2, st.bayRadius ?? params.bayRadius ?? 1.52);
+  const bldgRadius = Math.max(0.2, st.bayRadius ?? params.bayRadius ?? 2.10);
   const facingDir = st.facingDir ?? params.facingDir ?? 1;
 
   // Measured receiving-chute center on vanguard_t12_drop_armory.glb (scale 1).
@@ -189,7 +189,7 @@ export function updateVanguardDropPodRig(
   const chuteTopY = 0.95 * bldgRadius;
   const chuteDockY = 0.78 * bldgRadius;
   const bayX = 0.36 * bldgRadius * facingDir;
-  const bayY = 0.19 * bldgRadius;
+  const bayY = 0.40 * bldgRadius;
   const doorZ = DROP_ARMORY_DOOR_Z * bldgRadius * facingDir;
 
   if (st.roofBeacons && st.roofBeacons.length >= 2) {

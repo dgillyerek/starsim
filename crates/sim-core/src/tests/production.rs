@@ -386,8 +386,8 @@ use crate::*;
         assert!(sim.cmd_build(
             0,
             BuildingKind::DropArmory as u8,
-            Fx::from_int(-32),
-            Fx::from_int(22)
+            Fx::from_int(-40),
+            Fx::from_int(18)
         ));
         finish_latest_construction(&mut sim, BuildingKind::DropArmory);
         let second_armory = sim
@@ -471,8 +471,8 @@ use crate::*;
         assert!(sim.cmd_build(
             0,
             BuildingKind::DropArmory as u8,
-            Fx::from_int(-32),
-            Fx::from_int(22)
+            Fx::from_int(-40),
+            Fx::from_int(18)
         ));
         let unfinished = sim
             .buildings
@@ -481,8 +481,8 @@ use crate::*;
                 b.alive
                     && b.team == 0
                     && b.kind == BuildingKind::DropArmory
-                    && b.x == Fx::from_int(-32)
-                    && b.y == Fx::from_int(22)
+                    && b.x == Fx::from_int(-40)
+                    && b.y == Fx::from_int(18)
             })
             .expect("placed extra armory site");
         assert!(
@@ -525,8 +525,8 @@ use crate::*;
                 b.alive
                     && b.team == 0
                     && b.kind == BuildingKind::DropArmory
-                    && b.y == Fx::from_int(22)
-                    && b.x == Fx::from_int(-32)
+                    && b.y == Fx::from_int(18)
+                    && b.x == Fx::from_int(-40)
             })
             .expect("placed extra armory")
             .id;
@@ -568,8 +568,8 @@ use crate::*;
         assert!(sim.cmd_build_with_workers(
             0,
             BuildingKind::DropArmory as u8,
-            Fx::from_int(-32),
-            Fx::from_int(22),
+            Fx::from_int(-40),
+            Fx::from_int(18),
             &[worker_id]
         ));
         let site = sim
@@ -615,8 +615,8 @@ use crate::*;
         assert!(sim.cmd_build(
             0,
             BuildingKind::DropArmory as u8,
-            Fx::from_int(-32),
-            Fx::from_int(22)
+            Fx::from_int(-40),
+            Fx::from_int(18)
         ));
         let site_id = sim
             .buildings
@@ -1109,8 +1109,8 @@ use crate::*;
         assert!(sim.cmd_build(
             0,
             BuildingKind::DropArmory as u8,
-            Fx::from_int(-32),
-            Fx::from_int(22)
+            Fx::from_int(-40),
+            Fx::from_int(18)
         ));
         assert_eq!(
             sim.supply_cap(0),
