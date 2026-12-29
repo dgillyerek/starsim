@@ -948,17 +948,18 @@ export class AssetLoader {
     this.pitUniforms.uPitCount.value = count;
   }
 
-  private applyArmoryPitCutout(mat: THREE.Material): void {
+  applyArmoryPitCutout(mat: THREE.Material, pad = 0): void {
     if (this.pitMaterials.has(mat)) return;
     this.pitMaterials.add(mat);
     const prevCompile = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey.bind(mat);
-    mat.customProgramCacheKey = () => `${prevKey()}|armory-pit-v1`;
+    mat.customProgramCacheKey = () => `${prevKey()}|armory-pit-v2|${pad}`;
     mat.onBeforeCompile = (shader, renderer) => {
       prevCompile.call(mat, shader, renderer);
       shader.uniforms.uPitCount = this.pitUniforms.uPitCount;
       shader.uniforms.uPitA = this.pitUniforms.uPitA;
       shader.uniforms.uPitB = this.pitUniforms.uPitB;
+      shader.uniforms.uPitPad = { value: pad };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vArmoryPitWorldPos;')
         .replace(
@@ -971,6 +972,7 @@ export class AssetLoader {
           `#include <common>
 varying vec3 vArmoryPitWorldPos;
 uniform int uPitCount;
+uniform float uPitPad;
 uniform vec4 uPitA[${DROP_ARMORY_MAX_PITS}];
 uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
         )
@@ -983,7 +985,8 @@ uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
 		vec4 b = uPitB[i];
 		float along = (vArmoryPitWorldPos.x - a.x) * a.z;
 		float lat = (vArmoryPitWorldPos.z - a.y) * a.z - a.w;
-		if (along >= b.x && along <= b.y && abs(lat) <= b.z && vArmoryPitWorldPos.y <= b.w + 0.55) {
+		float pad = b.z * uPitPad;
+		if (along >= b.x - pad && along <= b.y + pad && abs(lat) <= b.z + pad && vArmoryPitWorldPos.y <= b.w + 0.55) {
 			discard;
 		}
 	}`,

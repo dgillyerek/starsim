@@ -655,6 +655,8 @@ export class BuildingManager {
     footprint.position.y = 0.03;
     // Chrysalis Pit already has a detailed GLB crater; the mycelium disc reads as a flat pink ground splash.
     footprint.visible = kind !== BuildingKind.ChrysalisPit;
+    // Decals sit on a wider radius than the stairwell, so they need a larger cut than terrain.
+    if (kind === BuildingKind.DropArmory) this.assets.applyArmoryPitCutout(footprint.material, 1.25);
     root.add(footprint);
 
     const baseRing = new THREE.Mesh(
@@ -673,6 +675,7 @@ export class BuildingManager {
     baseRing.scale.setScalar(radius * 1.22);
     baseRing.position.y = 0.055;
     baseRing.visible = false;
+    if (kind === BuildingKind.DropArmory) this.assets.applyArmoryPitCutout(baseRing.material, 1.25);
     root.add(baseRing);
 
     const scaffoldCol =

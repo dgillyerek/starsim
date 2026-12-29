@@ -21,7 +21,7 @@ fn preferred_exit_angle(team: u8) -> i32 {
 fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
     let frac = match kind {
         BuildingKind::CommandHQ => Fx::from_ratio(56, 100),
-        BuildingKind::DropArmory => Fx::from_ratio(100, 100),
+        BuildingKind::DropArmory => Fx::from_ratio(161, 100),
         BuildingKind::GestationPolyp => Fx::from_ratio(36, 100),
         BuildingKind::StriderGantry => Fx::ZERO,
         _ => Fx::from_ratio(16, 100),
@@ -80,7 +80,15 @@ pub fn choose_building_exit(
     resources: &[ResourceNode],
     map: &MapData,
 ) -> (Fx, Fx, Fx, Fx, i32) {
-    let exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+    let mut exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+    if building.kind == BuildingKind::DropArmory {
+        let stair_exit = bay_spawn_inset(building.kind, building.radius)
+            .add(unit_radius)
+            .add(EXIT_MARGIN);
+        if stair_exit.0 > exit_dist.0 {
+            exit_dist = stair_exit;
+        }
+    }
 
     // Strider Gantry support towers block +/-X (angles 0 / 2048). Units spawn centered
     // on the bay pad facing the gantry axis and rotate out either adjacent open side (+/-Y)
@@ -184,10 +192,14 @@ pub fn choose_building_exit(
 }
 
 fn unit_cleared_parent(unit: &Unit, building: &Building) -> bool {
-    let clear_r = building
-        .radius
-        .add(unit.kind.stats().radius)
-        .sub(Fx::from_ratio(6, 100));
+    let unit_r = unit.kind.stats().radius;
+    // Drop Armory stairs extend past the body radius, so emergence ends at the stair lip.
+    let parent_r = if building.kind == BuildingKind::DropArmory {
+        bay_spawn_inset(building.kind, building.radius)
+    } else {
+        building.radius
+    };
+    let clear_r = parent_r.add(unit_r).sub(Fx::from_ratio(6, 100));
     !Fx::within_dist(unit.x.sub(building.x), unit.y.sub(building.y), clear_r)
 }
 

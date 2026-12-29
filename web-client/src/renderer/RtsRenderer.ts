@@ -348,6 +348,11 @@ export class RtsRenderer {
     cells: Float32Array,
   ): void {
     this.env.updateProceduralGrid(meta, cells);
+    const grid = this.env.gridTerrainMesh;
+    if (grid && grid.material) {
+      const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+      for (const mat of mats) this.assets.applyArmoryPitCutout(mat);
+    }
   }
 
   setGridWireframeVisible(visible: boolean): void {

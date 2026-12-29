@@ -1,12 +1,13 @@
 /** Shared Drop Armory stairwell metrics, in GLB units (building scale = radius). */
 export const DROP_ARMORY_DOOR_Z = -0.1;
-export const DROP_ARMORY_SPAWN_FRAC = 1.0;
+export const DROP_ARMORY_SPAWN_FRAC = 1.61;
 export const DROP_ARMORY_EXIT_START_FRAC = 0.24;
 export const DROP_ARMORY_PIT_FLOOR = -0.4;
-export const DROP_ARMORY_DOOR_X = 0.6;
-export const DROP_ARMORY_STAIR_END = 1.0;
+/** Climb begins only after the unit's whole body is past the lintel. */
+export const DROP_ARMORY_DOOR_X = 0.92;
+export const DROP_ARMORY_STAIR_END = 1.61;
 export const DROP_ARMORY_PIT_ALONG_MIN = 0.12;
-export const DROP_ARMORY_PIT_ALONG_MAX = 1.03;
+export const DROP_ARMORY_PIT_ALONG_MAX = 1.66;
 export const DROP_ARMORY_PIT_HALF_W = 0.325;
 export const DROP_ARMORY_MAX_PITS = 8;
 

@@ -316,9 +316,9 @@ BY0, BY1 = -0.60, 0.78   # width = 1.38 (Y), centered at Y = +0.09
 BAY_CY   =  0.10         # center of open armory bay on +X face
 BAY_HW   =  0.280        # half-width of doorway (total opening = 0.56)
 PIT_Z    = -0.400        # sunken stairwell floor, below terrain
-STAIR_X0 =  0.580        # stairs begin at the doorway
-STAIR_X1 =  1.000        # stairs reach ground at the footprint edge
-N_STEPS  =  8
+STAIR_X0 =  0.920        # climb starts after a unit's whole body clears the lintel
+STAIR_X1 =  1.610        # 1.45 world units of run at radius 2.10
+N_STEPS  =  10
 LINTEL_Z =  0.320        # original header underside; roof stays low
 
 
@@ -367,8 +367,9 @@ def build_foundation(hull, mats):
         z_top = PIT_Z + (i + 1) * rise
         x0 = STAIR_X0 + i * run
         x1 = STAIR_X0 + (i + 1) * run
-        hull.append(make_box(f"Stair_Tread_{i}", x0, x1 + 0.004, bay_y0 + 0.006, bay_y1 - 0.006, PIT_Z - 0.012, z_top, mats["concrete"], bevel=0.002))
-        hull.append(make_box(f"Stair_Nosing_{i}", x1 - 0.008, x1 + 0.004, bay_y0 + 0.008, bay_y1 - 0.008, z_top - 0.006, z_top + 0.003, mats["gunmetal"], bevel=0.001))
+        hull.append(make_box(f"Stair_Tread_{i}", x0, x1 + 0.004, bay_y0 + 0.006, bay_y1 - 0.006, PIT_Z - 0.012, z_top, mats["white_inset"], bevel=0.002))
+        hull.append(make_box(f"Stair_Riser_{i}", x0, x0 + 0.010, bay_y0 + 0.008, bay_y1 - 0.008, z_top - rise, z_top, mats["gunmetal"], bevel=0.001))
+        hull.append(make_box(f"Stair_Nosing_{i}", x1 - 0.010, x1 + 0.004, bay_y0 + 0.008, bay_y1 - 0.008, z_top - 0.008, z_top + 0.004, mats["steel"], bevel=0.001))
 
     for sgn, tag in ((-1, "L"), (1, "R")):
         y_in = BAY_CY + sgn * BAY_HW
@@ -387,8 +388,8 @@ def build_foundation(hull, mats):
         y_c = BAY_CY + sgn * (BAY_HW + 0.017)
         for k in range(n_stripes):
             mat_h = mats["hazard_y"] if k % 2 == 0 else mats["hazard_b"]
-            x0 = STAIR_X0 + 0.02 + k * 0.046
-            hull.append(make_box(f"Stair_Hazard_{tag}_{k}", x0, x0 + 0.022, y_c - 0.010, y_c + 0.010, 0.040, 0.046, mat_h, bevel=0.001))
+            x0 = STAIR_X0 + 0.02 + k * 0.064
+            hull.append(make_box(f"Stair_Hazard_{tag}_{k}", x0, x0 + 0.028, y_c - 0.010, y_c + 0.010, 0.040, 0.046, mat_h, bevel=0.001))
 
 
 # ==============================================================================
