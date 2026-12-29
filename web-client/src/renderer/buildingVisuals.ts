@@ -10,6 +10,11 @@ import {
   createUnitConstructionRig,
   createVanguardWeldFlashSprite,
   disposeUnitConstructionRig,
+  DROP_ARMORY_PIT_ALONG_MAX,
+  DROP_ARMORY_PIT_ALONG_MIN,
+  DROP_ARMORY_PIT_HALF_W,
+  dropArmoryAlongLat,
+  dropArmoryStairHeight,
   updateUnitConstructionRig,
   type TrainBayStyle,
 } from '../constructionVfx';
@@ -224,8 +229,19 @@ export class BuildingManager {
         dt,
         worldBaseY: bldgZ + oy,
         appearT: 1,
+        bayRadius: bldgRadius,
+        facingDir,
         spawnSpark: (sx, sy, sz, col, count = 3) => {
           this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+        },
+        spawnSparkBurst: (sx, sy, sz, col, count, speed, gravity, scale = 1) => {
+          this.spawnSparkBurst(sx, sy, sz, col, count, speed, gravity, scale);
+        },
+        spawnFlash: (sx, sy, sz, col, startScale, endScale, dur) => {
+          this.vfx.spawnFlashSprite(sx, sy, sz, col, startScale, endScale, dur);
+        },
+        spawnSmoke: (sx, sy, sz, col, startScale, endScale, dur, rise) => {
+          this.vfx.spawnSmokePuff(sx, sy, sz, col, startScale, endScale, dur, rise);
         },
       });
       void bldgX;
@@ -312,9 +328,10 @@ export class BuildingManager {
     const preview = vis.trainPreview;
     preview.root.visible = true;
     const facingDir = team === 0 ? 1 : -1;
-    const ox = bay.offset[0] * bldgRadius * facingDir;
-    const oy = bay.offset[1] * bldgRadius;
-    const oz = bay.offset[2] * bldgRadius * facingDir;
+    const dropPod = bay.style === 'drop_pod';
+    const ox = dropPod ? 0 : bay.offset[0] * bldgRadius * facingDir;
+    const oy = dropPod ? 0 : bay.offset[1] * bldgRadius;
+    const oz = dropPod ? 0 : bay.offset[2] * bldgRadius * facingDir;
     preview.root.position.set(ox, oy, oz);
 
     const effectivePreviewProgress =
@@ -337,8 +354,19 @@ export class BuildingManager {
       dt,
       worldBaseY: bldgZ + oy,
       appearT: isPit ? (vis.pitBlend ?? 0) : 1,
+      bayRadius: bldgRadius,
+      facingDir,
       spawnSpark: (sx, sy, sz, col, count = 3) => {
         this.spawnSparkBurst(sx, sy, sz, col, count, 2.0, 10, 0.45);
+      },
+      spawnSparkBurst: (sx, sy, sz, col, count, speed, gravity, scale = 1) => {
+        this.spawnSparkBurst(sx, sy, sz, col, count, speed, gravity, scale);
+      },
+      spawnFlash: (sx, sy, sz, col, startScale, endScale, dur) => {
+        this.vfx.spawnFlashSprite(sx, sy, sz, col, startScale, endScale, dur);
+      },
+      spawnSmoke: (sx, sy, sz, col, startScale, endScale, dur, rise) => {
+        this.vfx.spawnSmokePuff(sx, sy, sz, col, startScale, endScale, dur, rise);
       },
     });
     void bldgX;
@@ -710,6 +738,8 @@ export class BuildingManager {
     footprint.position.y = 0.03;
     // Chrysalis Pit already has a detailed GLB crater; the mycelium disc reads as a flat pink ground splash.
     footprint.visible = kind !== BuildingKind.ChrysalisPit;
+    // Decals sit on a wider radius than the stairwell, so they need a larger cut than terrain.
+    if (kind === BuildingKind.DropArmory) this.assets.applyArmoryPitCutout(footprint.material, 1.25);
     root.add(footprint);
 
     const baseRing = new THREE.Mesh(
@@ -728,6 +758,7 @@ export class BuildingManager {
     baseRing.scale.setScalar(radius * 1.22);
     baseRing.position.y = 0.055;
     baseRing.visible = false;
+    if (kind === BuildingKind.DropArmory) this.assets.applyArmoryPitCutout(baseRing.material, 1.25);
     root.add(baseRing);
 
     const scaffoldCol =
@@ -891,19 +922,32 @@ export class BuildingManager {
   /** Units emerging from a bay sit on the ramp/pad until they clear the footprint. */
   buildingExitRampLift(x: number, y: number, team: number): number {
     let lift = 0;
+    let pitLift = 0;
     for (const b of this.lastBuildings.values()) {
-      if (b.team !== team || b.constructProgress < 0.999) continue;
+      if (b.constructProgress < 0.999) continue;
       if (b.kind === BuildingKind.GestationPolyp) continue;
       const key = buildingModelKey(b.faction, b.kind);
       if (!key) continue;
       const bay = BUILDING_TRAIN_BAYS[key];
       if (!bay) continue;
+      if (bay.style === 'drop_pod') {
+        const { along, lat } = dropArmoryAlongLat(x, y, b.x, b.y, b.radius, b.team);
+        if (
+          along >= DROP_ARMORY_PIT_ALONG_MIN &&
+          along <= DROP_ARMORY_PIT_ALONG_MAX &&
+          Math.abs(lat) <= DROP_ARMORY_PIT_HALF_W
+        ) {
+          pitLift = Math.min(pitLift, dropArmoryStairHeight(along) * b.radius);
+        }
+        continue;
+      }
+      if (b.team !== team) continue;
       const d = Math.hypot(x - b.x, y - b.y);
       if (d >= b.radius) continue;
       const t = d / Math.max(0.001, b.radius);
       lift = Math.max(lift, bay.offset[1] * (1 - t));
     }
-    return lift;
+    return pitLift < 0 ? pitLift : lift;
   }
 
   syncBuildings(bldgData: Float32Array, bldgCount: number, elapsedSec: number, dt: number, selectedBuildingId: number | null): void {

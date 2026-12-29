@@ -173,7 +173,7 @@ export const MODEL_PATHS: Record<number, string> = {
 
 export const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
   vanguard_gantry: { offset: [0.0, 0.138, 0.0], scaleMul: 0.96, style: 'gantry' },
-  vanguard_armory: { offset: [0.42, 0.08, 0.0], scaleMul: 0.92, style: 'gantry' },
+  vanguard_armory: { offset: [0.0, 0.0, 0.0], scaleMul: 1.0, style: 'drop_pod' },
   vanguard_hq: { offset: [0.76, 0.08, 0.0], scaleMul: 0.85, style: 'gantry' },
   axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram', embedded: true },
   axiom_compiler: { offset: [0.0, 0.135, 0.0], scaleMul: 0.9, style: 'hologram', embedded: true },
@@ -220,7 +220,7 @@ export function buildingModelKey(faction: number, kind: number): string | null {
 /** GLB height at scale 1. Multiplied by building.radius (normalized extent 2.0). */
 export const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_hq: 1.42,
-  vanguard_armory: 0.927,
+  vanguard_armory: 0.95,
   vanguard_gantry: 1.374,
   axiom_hq: 1.586,
   axiom_compiler: 1.398,

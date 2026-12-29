@@ -21,9 +21,8 @@ fn preferred_exit_angle(team: u8) -> i32 {
 fn bay_spawn_inset(kind: BuildingKind, radius: Fx) -> Fx {
     let frac = match kind {
         BuildingKind::CommandHQ => Fx::from_ratio(56, 100),
-        BuildingKind::DropArmory | BuildingKind::GestationPolyp => {
-            Fx::from_ratio(36, 100)
-        }
+        BuildingKind::DropArmory => Fx::from_ratio(161, 100),
+        BuildingKind::GestationPolyp => Fx::from_ratio(36, 100),
         BuildingKind::StriderGantry => Fx::ZERO,
         _ => Fx::from_ratio(16, 100),
     };
@@ -81,7 +80,15 @@ pub fn choose_building_exit(
     resources: &[ResourceNode],
     map: &MapData,
 ) -> (Fx, Fx, Fx, Fx, i32) {
-    let exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+    let mut exit_dist = building.radius.add(unit_radius).add(EXIT_MARGIN);
+    if building.kind == BuildingKind::DropArmory {
+        let stair_exit = bay_spawn_inset(building.kind, building.radius)
+            .add(unit_radius)
+            .add(EXIT_MARGIN);
+        if stair_exit.0 > exit_dist.0 {
+            exit_dist = stair_exit;
+        }
+    }
 
     // Strider Gantry support towers block +/-X (angles 0 / 2048). Units spawn centered
     // on the bay pad facing the gantry axis and rotate out either adjacent open side (+/-Y)
@@ -217,17 +224,33 @@ pub fn choose_building_exit(
     }
     let (sy, cx) = Fx::sin_cos(chosen);
     let spawn_x = building.x.add(cx.mul(spawn_dist));
-    let spawn_y = building.y.add(sy.mul(spawn_dist));
+    let mut spawn_y = building.y.add(sy.mul(spawn_dist));
     let exit_x = building.x.add(cx.mul(exit_dist));
-    let exit_y = building.y.add(sy.mul(exit_dist));
+    let mut exit_y = building.y.add(sy.mul(exit_dist));
+    // Drop Armory doorway sits slightly off the building centerline (GLB z = -0.10).
+    // Team 1 is mirrored, so the lateral shift flips with facing.
+    if building.kind == BuildingKind::DropArmory && chosen == preferred {
+        let door_lat = building.radius.mul(Fx::from_ratio(10, 100));
+        let lat = if building.team == 0 {
+            Fx::ZERO.sub(door_lat)
+        } else {
+            door_lat
+        };
+        spawn_y = spawn_y.add(lat);
+        exit_y = exit_y.add(lat);
+    }
     (spawn_x, spawn_y, exit_x, exit_y, chosen)
 }
 
 fn unit_cleared_parent(unit: &Unit, building: &Building) -> bool {
-    let clear_r = building
-        .radius
-        .add(unit.kind.stats().radius)
-        .sub(Fx::from_ratio(6, 100));
+    let unit_r = unit.kind.stats().radius;
+    // Drop Armory stairs extend past the body radius, so emergence ends at the stair lip.
+    let parent_r = if building.kind == BuildingKind::DropArmory {
+        bay_spawn_inset(building.kind, building.radius)
+    } else {
+        building.radius
+    };
+    let clear_r = parent_r.add(unit_r).sub(Fx::from_ratio(6, 100));
     !Fx::within_dist(unit.x.sub(building.x), unit.y.sub(building.y), clear_r)
 }
 

@@ -293,6 +293,7 @@ export class RtsRenderer {
 
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
     this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
+    this.assets.setArmoryPits(this.buildings.lastBuildings.values());
     this.buildings.updateSingularityForgeRigs(unitData, unitCount, dt);
     this.overlays.syncCommandOverlays(
       selectedIds,
@@ -347,6 +348,11 @@ export class RtsRenderer {
     cells: Float32Array,
   ): void {
     this.env.updateProceduralGrid(meta, cells);
+    const grid = this.env.gridTerrainMesh;
+    if (grid && grid.material) {
+      const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+      for (const mat of mats) this.assets.applyArmoryPitCutout(mat);
+    }
   }
 
   setGridWireframeVisible(visible: boolean): void {

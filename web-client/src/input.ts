@@ -771,6 +771,7 @@ export class RtsInput {
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
     const radius =
+      this.placingBuildingKind === BuildingKind.DropArmory ||
       this.placingBuildingKind === BuildingKind.StriderGantry ||
       this.placingBuildingKind === BuildingKind.ChrysalisPit
         ? 2.10

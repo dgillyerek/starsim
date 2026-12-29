@@ -314,7 +314,12 @@ def make_rib_strap_y(name, pts_yz, x_center, half_w, thickness, mat):
 BX0, BX1 = -0.36, 0.60   # depth = 0.96 (X)
 BY0, BY1 = -0.60, 0.78   # width = 1.38 (Y), centered at Y = +0.09
 BAY_CY   =  0.10         # center of open armory bay on +X face
-BAY_HW   =  0.245        # half-width of doorway (total opening = 0.49)
+BAY_HW   =  0.280        # half-width of doorway (total opening = 0.56)
+PIT_Z    = -0.400        # sunken stairwell floor, below terrain
+STAIR_X0 =  0.920        # climb starts after a unit's whole body clears the lintel
+STAIR_X1 =  1.610        # 1.45 world units of run at radius 2.10
+N_STEPS  =  10
+LINTEL_Z =  0.320        # original header underside; roof stays low
 
 
 # ==============================================================================
@@ -329,39 +334,62 @@ def build_foundation(hull, mats):
     hull.append(make_chamfer_prism("Base_Catcher_Lower", -0.92, BX0 + 0.02, -0.58, 0.26, 0.000, 0.028, 0.10, mats["concrete"], bevel=0.005))
     hull.append(make_chamfer_prism("Base_Catcher_Upper", -0.89, BX0 + 0.02, -0.55, 0.23, 0.028, 0.054, 0.09, mats["concrete"], bevel=0.004, top_inset=0.008))
 
-    # Angled deployment ramp on +X front bay
-    bm = bmesh.new()
-    y0, y1 = BAY_CY - BAY_HW, BAY_CY + BAY_HW
-    x_in, x_out = BX1 + 0.01, BX1 + 0.30
-    z_in_top, z_out_top = 0.054, 0.009
-    v = [
-        bm.verts.new((x_in, y0, 0.0)), bm.verts.new((x_out, y0, 0.0)),
-        bm.verts.new((x_out, y1, 0.0)), bm.verts.new((x_in, y1, 0.0)),
-        bm.verts.new((x_in, y0, z_in_top)), bm.verts.new((x_out, y0, z_out_top)),
-        bm.verts.new((x_out, y1, z_out_top)), bm.verts.new((x_in, y1, z_in_top)),
-    ]
-    bm.faces.new([v[0], v[3], v[2], v[1]])
-    bm.faces.new([v[4], v[5], v[6], v[7]])
-    bm.faces.new([v[0], v[1], v[5], v[4]])
-    bm.faces.new([v[2], v[3], v[7], v[6]])
-    bm.faces.new([v[1], v[2], v[6], v[5]])
-    bm.faces.new([v[3], v[0], v[4], v[7]])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.004, segments=1, affect="EDGES", clamp_overlap=True)
-    m = bpy.data.meshes.new("Base_Ramp_Mesh"); bm.to_mesh(m); bm.free(); set_flat(m)
-    hull.append(add_obj("Base_Ramp", m, None, mats["concrete"]))
+    # Cut the foundation so the sunken stairwell can drop through the front pad.
+    bay_y0, bay_y1 = BAY_CY - BAY_HW, BAY_CY + BAY_HW
+    cutter = make_box(
+        "Stairwell_FoundationCut",
+        0.10,
+        STAIR_X1 + 0.01,
+        bay_y0 - 0.004,
+        bay_y1 + 0.004,
+        PIT_Z - 0.02,
+        0.080,
+        mats["concrete"],
+        bevel=0.0,
+    )
+    for target_name in ("Base_Main_Lower", "Base_Main_Upper", "Base_Trim_Dark"):
+        target = bpy.data.objects[target_name]
+        mod = target.modifiers.new("StairCut", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cutter
+        mod.solver = "EXACT"
+        bpy.context.view_layer.objects.active = target
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(cutter, do_unlink=True)
 
-    for sgn, nm in ((-1, "L"), (1, "R")):
-        ry = BAY_CY + sgn * (BAY_HW - 0.006)
-        hull.append(make_cyl(f"Ramp_Curb_{nm}", (x_in, ry, z_in_top + 0.006), (x_out - 0.006, ry, z_out_top + 0.006), 0.010, 0.009, 6, mats["gunmetal"], smooth=False))
+    # Sunken armored stairwell: pit floor, treads, and side walls in the bunker style.
+    hull.append(make_box("Stair_PitFloor", 0.12, STAIR_X0, bay_y0, bay_y1, PIT_Z - 0.018, PIT_Z, mats["concrete"], bevel=0.002))
+    hull.append(make_box("Stair_PitBed", 0.12, STAIR_X1, bay_y0 - 0.018, bay_y1 + 0.018, PIT_Z - 0.034, PIT_Z - 0.016, mats["gunmetal"], bevel=0.002))
 
-    # Yellow & black hazard stripe sill at doorway threshold
-    n_stripes = 14
-    sy0, sy1 = BAY_CY - BAY_HW + 0.01, BAY_CY + BAY_HW - 0.01
-    dy = (sy1 - sy0) / n_stripes
-    for k in range(n_stripes):
-        mat_h = mats["hazard_y"] if k % 2 == 0 else mats["hazard_b"]
-        hull.append(make_box(f"Threshold_Stripe_{k}", BX1 - 0.035, BX1 + 0.030, sy0 + k * dy, sy0 + (k + 1) * dy, 0.050, 0.059, mat_h, bevel=0.001))
+    rise = (0.0 - PIT_Z) / N_STEPS
+    run = (STAIR_X1 - STAIR_X0) / N_STEPS
+    for i in range(N_STEPS):
+        z_top = PIT_Z + (i + 1) * rise
+        x0 = STAIR_X0 + i * run
+        x1 = STAIR_X0 + (i + 1) * run
+        hull.append(make_box(f"Stair_Tread_{i}", x0, x1 + 0.004, bay_y0 + 0.006, bay_y1 - 0.006, PIT_Z - 0.012, z_top, mats["white_inset"], bevel=0.002))
+        hull.append(make_box(f"Stair_Riser_{i}", x0, x0 + 0.010, bay_y0 + 0.008, bay_y1 - 0.008, z_top - rise, z_top, mats["gunmetal"], bevel=0.001))
+        hull.append(make_box(f"Stair_Nosing_{i}", x1 - 0.010, x1 + 0.004, bay_y0 + 0.008, bay_y1 - 0.008, z_top - 0.008, z_top + 0.004, mats["steel"], bevel=0.001))
+
+    for sgn, tag in ((-1, "L"), (1, "R")):
+        y_in = BAY_CY + sgn * BAY_HW
+        y_out = BAY_CY + sgn * (BAY_HW + 0.034)
+        y0, y1 = (y_out, y_in) if sgn < 0 else (y_in, y_out)
+        hull.append(make_box(f"Stair_Wall_{tag}", 0.12, STAIR_X1, y0, y1, PIT_Z - 0.034, 0.028, mats["white"], bevel=0.003))
+        hull.append(make_box(f"Stair_WallCap_{tag}", 0.12, STAIR_X1 + 0.006, y0 - 0.004, y1 + 0.004, 0.022, 0.042, mats["gunmetal"], bevel=0.002))
+        hull.append(make_box(f"Stair_WallBlue_{tag}", 0.18, STAIR_X1 - 0.02, y0 + 0.006, y1 - 0.006, PIT_Z + 0.04, PIT_Z + 0.09, mats["blue"], bevel=0.002))
+
+    hull.append(make_box("Stair_HeadWall", 0.10, 0.13, bay_y0 - 0.034, bay_y1 + 0.034, PIT_Z - 0.034, 0.054, mats["gunmetal"], bevel=0.002))
+    hull.append(make_box("Stair_Lip", STAIR_X1 - 0.01, STAIR_X1 + 0.028, bay_y0 - 0.034, bay_y1 + 0.034, -0.012, 0.010, mats["gunmetal"], bevel=0.002))
+
+    # Hazard marks sit on the stairwell rim, clear of the walking path.
+    n_stripes = 8
+    for sgn, tag in ((-1, "L"), (1, "R")):
+        y_c = BAY_CY + sgn * (BAY_HW + 0.017)
+        for k in range(n_stripes):
+            mat_h = mats["hazard_y"] if k % 2 == 0 else mats["hazard_b"]
+            x0 = STAIR_X0 + 0.02 + k * 0.064
+            hull.append(make_box(f"Stair_Hazard_{tag}_{k}", x0, x0 + 0.028, y_c - 0.010, y_c + 0.010, 0.040, 0.046, mat_h, bevel=0.001))
 
 
 # ==============================================================================
@@ -512,28 +540,28 @@ def build_main_bunker(hull, emiss_cyan, emiss_amber, mats):
     # ==========================================================================
     # ARMORY BAY INTERIOR + RIFLE RACKS + DOUBLE HINGED BLAST DOORS
     # ==========================================================================
-    hull.append(make_box("Bay_Floor",    0.12, BX1 - 0.03, bay_y0, bay_y1, 0.054, 0.064, mats["bay_warm"], bevel=0.002))
-    hull.append(make_box("Bay_BackWall", 0.12, 0.15,       bay_y0, bay_y1, 0.064, 0.320, mats["bay_warm"], bevel=0.003))
-    hull.append(make_box("Bay_WallL",    0.12, BX1 - 0.03, bay_y0, bay_y0 + 0.02, 0.064, 0.320, mats["bay_warm"], bevel=0.002))
-    hull.append(make_box("Bay_WallR",    0.12, BX1 - 0.03, bay_y1 - 0.02, bay_y1, 0.064, 0.320, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_Floor",    0.12, BX1 - 0.03, bay_y0, bay_y1, PIT_Z, PIT_Z + 0.012, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_BackWall", 0.12, 0.15,       bay_y0, bay_y1, PIT_Z, 0.320, mats["bay_warm"], bevel=0.003))
+    hull.append(make_box("Bay_WallL",    0.12, BX1 - 0.03, bay_y0, bay_y0 + 0.02, PIT_Z, 0.320, mats["bay_warm"], bevel=0.002))
+    hull.append(make_box("Bay_WallR",    0.12, BX1 - 0.03, bay_y1 - 0.02, bay_y1, PIT_Z, 0.320, mats["bay_warm"], bevel=0.002))
     for k in range(5):
         fx = 0.18 + k * 0.090
-        hull.append(make_box(f"Bay_FloorRib_{k}", fx, fx + 0.014, bay_y0 + 0.02, bay_y1 - 0.02, 0.063, 0.068, mats["gunmetal"], bevel=0.001))
+        hull.append(make_box(f"Bay_FloorRib_{k}", fx, fx + 0.014, bay_y0 + 0.02, bay_y1 - 0.02, PIT_Z + 0.010, PIT_Z + 0.016, mats["gunmetal"], bevel=0.001))
 
     emiss_amber.append(make_box("Bay_CeilingLight1", 0.22, BX1 - 0.06, BAY_CY - 0.14, BAY_CY + 0.14, 0.312, 0.321, mats["bay_light"], bevel=0.001))
 
     # Rifle racks along inside of left & right bay walls
     for sgn, tag in ((-1, "L"), (1, "R")):
-        wy = BAY_CY + sgn * (BAY_HW - 0.042)
-        hull.append(make_box(f"Bay_RackRail_{tag}", 0.18, BX1 - 0.06, wy - 0.015, wy + 0.015, 0.145, 0.165, mats["gunmetal"], bevel=0.002))
-        hull.append(make_box(f"Bay_RackBase_{tag}", 0.18, BX1 - 0.06, wy - 0.020, wy + 0.020, 0.064, 0.095, mats["gunmetal"], bevel=0.002))
+        wy = BAY_CY + sgn * (BAY_HW - 0.008)
+        hull.append(make_box(f"Bay_RackRail_{tag}", 0.18, BX1 - 0.06, wy - 0.006, wy + 0.006, 0.145, 0.165, mats["gunmetal"], bevel=0.002))
+        hull.append(make_box(f"Bay_RackBase_{tag}", 0.18, BX1 - 0.06, wy - 0.007, wy + 0.007, PIT_Z + 0.012, PIT_Z + 0.043, mats["gunmetal"], bevel=0.002))
         for k in range(6):
             rx = 0.21 + k * 0.058
-            hull.append(make_box(f"Bay_Rifle_{tag}_{k}", rx - 0.009, rx + 0.009, wy - 0.011, wy + 0.011, 0.095, 0.255, mats["gunmetal"], bevel=0.002))
+            hull.append(make_box(f"Bay_Rifle_{tag}_{k}", rx - 0.005, rx + 0.005, wy - 0.005, wy + 0.005, PIT_Z + 0.043, PIT_Z + 0.203, mats["gunmetal"], bevel=0.002))
 
-    # Doorway dark bevel jambs
-    hull.append(make_box("Bay_JambL", BX1 - 0.04, BX1 + 0.008, bay_y0 - 0.015, bay_y0 + 0.015, 0.054, 0.325, mats["gunmetal"], bevel=0.003))
-    hull.append(make_box("Bay_JambR", BX1 - 0.04, BX1 + 0.008, bay_y1 - 0.015, bay_y1 + 0.015, 0.054, 0.325, mats["gunmetal"], bevel=0.003))
+    # Doorway dark bevel jambs, extended down into the sunken stairwell
+    hull.append(make_box("Bay_JambL", BX1 - 0.04, BX1 + 0.008, bay_y0 - 0.015, bay_y0 + 0.015, PIT_Z, 0.325, mats["gunmetal"], bevel=0.003))
+    hull.append(make_box("Bay_JambR", BX1 - 0.04, BX1 + 0.008, bay_y1 - 0.015, bay_y1 + 0.015, PIT_Z, 0.325, mats["gunmetal"], bevel=0.003))
 
     # Double Hinged Heavy Blast Doors swung open outward
     for sgn, tag in ((-1, "L"), (1, "R")):

@@ -9,6 +9,33 @@ use crate::types::{
 };
 use crate::Simulation;
 
+/// Stair run sits in front of the Drop Armory door and extends past the body radius.
+fn stair_corridor_hits(
+    team: u8,
+    ax: Fx,
+    ay: Fx,
+    ar: Fx,
+    bx: Fx,
+    by: Fx,
+    br: Fx,
+) -> bool {
+    let facing = if team == 0 { Fx::ONE } else { Fx::ZERO.sub(Fx::ONE) };
+    let dx = bx.sub(ax);
+    let dy = by.sub(ay);
+    let along = dx.mul(facing);
+    // Door lateral offset is -0.10 * radius in world Z for team 0, flipped for team 1.
+    let door_lat = if team == 0 {
+        Fx::ZERO.sub(ar.mul(Fx::from_ratio(10, 100)))
+    } else {
+        ar.mul(Fx::from_ratio(10, 100))
+    };
+    let lat = dy.sub(door_lat).abs();
+    let along_min = ar.mul(Fx::from_ratio(55, 100));
+    let along_max = ar.mul(Fx::from_ratio(161, 100)).add(br).add(Fx::from_ratio(20, 100));
+    let half_w = ar.mul(Fx::from_ratio(36, 100)).add(br);
+    along.0 >= along_min.0 && along.0 <= along_max.0 && lat.0 <= half_w.0
+}
+
 impl Simulation {
     pub(crate) fn step_construction(&mut self) {
         let b_len = self.buildings.len();
@@ -222,6 +249,9 @@ impl Simulation {
             if Fx::within_dist(b.x.sub(x), b.y.sub(y), min_d) {
                 return true;
             }
+            if b.kind == BuildingKind::DropArmory && stair_corridor_hits(b.team, b.x, b.y, b.radius, x, y, radius) {
+                return true;
+            }
         }
         for n in &self.resources {
             if n.amount <= 0 {
@@ -235,6 +265,15 @@ impl Simulation {
         for o in &self.obstacles {
             let min_d = radius.add(o.radius).add(Fx::from_ratio(4, 10));
             if Fx::within_dist(o.x.sub(x), o.y.sub(y), min_d) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn drop_armory_stairs_blocked(&self, team: u8, x: Fx, y: Fx, radius: Fx) -> bool {
+        for b in &self.buildings {
+            if b.alive && stair_corridor_hits(team, x, y, radius, b.x, b.y, b.radius) {
                 return true;
             }
         }
@@ -278,6 +317,9 @@ impl Simulation {
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
         if self.placement_blocked(cx, cy, stats.radius) {
+            return false;
+        }
+        if kind == BuildingKind::DropArmory && self.drop_armory_stairs_blocked(team, cx, cy, stats.radius) {
             return false;
         }
         let Some(worker_idx) = self.pick_builder(team, worker_ids, cx, cy) else {
