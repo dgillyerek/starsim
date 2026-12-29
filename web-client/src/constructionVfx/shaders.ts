@@ -493,18 +493,29 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
       uProgress: { value: 0.2 },
       uOpacity: { value: 0.92 },
       uTear: { value: 0.0 },
+      uCrack: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uProgress;
       uniform float uTear;
+      uniform float uCrack;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
       void main() {
         vec3 p = position;
         float pulse = sin(uTime * 3.8 + p.y * 4.5 + p.x * 2.8) * (0.012 + uProgress * 0.010);
-        p += normal * (pulse + uTear * 0.06 * smoothstep(0.0, 1.0, p.y * 0.5 + 0.5));
+        // Physical top-down peel: flare & curl vertices outward near the retreating tear rim
+        float tearLine = 1.12 - uTear * 2.30;
+        float distBelow = tearLine - p.y;
+        float rimBand = uTear > 0.001
+          ? exp(-max(0.0, distBelow) * 6.5) * smoothstep(0.0, 0.14, uTear)
+          : 0.0;
+        float rimCurl = rimBand * (0.35 + uTear * 0.35);
+        p.xz *= 1.0 + rimCurl * 0.45 + uCrack * 0.03 * smoothstep(0.0, 1.0, p.y);
+        p.y += rimBand * 0.06;
+        p += normal * (pulse + uTear * 0.04 * smoothstep(-0.2, 1.0, p.y));
         vLocalPos = p;
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorldPos = wp.xyz;
@@ -517,6 +528,7 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
       uniform float uProgress;
       uniform float uOpacity;
       uniform float uTear;
+      uniform float uCrack;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec3 vLocalPos;
@@ -557,14 +569,14 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
         // Normalized vertical coordinate: -1 bottom, +1 crown
         float hNorm = clamp(vLocalPos.y, -1.0, 1.0);
 
-        // Top-down tear dissolution when popping
-        float tearNoise = noise3(vLocalPos * 4.8 + vec3(0.0, uTime * 0.2, 0.0)) * 0.28;
-        float tearLine = 1.08 - uTear * 2.35 + tearNoise;
+        // Smooth top-down tear peel when popping
+        float tearNoise = noise3(vLocalPos * 4.5 + vec3(0.0, uTime * 0.16, 0.0)) * 0.24;
+        float tearLine = 1.12 - uTear * 2.30 + tearNoise;
         if (uTear > 0.001 && hNorm > tearLine) {
           discard;
         }
         float tearEdge = uTear > 0.001
-          ? smoothstep(tearLine - 0.14, tearLine, hNorm)
+          ? smoothstep(tearLine - 0.16, tearLine, hNorm)
           : 0.0;
 
         vec3 n = normalize(vWorldNormal);
@@ -576,6 +588,8 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
         float veinA = ridgedVein(q);
         float veinB = ridgedVein(q * 1.65 + vec3(3.9, uTime * 0.10, 1.7));
         float veins = smoothstep(0.32, 0.80, veinA + veinB * 0.45);
+        // Pre-pop branching crown fracture glow
+        float crownCrack = uCrack * smoothstep(0.15, 0.95, hNorm) * smoothstep(0.28, 0.72, veinA + veinB * 0.6);
 
         // Pool-reflected magenta at the bottom transitioning to opalescent aqua-cyan upward
         float bottomPool = smoothstep(0.15, -0.88, hNorm);
@@ -589,11 +603,11 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
         vec3 rimCol = mix(aquaCyan, mix(aquaCyan, poolMagenta, 0.55), bottomPool * 0.72);
         vec3 veinCol = mix(aquaCyan, lavenderVeins, bottomPool * 0.70 + veinB * 0.30);
 
-        // Keep center very clear so the dark armored Maw Leviathan reads crisply inside
+        // Keep center very clear so the unit inside reads crisply
         float centerWindow = mix(0.22, 1.0, fresnel);
         float lowerVeinBoost = smoothstep(0.25, -0.85, hNorm) * 0.75;
 
-        // Glossy wet studio specular highlights on upper-left crown (like concept art!)
+        // Glossy wet studio specular highlights on upper-left crown
         vec3 keyLightDir = normalize(vec3(-0.52, 0.72, 0.52));
         vec3 rimLightDir = normalize(vec3(0.65, 0.45, -0.35));
         float specKey = pow(max(0.0, dot(reflect(-keyLightDir, n), viewDir)), 42.0) * 1.15;
@@ -606,10 +620,10 @@ export function createXenovirChrysalisShader(): THREE.ShaderMaterial {
           + paleOpalescent * (specKey + specBroad)
           + poolMagenta * bottomPool * 0.38 * (0.35 + fresnel * 0.65)
           + vec3(0.75, 0.98, 1.0) * specRim
-          + vec3(0.85, 1.0, 1.0) * tearEdge * 1.65;
+          + vec3(0.86, 1.0, 1.0) * (crownCrack * 1.35 + tearEdge * 1.60);
 
         float baseAlpha = 0.08 + fresnel * 0.72 + veins * (0.20 * centerWindow + lowerVeinBoost * 0.26);
-        float alpha = clamp((baseAlpha + specKey * 0.65 + bottomPool * 0.22 + tearEdge * 0.85) * uOpacity, 0.0, 0.92);
+        float alpha = clamp((baseAlpha + specKey * 0.65 + bottomPool * 0.22 + crownCrack * 0.55 + tearEdge * 0.88) * uOpacity, 0.0, 0.92);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -749,8 +763,8 @@ export function createXenovirSplashJetShader(): THREE.ShaderMaterial {
         vec3 tipWhite = vec3(0.92, 1.0, 1.06);
         vec3 col = mix(baseMag, midAqua, smoothstep(0.05, 0.52, vUv.y));
         col = mix(col, tipWhite, smoothstep(0.55, 0.98, vUv.y) * 0.72 + fresnel * 0.35);
-        float endFade = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
-        float alpha = clamp((0.52 + fresnel * 0.40) * endFade * uOpacity, 0.0, 0.88);
+        float endFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.68, vUv.y);
+        float alpha = clamp((0.38 + fresnel * 0.34) * endFade * uOpacity, 0.0, 0.62);
         gl_FragColor = vec4(col, alpha);
       }
     `,

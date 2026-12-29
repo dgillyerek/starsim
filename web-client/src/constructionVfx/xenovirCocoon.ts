@@ -313,25 +313,26 @@ function buildSplashAndDroplets(
   splashGroup.add(innerMesh);
   splashMeshes.push(innerMesh);
 
-  // 18 smooth unbroken arcing liquid splash jets fanning outward off the crown rim
-  const tendrilCount = 18;
+  // 12 softer curved arcing liquid splash jets fanning outward with downward gravity curl
+  const tendrilCount = 12;
   let tRng = 42427;
   const tRand = () => {
     tRng = (tRng * 1664525 + 1013904223) >>> 0;
     return tRng / 4294967296;
   };
   for (let i = 0; i < tendrilCount; i++) {
-    const ang = (i * Math.PI * 2) / tendrilCount + (tRand() - 0.5) * 0.22;
+    const ang = (i * Math.PI * 2) / tendrilCount + (tRand() - 0.5) * 0.24;
     const frontBias = Math.sin(ang);
-    const hBias = frontBias > 0.35 ? 0.66 : 1.02;
+    const hBias = frontBias > 0.35 ? 0.66 : 1.00;
+    const peakY = maxH * hBias * (0.90 + tRand() * 0.34);
     const jetGeo = buildSplashTendrilGeo(
-      poolR * (0.78 + tRand() * 0.14),
-      poolR * (1.82 + tRand() * 0.68),
-      0.20 + tRand() * 0.14,
-      maxH * hBias * (0.88 + tRand() * 0.40),
-      maxH * hBias * (0.38 + tRand() * 0.48),
-      0.018 + tRand() * 0.014,
-      (tRand() - 0.5) * 0.16,
+      poolR * (0.76 + tRand() * 0.12),
+      poolR * (1.35 + tRand() * 0.40),
+      0.18 + tRand() * 0.12,
+      peakY,
+      peakY * (0.28 + tRand() * 0.22),
+      0.017 + tRand() * 0.012,
+      (tRand() - 0.5) * 0.20,
     );
     localGeos.push(jetGeo);
     const jetMesh = new THREE.Mesh(jetGeo, jetMat);
@@ -374,7 +375,7 @@ function buildSplashAndDroplets(
     const upSpeed = maxH * (2.6 + rand() * 2.8);
     const size = 0.38 + rand() * 0.52;
     const startR = poolR * (1.05 + rand() * 0.65);
-    const delay = rand() * 0.04;
+    const delay = 0.03 + rand() * 0.17;
     seeds[i * 6 + 0] = ang;
     seeds[i * 6 + 1] = radialSpeed;
     seeds[i * 6 + 2] = upSpeed;
@@ -399,36 +400,39 @@ function updateSplashAndDroplets(
   appear: number,
   poolR: number,
   originY: number,
+  splashScaleMul = 1.0,
 ): void {
   if (st.pitSplashGroup && st.pitSplashMat) {
-    const active = poped && popAge < 0.64 && appear > 0.04;
+    const active = poped && popAge >= 0.03 && popAge < 0.78 && appear > 0.04;
     st.pitSplashGroup.visible = active;
     if (active) {
-      const riseT = smooth01(popAge / 0.16);
-      const fallT = popAge > 0.28 ? smooth01((popAge - 0.28) / 0.36) : 0;
-      const alpha = (1.0 - fallT) * smooth01(popAge / 0.04) * appear;
+      // Smooth continuous emergence out of the peeling egg rim (no frame jump!)
+      const riseT = smooth01((popAge - 0.05) / 0.26);
+      const fallT = popAge > 0.38 ? smooth01((popAge - 0.38) / 0.40) : 0;
+      const fadeIn = smooth01((popAge - 0.04) / 0.16);
+      const alpha = fadeIn * (1.0 - fallT) * appear;
       st.pitSplashMat.uniforms.uTime.value = elapsedSec;
-      st.pitSplashMat.uniforms.uOpacity.value = alpha * 0.95;
-      st.pitSplashMat.uniforms.uPhase.value = popAge / 0.64;
+      st.pitSplashMat.uniforms.uOpacity.value = alpha * 0.92;
+      st.pitSplashMat.uniforms.uPhase.value = popAge / 0.78;
       if (st.pitSplashJetMat) {
-        st.pitSplashJetMat.uniforms.uOpacity.value = alpha * 0.88;
+        st.pitSplashJetMat.uniforms.uOpacity.value = alpha * 0.76;
       }
-      const scaleXZ = THREE.MathUtils.lerp(0.68, 1.06, riseT) + fallT * 0.18;
-      const scaleY = THREE.MathUtils.lerp(0.22, 1.02, riseT) * (1.0 - fallT * 0.58);
-      st.pitSplashGroup.scale.set(scaleXZ, Math.max(0.05, scaleY), scaleXZ);
+      const scaleXZ = (THREE.MathUtils.lerp(0.62, 1.04, riseT) + fallT * 0.18) * splashScaleMul;
+      const scaleY = (THREE.MathUtils.lerp(0.14, 1.00, riseT) * (1.0 - fallT * 0.56)) * splashScaleMul;
+      st.pitSplashGroup.scale.set(scaleXZ, Math.max(0.04, scaleY), scaleXZ);
     }
   }
 
   // Ballistic 3D fluid teardrops
   if (st.pitDroplets && st.pitDropletSeeds) {
-    const active = poped && popAge < 0.72 && appear > 0.04;
+    const active = poped && popAge < 0.90 && appear > 0.04;
     st.pitDroplets.visible = active;
     if (active) {
       const mat = st.pitDroplets.material as THREE.MeshBasicMaterial;
       const count = st.pitDroplets.count;
       const gravity = 8.4;
-      const fade = 1.0 - smooth01((popAge - 0.34) / 0.38);
-      mat.opacity = fade * 0.92 * appear;
+      const fade = 1.0 - smooth01((popAge - 0.48) / 0.42);
+      mat.opacity = fade * 0.90 * appear;
       for (let i = 0; i < count; i++) {
         const ang = st.pitDropletSeeds[i * 6 + 0];
         const vRad = st.pitDropletSeeds[i * 6 + 1];
@@ -626,35 +630,36 @@ function updateXenovirPitRig(
   const bayR = Math.max(1.2, st.pitBayRadius ?? 2.10);
   const poolR = bayR * 0.56;
 
-  // Tightly hugged tapered egg enclosing the unit with clean ~12-15% clearance around horns & shoulders
-  const swell = p < 0.22
-    ? 0.22 + (p / 0.22) * 0.20
-    : 0.42 + Math.min(1, (p - 0.22) / 0.64) * 0.58;
-  const fullBubbleRX = Math.max(bayR * 0.36, rig.targetW * 0.44);
-  const fullBubbleRY = Math.max(fullBubbleRX * 1.04, rig.modelHeight * 0.54);
+  const fullS = (rig.solidModel.userData._fullScale as number) || rig.solidModel.scale.x;
+  const baseOffsetX = (rig.solidModel.userData._baseOffsetX as number) ?? 0;
+  const baseOffsetZ = (rig.solidModel.userData._baseOffsetZ as number) ?? 0;
+  const fullHorizR = (rig.solidModel.userData._fullHorizR as number) ?? rig.targetW * 0.55;
+
+  // Unit growth from tiny embryo at p = 0 to exact 1:1 scale at p = 0.89
+  const growT = THREE.MathUtils.clamp(p / 0.89, 0, 1);
   const appearScale = 0.18 + 0.82 * appear;
+  const unitScaleRatio = (0.14 + Math.pow(growT, 0.92) * 0.86) * appearScale;
+  rig.solidModel.scale.setScalar(Math.max(0.0001, fullS * unitScaleRatio));
 
   if (p < 0.50 && params.forcePopAge === undefined) {
     st.cocoonPopAge = -1;
   }
 
-  const tension = p >= 0.85 && (params.forcePopAge ?? st.cocoonPopAge ?? -1) < 0
-    ? smooth01((p - 0.85) / 0.07)
+  const tension = p >= 0.82 && (params.forcePopAge ?? st.cocoonPopAge ?? -1) < 0
+    ? smooth01((p - 0.82) / 0.07)
     : 0;
-  const tensionMul = 1 + tension * 0.045 + Math.sin(elapsedSec * 38) * 0.015 * tension;
-  const bubbleRX = fullBubbleRX * swell * appearScale * tensionMul;
-  const bubbleRY = fullBubbleRY * swell * appearScale * tensionMul;
-  const bubbleCenterY = 0.04 + bubbleRY * 0.88 * appear;
+  const tensionMul = 1 + tension * 0.04 + Math.sin(elapsedSec * 38) * 0.014 * tension;
 
   if (params.forcePopAge !== undefined) {
     st.cocoonPopAge = params.forcePopAge;
-  } else if (p >= 0.92) {
+  } else if (p >= 0.89) {
     if ((st.cocoonPopAge ?? -1) < 0) {
       st.cocoonPopAge = 0;
       if (params.spawnSpark) {
         rig.root.getWorldPosition(_scratchWorldPos);
-        params.spawnSpark(_scratchWorldPos.x, _scratchWorldPos.y + bubbleCenterY, _scratchWorldPos.z, 0x5cf6ff, 10);
-        params.spawnSpark(_scratchWorldPos.x, _scratchWorldPos.y + bubbleCenterY, _scratchWorldPos.z, 0xe852ff, 8);
+        const sparkY = 0.08 + rig.modelHeight * 0.5 * unitScaleRatio;
+        params.spawnSpark(_scratchWorldPos.x, _scratchWorldPos.y + sparkY, _scratchWorldPos.z, 0x5cf6ff, 10);
+        params.spawnSpark(_scratchWorldPos.x, _scratchWorldPos.y + sparkY, _scratchWorldPos.z, 0xe852ff, 8);
       }
     } else {
       st.cocoonPopAge = (st.cocoonPopAge ?? 0) + Math.max(0, dt);
@@ -663,24 +668,35 @@ function updateXenovirPitRig(
 
   const popAge = st.cocoonPopAge ?? -1;
   const popped = popAge >= 0;
-  const tearT = popped ? Math.min(1, popAge / 0.11) : 0;
+  // Smooth continuous 360ms top-down peel instead of an instant 110ms jump
+  const tearT = popped ? smooth01(popAge / 0.36) : 0;
+  const crackT = popped ? 1.0 : tension;
 
-  // Unit growth & seating: starts as a tiny embryo inside the nascent bubble from p = 0
-  const fullS = (rig.solidModel.userData._fullScale as number) || rig.solidModel.scale.x;
-  const growT = THREE.MathUtils.clamp(p / 0.90, 0, 1);
-  const unitScaleRatio = (0.14 + Math.pow(growT, 0.92) * 0.86) * appearScale;
-  rig.solidModel.scale.setScalar(Math.max(0.0001, fullS * unitScaleRatio));
-  const bubbleMidY = Math.max(0.04, bubbleCenterY - 0.5 * rig.modelHeight * unitScaleRatio);
-  const standY = popped
-    ? rig.baseModelY * unitScaleRatio + 0.12
-    : rig.baseModelY * unitScaleRatio + THREE.MathUtils.lerp(bubbleMidY, 0.04, smooth01(growT));
-  rig.solidModel.position.y = standY;
+  // Center unit in X/Z so asymmetric/tall units (e.g. Veil Cantor) stay 100% inside the bubble
+  const curR = fullHorizR * unitScaleRatio;
+  const curHalfH = rig.modelHeight * 0.5 * unitScaleRatio;
+  const unitBottomY = popped
+    ? 0.10
+    : THREE.MathUtils.lerp(0.08, 0.05, smooth01(growT));
+  rig.solidModel.position.set(
+    baseOffsetX * unitScaleRatio,
+    rig.baseModelY * unitScaleRatio + unitBottomY,
+    baseOffsetZ * unitScaleRatio,
+  );
   rig.solidModel.visible = appear > 0.04 && !(p >= 0.90 && (params.appearT ?? 1) < 0.99);
 
-  // Stage 1 egg with top-down tear shader dissolution
+  // Dynamically size bubble from the unit's actual current 3D bounding radius & height
+  const fullBubbleRX = Math.max(0.28, fullHorizR * 1.14);
+  const fullBubbleRY = Math.max(fullBubbleRX * 0.96, rig.modelHeight * 0.5 * 1.24);
+  const bubbleRX = Math.max(0.18 * appearScale, curR * 1.14) * tensionMul;
+  const bubbleRY = Math.max(0.22 * appearScale, curHalfH * 1.24, bubbleRX * 0.96) * tensionMul;
+  const bubbleCenterY = unitBottomY + curHalfH * 1.04;
+
+  // Stage 1 egg with smooth physical top-down peel & lower-fade
   if (st.cocoonMesh && st.cocoonMat) {
-    const intactAlpha = popped ? (1 - tearT) * appear : appear;
-    st.cocoonMesh.visible = intactAlpha > 0.01 && (!popped || tearT < 1);
+    const lowerFade = popped ? 1 - smooth01((popAge - 0.24) / 0.14) : 1;
+    const intactAlpha = lowerFade * appear;
+    st.cocoonMesh.visible = intactAlpha > 0.01 && (!popped || popAge < 0.38);
     st.cocoonMesh.scale.set(
       Math.max(0.001, bubbleRX),
       Math.max(0.001, bubbleRY),
@@ -690,42 +706,45 @@ function updateXenovirPitRig(
     st.cocoonMat.uniforms.uTime.value = elapsedSec;
     st.cocoonMat.uniforms.uProgress.value = p;
     st.cocoonMat.uniforms.uTear.value = tearT;
+    st.cocoonMat.uniforms.uCrack.value = crackT;
     st.cocoonMat.uniforms.uOpacity.value = intactAlpha * 0.96;
   }
 
-  // Stage 1 rim-anchored webbing (retracts quickly when popped)
+  // Stage 1 rim-anchored webbing scaled dynamically to the unit's bubble height
   if (st.pitEggWebbing && st.pitWebbingMat) {
-    const webFade = popped ? 1 - smooth01(popAge / 0.18) : 1;
+    const webFade = popped ? 1 - smooth01(popAge / 0.28) : 1;
     const webAlpha = appear * smooth01(p * 1.6) * webFade;
     st.pitEggWebbing.visible = webAlpha > 0.02;
-    st.pitEggWebbing.scale.set(1, 0.35 + 0.65 * swell, 1);
+    const webScaleH = THREE.MathUtils.clamp(bubbleRY / Math.max(0.6, bayR * 0.56), 0.32, 1.35);
+    st.pitEggWebbing.scale.set(1, webScaleH, 1);
     st.pitWebbingMat.uniforms.uTime.value = elapsedSec;
     st.pitWebbingMat.uniforms.uOpacity.value = webAlpha * 0.88;
   }
 
-  // Subtle glow sprite
+  // Gentle glow sprite (avoid harsh neon circle on top-down camera)
   if (st.pitBubbleGlow) {
     const glowMat = st.pitBubbleGlow.material as THREE.SpriteMaterial;
     if (popped) {
-      const flashT = 1 - Math.min(1, popAge / 0.18);
+      const flashT = 1 - Math.min(1, popAge / 0.24);
       st.pitBubbleGlow.visible = flashT > 0.01 && appear > 0.02;
       st.pitBubbleGlow.position.y = bubbleCenterY * 0.82;
-      st.pitBubbleGlow.scale.setScalar(Math.max(0.001, fullBubbleRX * (2.6 + (1 - flashT) * 0.8)));
-      glowMat.opacity = flashT * 0.42 * appear;
+      st.pitBubbleGlow.scale.setScalar(Math.max(0.001, fullBubbleRX * (2.2 + (1 - flashT) * 0.55)));
+      glowMat.opacity = flashT * 0.32 * appear;
     } else {
       st.pitBubbleGlow.visible = appear > 0.02;
       st.pitBubbleGlow.position.y = bubbleCenterY * 0.72;
-      st.pitBubbleGlow.scale.setScalar(Math.max(0.001, fullBubbleRX * 2.3));
-      glowMat.opacity = appear * (0.14 + p * 0.12 + tension * 0.16);
+      st.pitBubbleGlow.scale.setScalar(Math.max(0.001, bubbleRX * 2.1));
+      glowMat.opacity = appear * (0.10 + p * 0.08 + tension * 0.06);
     }
   }
 
-  // Stage 2 organic wet crown splash + ballistic droplets
-  updateSplashAndDroplets(st, popped, popAge, elapsedSec, appear, poolR * 0.92, 0.22);
+  // Stage 2 smooth organic wet crown splash + curved jets + staggered droplets
+  const splashScaleMul = THREE.MathUtils.clamp(fullBubbleRX / Math.max(0.6, poolR * 0.92), 0.72, 1.28);
+  updateSplashAndDroplets(st, popped, popAge, elapsedSec, appear, poolR * 0.92, 0.22, splashScaleMul);
 
-  // Stage 3 slumped/draped membrane ribbons on pit rim
+  // Stage 3 slumped/draped membrane ribbons ease in cleanly as splash subsides
   if (st.pitRibbonsGroup && st.pitRibbonMat) {
-    const ribIn = popped ? smooth01((popAge - 0.22) / 0.26) : 0;
+    const ribIn = popped ? smooth01((popAge - 0.32) / 0.36) : 0;
     st.pitRibbonsGroup.visible = ribIn > 0.02 && appear > 0.04;
     if (st.pitRibbonsGroup.visible) {
       st.pitRibbonMat.uniforms.uTime.value = elapsedSec;
@@ -1288,22 +1307,37 @@ export function updateXenovirCocoonRig(
   const { progress, elapsedSec, dt } = params;
   const p = THREE.MathUtils.clamp(progress, 0, 1);
   const cradleR = Math.max(0.76, rig.targetW * 1.02);
-  const swell = p < 0.25
-    ? 0.36 + (p / 0.25) * 0.10
-    : 0.48 + Math.min(1, (p - 0.25) / 0.42) * 0.58;
-  const sx = rig.targetW * 0.68 * swell;
-  const sy = rig.modelHeight * 0.62 * swell;
-  const centerY = 0.14 + sy * 0.96;
+  const fullS = (rig.solidModel.userData._fullScale as number) || rig.solidModel.scale.x;
+  const baseOffsetX = (rig.solidModel.userData._baseOffsetX as number) ?? 0;
+  const baseOffsetZ = (rig.solidModel.userData._baseOffsetZ as number) ?? 0;
+  const fullHorizR = (rig.solidModel.userData._fullHorizR as number) ?? rig.targetW * 0.55;
+  const growT = THREE.MathUtils.clamp(p / 0.89, 0, 1);
+  const unitScaleRatio = 0.14 + Math.pow(growT, 0.92) * 0.86;
+  rig.solidModel.scale.setScalar(fullS * unitScaleRatio);
+  rig.solidModel.position.set(
+    baseOffsetX * unitScaleRatio,
+    rig.baseModelY * unitScaleRatio + 0.18,
+    baseOffsetZ * unitScaleRatio,
+  );
+  rig.solidModel.visible = true;
+
   if (p < 0.50 && params.forcePopAge === undefined) {
     st.cocoonPopAge = -1;
   }
-  const tension = p >= 0.85 && (params.forcePopAge ?? st.cocoonPopAge ?? -1) < 0
-    ? smooth01((p - 0.85) / 0.07)
+  const tension = p >= 0.82 && (params.forcePopAge ?? st.cocoonPopAge ?? -1) < 0
+    ? smooth01((p - 0.82) / 0.07)
     : 0;
-  const tensionMul = 1 + tension * 0.05 + Math.sin(elapsedSec * 38) * 0.016 * tension;
+  const tensionMul = 1 + tension * 0.04 + Math.sin(elapsedSec * 38) * 0.014 * tension;
+
+  const curR = fullHorizR * unitScaleRatio;
+  const curHalfH = rig.modelHeight * 0.5 * unitScaleRatio;
+  const sx = Math.max(0.20, curR * 1.14) * tensionMul;
+  const sy = Math.max(0.24, curHalfH * 1.24, sx * 0.96) * tensionMul;
+  const centerY = 0.18 + curHalfH * 1.04;
+
   if (params.forcePopAge !== undefined) {
     st.cocoonPopAge = params.forcePopAge;
-  } else if (p >= 0.92) {
+  } else if (p >= 0.89) {
     if ((st.cocoonPopAge ?? -1) < 0) {
       st.cocoonPopAge = 0;
       if (params.spawnSpark) {
@@ -1317,8 +1351,9 @@ export function updateXenovirCocoonRig(
   }
   const popAge = st.cocoonPopAge ?? -1;
   const popped = popAge >= 0;
-  const tearT = popped ? Math.min(1, popAge / 0.11) : 0;
-  const popOpen = popped ? smooth01(popAge / 0.14) : 0;
+  const tearT = popped ? smooth01(popAge / 0.36) : 0;
+  const crackT = popped ? 1.0 : tension;
+  const popOpen = popped ? smooth01((popAge - 0.08) / 0.28) : 0;
 
   if (st.sporeInstanced && st.sporeGlowSprites) {
     const litCount = Math.min(16, Math.round(p * 16));
@@ -1347,22 +1382,16 @@ export function updateXenovirCocoonRig(
     st.cradleVeinsMat.emissiveIntensity = 0.18 + p * 0.82;
   }
 
-  const fullS = (rig.solidModel.userData._fullScale as number) || rig.solidModel.scale.x;
-  const growT = THREE.MathUtils.clamp(p / 0.90, 0, 1);
-  const unitScaleRatio = 0.14 + Math.pow(growT, 0.92) * 0.86;
-  rig.solidModel.scale.setScalar(fullS * unitScaleRatio);
-  rig.solidModel.position.y = rig.baseModelY * unitScaleRatio + 0.18;
-  rig.solidModel.visible = true;
-
   if (st.cocoonMesh && st.cocoonMat) {
-    const intactAlpha = popped ? 1 - tearT : 1.0;
-    st.cocoonMesh.visible = intactAlpha > 0.01 && (!popped || tearT < 1);
-    st.cocoonMesh.scale.set(sx * tensionMul, sy * tensionMul, sx * tensionMul);
+    const lowerFade = popped ? 1 - smooth01((popAge - 0.24) / 0.14) : 1.0;
+    st.cocoonMesh.visible = lowerFade > 0.01 && (!popped || popAge < 0.38);
+    st.cocoonMesh.scale.set(sx, sy, sx);
     st.cocoonMesh.position.y = centerY;
     st.cocoonMat.uniforms.uTime.value = elapsedSec;
     st.cocoonMat.uniforms.uProgress.value = p;
     st.cocoonMat.uniforms.uTear.value = tearT;
-    st.cocoonMat.uniforms.uOpacity.value = intactAlpha * 0.94;
+    st.cocoonMat.uniforms.uCrack.value = crackT;
+    st.cocoonMat.uniforms.uOpacity.value = lowerFade * 0.94;
   }
 
   updateSplashAndDroplets(st, popped, popAge, elapsedSec, 1, cradleR * 0.72, 0.18);
