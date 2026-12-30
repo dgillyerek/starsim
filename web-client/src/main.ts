@@ -110,6 +110,8 @@ async function bootstrap(): Promise<void> {
     renderer.setMatchupFactions(pf, ef);
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
+    const props = sim.getPropsView();
+    renderer.syncProps(props.data, props.count, (x, y) => sim.getTerrainHeight(x, y));
     renderer.clearTransientState();
     input.selectedIds.clear();
     input.selectedBuildingId = null;
@@ -292,13 +294,27 @@ async function bootstrap(): Promise<void> {
   };
 
   const editor = new MapModEditor(hudRoot, sim, {
-    onMapEdited: () => renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView()),
+    onMapEdited: () => {
+      renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView());
+      const placed = sim.getPropsView();
+      renderer.syncProps(placed.data, placed.count, (x, y) => sim.getTerrainHeight(x, y));
+    },
     onToggleProceduralGrid: (show) => renderer.setProceduralGridVisible(show),
     onPaintModeChange: (active) => {
       input.editorCaptureLeftClick = active;
-      renderer.setGridWireframeVisible(active);
+      renderer.setGridWireframeVisible(active && editor.isPainting());
       canvas.style.cursor = active ? 'crosshair' : 'default';
-      if (!active) renderer.setBrushCursor(false, 0, 0, 1, 0);
+      if (!active) {
+        renderer.setBrushCursor(false, 0, 0, 1, 0);
+        renderer.clearPropGhost();
+      }
+    },
+    onPropGhost: (defId, x, y, yaw) => {
+      if (defId === null) {
+        renderer.clearPropGhost();
+        return;
+      }
+      renderer.setPropGhost(defId, x, y, sim.getTerrainHeight(x, y), yaw);
     },
     onTestPlay: () => {
       paused = false;
@@ -330,6 +346,9 @@ async function bootstrap(): Promise<void> {
     if (e.key === 'm' || e.key === 'M') {
       editor.toggle();
     }
+    if ((e.key === 'r' || e.key === 'R') && editor.isPlacingProps()) {
+      editor.rotateProp();
+    }
   });
 
   let paintingTerrain = false;
@@ -343,9 +362,19 @@ async function bootstrap(): Promise<void> {
       paintingTerrain = true;
       tryPaintAtEvent(e);
       e.stopPropagation();
+    } else if (editor.isPlacingProps() && e.button === 0) {
+      const hit = renderer.screenToGround(e.clientX, e.clientY);
+      if (hit) editor.clickWorld(hit.x, hit.y);
+      e.stopPropagation();
     }
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (editor.isPlacingProps()) {
+      renderer.setBrushCursor(false, 0, 0, 1, 0);
+      const hit = renderer.screenToGround(e.clientX, e.clientY);
+      if (hit) editor.hoverWorld(hit.x, hit.y);
+      return;
+    }
     if (!editor.isPainting()) {
       renderer.setBrushCursor(false, 0, 0, 1, 0);
       return;
@@ -423,6 +452,8 @@ async function bootstrap(): Promise<void> {
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
     const orders = sim.getOrderQueueView();
+    const placedProps = sim.getPropsView();
+    renderer.syncProps(placedProps.data, placedProps.count, getTerrainZ);
 
     if (fogEnabled) {
       renderer.updateFogOverlay(true, sim.getMapMeta(), sim.getFogView());

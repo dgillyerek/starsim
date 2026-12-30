@@ -23,6 +23,7 @@ import { UnitManager } from './unitVisuals';
 import { OverlayManager } from './overlays';
 import { HpBarManager } from './hpBars';
 import { ProjectileManager } from './projectiles';
+import { PropVisuals } from './propVisuals';
 
 export class RtsRenderer {
   readonly scene: THREE.Scene;
@@ -42,6 +43,7 @@ export class RtsRenderer {
   private readonly projectiles: ProjectileManager;
   private readonly hpBars: HpBarManager;
   private readonly overlays: OverlayManager;
+  private readonly props: PropVisuals;
 
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
   readonly lastObstacles: RenderedObstacleInfo[] = [];
@@ -123,6 +125,8 @@ export class RtsRenderer {
     );
 
     this.overlays = new OverlayManager(this.scene, this.textures, () => this.teamFactions);
+    this.props = new PropVisuals(this.scene);
+    void this.props.load();
     this.vfx = new VfxSystem(this.scene, this.textures, {
       getFactionForTeam: (team) => this.factionForTeam(team),
       addScreenShake: (amount) => this.cameraCtrl.addScreenShake(amount),
@@ -325,6 +329,18 @@ export class RtsRenderer {
     this.cameraCtrl.decayScreenShake(dt);
 
     this.composer.render();
+  }
+
+  syncProps(data: Float32Array, count: number, heightAt: (x: number, y: number) => number): void {
+    this.props.sync(data, count, heightAt);
+  }
+
+  setPropGhost(defId: number | null, x: number, y: number, z: number, yaw: number): void {
+    this.props.setGhost(defId, x, y, z, yaw);
+  }
+
+  clearPropGhost(): void {
+    this.props.clearGhost();
   }
 
   setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {

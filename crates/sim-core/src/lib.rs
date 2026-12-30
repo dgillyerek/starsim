@@ -11,6 +11,7 @@ pub mod fog;
 pub mod json;
 pub mod map;
 pub mod pathfinding;
+pub mod props;
 pub mod scenarios;
 pub mod scripting;
 pub mod spatial;
@@ -255,6 +256,22 @@ impl Simulation {
             }
         }
         self.recording_commands = prev_rec;
+    }
+
+    pub fn place_prop(&mut self, def_id: u16, x: Fx, y: Fx, yaw: i32) -> bool {
+        let placed = self.map.place_prop(def_id, x, y, yaw);
+        if placed {
+            self.pathfinder.clear();
+        }
+        placed
+    }
+
+    pub fn remove_prop_at(&mut self, x: Fx, y: Fx) -> bool {
+        let removed = self.map.remove_prop_at(x, y);
+        if removed {
+            self.pathfinder.clear();
+        }
+        removed
     }
 
     pub fn load_map(&mut self, map: MapData) {
