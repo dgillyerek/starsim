@@ -1,0 +1,431 @@
+/* Textured faction HUD chrome cut from the concept plates. */
+
+:root {
+  --hud-text: #e8eef8;
+  --hud-muted: #9aabc4;
+  --plate-bg: #1b2026;
+}
+
+body[data-faction='vanguard'] {
+  --fac-btn-tex: url('/assets/concept/ui/chrome/vg_btn.png');
+  --fac-btn-text: #e8eef6;
+  --hud-text: #eef3fa;
+  --hud-muted: #c5d0dc;
+}
+body[data-faction='axiom'] {
+  --fac-btn-tex: url('/assets/concept/ui/chrome/ax_btn.png');
+  --fac-btn-text: #e8f7ff;
+  --hud-text: #e7f6ff;
+  --hud-muted: #b7c9d6;
+}
+body[data-faction='xenovir'] {
+  --fac-btn-tex: url('/assets/concept/ui/chrome/xv_btn.png');
+  --fac-btn-text: #f4ecff;
+  --hud-text: #f4ecff;
+  --hud-muted: #d2c2e0;
+}
+
+.chrome-ornament { display: none; }
+
+img.chrome-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#hud[data-faction] .resource-strip > :not(.chrome-frame),
+#hud[data-faction] .minimap-panel > :not(.chrome-frame),
+#hud[data-faction] .selection-console > :not(.chrome-frame),
+#hud[data-faction] .context-menu-panel > :not(.chrome-frame) {
+  position: relative;
+  z-index: 1;
+}
+
+#hud[data-faction] .brand,
+#hud[data-faction] .toolbar-group,
+#hud[data-faction] .telemetry-pill,
+#hud[data-faction] .feel-drawer,
+#hud[data-faction] .minimap-panel,
+#hud[data-faction] .saved-groups-bar,
+#hud[data-faction] .selection-console,
+#hud[data-faction] .context-menu-panel,
+#hud[data-faction] .outcome-banner,
+#hud[data-faction] .resource-strip {
+  position: relative;
+  color: var(--hud-text);
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  clip-path: none;
+  overflow: visible;
+}
+
+#hud[data-faction] .hud-topbar { top: 78px; }
+
+.brand-emblem {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+#hud[data-faction] .resource-strip {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+  min-height: 78px;
+  padding: 16px 28px 14px;
+  gap: 8px;
+  justify-content: center;
+  z-index: 32;
+}
+
+#hud[data-faction='vanguard'] .resource-strip { background-image: url('/assets/concept/ui/chrome/vg_resource.png'); }
+#hud[data-faction='axiom'] .resource-strip { background-image: url('/assets/concept/ui/chrome/ax_resource.png'); width: min(500px, calc(100vw - 24px)); min-height: 64px; }
+#hud[data-faction='xenovir'] .resource-strip { background-image: url('/assets/concept/ui/chrome/xv_resource.png'); width: min(920px, calc(100vw - 16px)); min-height: 72px; }
+
+#hud[data-faction] .res-item {
+  min-width: 0;
+  padding: 0;
+  gap: 6px;
+  background: transparent;
+  color: #d7e2ee;
+}
+#hud[data-faction] .res-well,
+#hud[data-faction] .res-track {
+  background: transparent;
+  box-shadow: none;
+}
+#hud[data-faction] .res-well {
+  width: 34px;
+  height: 34px;
+}
+#hud[data-faction] .res-icon {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  opacity: 0.92;
+}
+#hud[data-faction] .res-track {
+  min-width: 72px;
+  height: 24px;
+  padding: 0 6px;
+}
+#hud[data-faction] .res-meta,
+#hud[data-faction] .res-style {
+  display: none;
+}
+
+#hud[data-faction='vanguard'] .minimap-panel { background-image: url('/assets/concept/ui/chrome/vg_minimap.png'); padding: 28px 26px 18px; }
+#hud[data-faction='axiom'] .minimap-panel { background-image: url('/assets/concept/ui/chrome/ax_minimap.png'); padding: 30px 28px 22px; }
+#hud[data-faction='xenovir'] .minimap-panel {
+  background-image: url('/assets/concept/ui/chrome/xv_minimap.png');
+  width: 250px;
+  height: 250px;
+  padding: 36px 28px 28px;
+  border-radius: 0;
+}
+
+#hud[data-faction] .minimap-caption { display: none; }
+#hud[data-faction] #minimap-canvas {
+  border: 0;
+  background: transparent;
+  width: 168px;
+  height: 148px;
+}
+#hud[data-faction='xenovir'] #minimap-canvas {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+}
+
+#hud[data-faction='vanguard'] .selection-console { background-image: url('/assets/concept/ui/chrome/vg_select.png'); }
+#hud[data-faction='axiom'] .selection-console { background-image: url('/assets/concept/ui/chrome/ax_select.png'); }
+#hud[data-faction='xenovir'] .selection-console { background-image: url('/assets/concept/ui/chrome/xv_select.png'); }
+
+#hud[data-faction] .selection-console,
+#hud[data-faction] .saved-groups-bar {
+  min-height: 0;
+}
+#hud[data-faction] .selection-console {
+  height: 168px;
+  padding: 22px 24px 16px;
+}
+#hud[data-faction] .saved-groups-bar {
+  background-image: none;
+  background-color: rgba(10, 14, 20, 0.55);
+  padding: 4px 8px;
+}
+
+#hud[data-faction='vanguard'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/vg_command.png'); }
+#hud[data-faction='axiom'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/ax_command.png'); }
+#hud[data-faction='xenovir'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/xv_command.png'); }
+
+#hud[data-faction] .context-menu-panel {
+  width: 292px;
+  height: 228px;
+  padding: 22px 20px 16px;
+}
+#hud[data-faction] .context-menu-header { display: none; }
+#hud[data-faction] .ctx-body {
+  height: 100%;
+}
+
+#hud[data-faction] .hud-btn,
+#hud[data-faction] .hud-select,
+#hud[data-faction] .cmd-btn,
+#hud[data-faction] .ctx-tile,
+#hud[data-faction] .train-btn,
+#hud[data-faction] .build-btn,
+#hud[data-faction] .upg-btn,
+#hud[data-faction] .cg-slot,
+#hud[data-faction] .bldg-tile {
+  color: var(--fac-btn-text);
+  background: rgba(8, 12, 18, 0.72);
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+#hud[data-faction] .cmd-btn,
+#hud[data-faction] .ctx-cmd-slot {
+  background: var(--fac-btn-tex) center / 100% 100% no-repeat;
+  min-height: 44px;
+}
+
+.ctx-cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 6px;
+  height: 100%;
+}
+.ctx-cmd-slot {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--fac-btn-text);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 3px;
+}
+.ctx-cmd-slot:disabled {
+  cursor: default;
+  opacity: 0.92;
+}
+
+#hud[data-faction='vanguard'] .brand,
+#hud[data-faction='vanguard'] .toolbar-group,
+#hud[data-faction='vanguard'] .telemetry-pill,
+#hud[data-faction='vanguard'] .feel-drawer {
+  background-image: url('/assets/concept/ui/chrome/vg_select.png');
+  padding: 10px 14px;
+}
+#hud[data-faction='axiom'] .brand,
+#hud[data-faction='axiom'] .toolbar-group,
+#hud[data-faction='axiom'] .telemetry-pill,
+#hud[data-faction='axiom'] .feel-drawer {
+  background-image: url('/assets/concept/ui/chrome/ax_select.png');
+  padding: 10px 14px;
+}
+#hud[data-faction='xenovir'] .brand,
+#hud[data-faction='xenovir'] .toolbar-group,
+#hud[data-faction='xenovir'] .telemetry-pill,
+#hud[data-faction='xenovir'] .feel-drawer {
+  background-image: url('/assets/concept/ui/chrome/xv_select.png');
+  padding: 10px 14px;
+}
+
+#hud[data-faction] .feel-drawer { top: 128px; }
+
+#hud[data-faction='xenovir'] .minimap-panel,
+#hud[data-faction='xenovir'] .selection-console,
+#hud[data-faction='xenovir'] .context-menu-panel,
+#hud[data-faction='xenovir'] .resource-strip {
+  animation: xv-biolume 2.8s ease-in-out infinite;
+}
+body.chrome-preview #hud[data-faction='xenovir'] .minimap-panel,
+body.chrome-preview #hud[data-faction='xenovir'] .selection-console,
+body.chrome-preview #hud[data-faction='xenovir'] .context-menu-panel,
+body.chrome-preview #hud[data-faction='xenovir'] .resource-strip {
+  animation: none;
+  filter: none;
+}
+@keyframes xv-biolume {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(60, 240, 224, 0.25)); }
+  50% { filter: drop-shadow(0 0 10px rgba(210, 77, 255, 0.45)); }
+}
+
+.hud-tooltip {
+  position: fixed;
+  z-index: 400;
+  max-width: 280px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  pointer-events: none;
+  color: #f4f7fb;
+  background: rgba(10, 12, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+body.chrome-preview,
+body.chrome-preview #app {
+  background: var(--plate-bg) !important;
+}
+body.chrome-preview #viewport,
+body.chrome-preview #hp-layer,
+body.chrome-preview #selection-box,
+body.chrome-preview .hud-topbar,
+body.chrome-preview .feel-drawer,
+body.chrome-preview .mod-quickbar,
+body.chrome-preview .saved-groups-bar,
+body.chrome-preview .sim-toast {
+  display: none !important;
+}
+body.chrome-preview #hud .hud-bottom {
+  position: absolute;
+  inset: 0;
+  display: block;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+body.chrome-preview #hud .minimap-panel,
+body.chrome-preview #hud .center-dock,
+body.chrome-preview #hud .selection-console,
+body.chrome-preview #hud .context-menu-panel,
+body.chrome-preview #hud .resource-strip {
+  position: absolute;
+}
+body.chrome-preview #hud .center-dock {
+  left: 27.1%;
+  bottom: 0;
+  width: 44.9%;
+  height: 26.7%;
+}
+body.chrome-preview #hud .selection-console {
+  width: 100%;
+  height: 100%;
+}
+body.chrome-preview #hud[data-faction='vanguard'] .resource-strip {
+  left: 29.8%;
+  width: 40.5%;
+  transform: none;
+  top: 0;
+  height: 11.6%;
+}
+body.chrome-preview #hud[data-faction='vanguard'] .minimap-panel {
+  left: 0;
+  bottom: 0;
+  width: 22.3%;
+  height: 36.8%;
+}
+body.chrome-preview #hud[data-faction='vanguard'] .context-menu-panel {
+  right: 0;
+  left: auto;
+  bottom: 0;
+  width: 24.4%;
+  height: 33.3%;
+}
+body.chrome-preview #hud[data-faction='axiom'] .resource-strip {
+  left: 32.0%;
+  width: 35.9%;
+  transform: none;
+  top: 0;
+  height: 9.3%;
+}
+body.chrome-preview #hud[data-faction='axiom'] .minimap-panel {
+  left: 0;
+  bottom: 0;
+  width: 23.1%;
+  height: 39.8%;
+}
+body.chrome-preview #hud[data-faction='axiom'] .center-dock {
+  left: 27.4%;
+  width: 45.2%;
+  height: 25.9%;
+}
+body.chrome-preview #hud[data-faction='axiom'] .context-menu-panel {
+  right: 0;
+  left: auto;
+  bottom: 0;
+  width: 22.3%;
+  height: 32.3%;
+}
+body.chrome-preview #hud[data-faction='xenovir'] .resource-strip {
+  left: 4%;
+  width: 92%;
+  transform: none;
+  top: 0;
+  height: 12%;
+}
+body.chrome-preview #hud[data-faction='xenovir'] .minimap-panel {
+  left: 0;
+  bottom: 0;
+  width: 25.3%;
+  height: 37.8%;
+}
+body.chrome-preview #hud[data-faction='xenovir'] .center-dock {
+  left: 26.8%;
+  width: 46.1%;
+  height: 25.9%;
+}
+body.chrome-preview #hud[data-faction='xenovir'] .context-menu-panel {
+  right: 0;
+  left: auto;
+  bottom: 0;
+  width: 30.8%;
+  height: 33.9%;
+}
+#xv-full-chrome {
+  display: none;
+}
+body.chrome-preview #xv-full-chrome {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 45;
+}
+body.chrome-preview[data-faction='xenovir'] #hud {
+  opacity: 0;
+}
+
+body.chrome-preview #hud .console-header,
+body.chrome-preview #hud .console-body,
+body.chrome-preview #hud .res-item,
+body.chrome-preview #hud .res-meta,
+body.chrome-preview #hud .res-style,
+body.chrome-preview #minimap-canvas,
+body.chrome-preview .ctx-cmd-grid {
+  opacity: 0;
+  pointer-events: none;
+}
+
+
+@media (max-width: 1100px) {
+  #hud[data-faction] .resource-strip {
+    width: calc(100vw - 16px);
+    top: 52px;
+  }
+  #hud[data-faction] .hud-topbar { top: 4px; }
+}

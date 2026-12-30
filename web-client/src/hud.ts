@@ -16,6 +16,7 @@ import {
   TeamEconomy,
   UnitKind,
 } from './simBridge';
+import { applyHudChrome, initHudChrome } from './ui/hudChrome';
 
 export interface HudCallbacks {
   onMatchupChange: (playerFaction: number, enemyFaction: number) => void;
@@ -268,6 +269,7 @@ export class HudController {
 
   constructor(private root: HTMLElement, private cb: HudCallbacks) {
     this.buildDom();
+    initHudChrome(this.root, this.currentFaction);
   }
 
   private buildDom(): void {
@@ -306,9 +308,9 @@ export class HudController {
       </div>
 
       <div id="resource-strip" class="resource-strip">
-        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" />Ferrite Alloy <b id="res-alloy">2000</b></span>
-        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" />Plasma Flux <b id="res-flux">800</b></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" />Resonance Crystal <b id="res-res">400</b></span>
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><span class="res-well"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" /></span><span class="res-track">Alloy <b id="res-alloy">2000</b></span></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><span class="res-well"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" /></span><span class="res-track">Flux <b id="res-flux">800</b></span></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Resonance <b id="res-res">400</b></span></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
         <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
         <span class="res-style" id="res-style">Modular Rigs</span>
@@ -620,6 +622,13 @@ export class HudController {
     if (styleEl) {
       styleEl.textContent = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
     }
+    applyHudChrome(this.root, faction);
+  }
+
+  setMatchupSelectors(playerFaction: number, enemyFaction: number): void {
+    this.playerFactionSel.value = String(playerFaction);
+    this.enemyFactionSel.value = String(enemyFaction);
+    this.setPlayerFaction(playerFaction);
   }
 
   update(
@@ -1396,13 +1405,8 @@ export class HudController {
     if (structKey !== this.lastCtxKey) {
       this.lastCtxKey = structKey;
       this.ctxBodyEl.innerHTML = `
-        <div class="ctx-idle-box">
-          <div class="ctx-idle-title">Nothing Selected</div>
-          <div class="ctx-idle-sub">Select a structure to train units &amp; research tech, or select units for commands &amp; abilities.</div>
-          <div class="ctx-idle-hints">
-            <span><b>Tab</b> Cycle subgroup</span>
-            <span><b>Ctrl+1–5</b> Save group</span>
-          </div>
+        <div class="ctx-cmd-grid" title="Select a unit or building to issue commands">
+          ${Array.from({ length: 12 }, (_, i) => `<button type="button" class="ctx-cmd-slot" disabled aria-label="Empty command slot ${i + 1}"></button>`).join('')}
         </div>
       `;
     }
