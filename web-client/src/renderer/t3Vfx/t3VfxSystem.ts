@@ -6,7 +6,6 @@ import {
   createCrackDecalMaterial,
   createFaradayDomeMaterial,
   createHexDomeMaterial,
-  createPlasmaGlobMaterial,
   createRingBandMaterial,
   createStarburstMaterial,
   createTendrilMaterial,
@@ -66,6 +65,16 @@ interface ZoneDome {
   kind: number;
 }
 
+interface FaradayCage {
+  x: number;
+  z: number;
+  y: number;
+  radius: number;
+  life: number;
+  regen: number;
+  group: THREE.Group;
+}
+
 interface LiveProj {
   root: THREE.Group;
   kind: number;
@@ -84,17 +93,18 @@ export class T3VfxSystem {
   private readonly debris: Debris[] = [];
   private readonly liveProj = new Map<number, LiveProj>();
   private readonly zoneDomes = new Map<string, ZoneDome>();
+  private readonly cages: FaradayCage[] = [];
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
   private readonly hemiGeo = new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  private readonly sphereGeo = new THREE.SphereGeometry(1, 32, 20);
   private readonly cylGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
   private readonly coneGeo = new THREE.ConeGeometry(1, 1, 10, 1, true);
   private readonly planeGeo = new THREE.PlaneGeometry(2, 2);
   private readonly sparkGeo = new THREE.SphereGeometry(0.045, 6, 5);
   private readonly shellBodyGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.28, 10);
   private readonly shellNoseGeo = new THREE.ConeGeometry(0.07, 0.16, 10);
-  private readonly globGeo = new THREE.SphereGeometry(1, 14, 12);
   private readonly debrisGeo = new THREE.TetrahedronGeometry(0.09, 0);
   private elapsed = 0;
   private readonly glowTex: THREE.CanvasTexture;
@@ -152,7 +162,7 @@ export class T3VfxSystem {
     const startY = z + 1.28;
     const endY = tz + 0.18;
     this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.48);
-    this.spawnStarburst(tx, tz, ty, 1.55, 0.5);
+    this.spawnPlateStarburst(tx, tz, ty, 1.7, 0.55);
     for (let i = 0; i < 5; i++) {
       const j = 0.08 + i * 0.03;
       this.spawnLightning(
@@ -236,14 +246,11 @@ export class T3VfxSystem {
 
   spawnVulcanImpact(x: number, z: number, y: number, radius: number): void {
     const r = Math.max(1.45, radius * 1.2);
-    this.spawnCrack(x, z, y, r * 1.25, 4.8);
-    this.spawnFlipbookBurst(x, z + 0.42, y, 0xffb060, 8, 0.7, 1.35, true, 'fire');
-    this.spawnFlipbookBurst(x, z + 0.7, y, 0xff8a28, 6, 0.85, 1.55, true, 'fire');
-    this.spawnFlipbookBurst(x, z + 0.7, y, 0x6a655c, 8, 2.2, 1.8, false, 'smoke');
-    this.spawnFlipbookBurst(x + 0.08, z + 1.35, y - 0.05, 0x5a554e, 7, 2.4, 2.1, false, 'smoke');
-    this.spawnFlipbookBurst(x - 0.06, z + 2.05, y + 0.04, 0x4a4640, 6, 2.6, 2.3, false, 'smoke');
-    this.spawnFlipbookBurst(x + 0.04, z + 2.7, y, 0x3e3a36, 5, 2.8, 2.4, false, 'smoke');
-    this.spawnSparkStreaks(x, z + 0.4, y, 18);
+    this.spawnFlash(x, z + 0.45, y, 0xffd8a0, 0.18, 0.55, 0.1);
+    this.spawnCrack(x, z, y, r * 0.95, 3.6);
+    this.spawnFireballLayers(x, z + 0.55, y, r);
+    this.spawnSmokeColumn(x, z, y);
+    this.spawnThinSparks(x, z + 0.35, y, 28);
     this.spawnDebrisBurst(x, z + 0.22, y, 14);
   }
 
@@ -359,7 +366,7 @@ export class T3VfxSystem {
           kind === ZoneKind.SanctuaryAura
             ? createHexDomeMaterial(new THREE.Color(0x4ce8ff), new THREE.Color(0xffd27a))
             : createFaradayDomeMaterial();
-        const mesh = new THREE.Mesh(this.hemiGeo, mat);
+        const mesh = new THREE.Mesh(kind === ZoneKind.FaradayAura ? this.sphereGeo : this.hemiGeo, mat);
         mesh.renderOrder = 3;
         this.scene.add(mesh);
         dome = { key, mesh, mat, kind };
@@ -382,6 +389,22 @@ export class T3VfxSystem {
     this.elapsed += dt;
     for (const dome of this.zoneDomes.values()) {
       dome.mat.uniforms.uTime.value = this.elapsed;
+    }
+    for (let i = this.cages.length - 1; i >= 0; i--) {
+      const cage = this.cages[i];
+      cage.life -= dt;
+      cage.regen -= dt;
+      if (cage.life <= 0) {
+        this.scene.remove(cage.group);
+        cage.group.traverse((obj) => {
+          const line = obj as THREE.Line;
+          if (line.geometry) line.geometry.dispose();
+        });
+        this.cages.splice(i, 1);
+      } else if (cage.regen <= 0) {
+        this.rebuildCage(cage);
+        cage.regen = 0.06;
+      }
     }
     for (const live of this.liveProj.values()) {
       live.root.traverse((obj) => {
@@ -484,6 +507,8 @@ export class T3VfxSystem {
       dome.mat.dispose();
     }
     this.zoneDomes.clear();
+    for (const cage of this.cages) this.scene.remove(cage.group);
+    this.cages.length = 0;
   }
 
   private makeParticle(): Particle {
@@ -678,12 +703,9 @@ export class T3VfxSystem {
       haze.scale.setScalar(0.55);
       root.add(body, nose, rear, haze);
     } else {
-      const mat = createPlasmaGlobMaterial();
-      const glob = new THREE.Mesh(this.globGeo, mat);
-      glob.scale.setScalar(0.16);
       const halo = new THREE.Sprite(
         new THREE.SpriteMaterial({
-          map: this.plasmaTex,
+          map: this.plasmaAtlas ?? this.plasmaTex,
           color: 0xff6ae8,
           transparent: true,
           opacity: 0.95,
@@ -691,7 +713,7 @@ export class T3VfxSystem {
           blending: THREE.AdditiveBlending,
         }),
       );
-      halo.scale.setScalar(1.15);
+      halo.scale.set(0.55, 1.15, 1);
       const wisp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.plasmaTex,
@@ -702,9 +724,9 @@ export class T3VfxSystem {
           blending: THREE.AdditiveBlending,
         }),
       );
-      wisp.position.y = -0.28;
-      wisp.scale.set(0.55, 0.95, 1);
-      root.add(glob, halo, wisp);
+      wisp.position.y = -0.42;
+      wisp.scale.set(0.28, 0.95, 1);
+      root.add(halo, wisp);
     }
     this.scene.add(root);
     const trail: THREE.Sprite[] = [];
@@ -868,49 +890,131 @@ export class T3VfxSystem {
   }
 
   private spawnBranchingCage(x: number, z: number, y: number, radius: number, life: number): void {
-    for (let i = 0; i < 8; i++) {
-      const a0 = (i / 8) * Math.PI * 2;
-      const a1 = a0 + 0.7 + Math.random() * 0.4;
-      this.spawnLightning(
-        x + Math.cos(a0) * radius * 0.2,
-        z + radius * 0.85,
-        y + Math.sin(a0) * radius * 0.2,
-        x + Math.cos(a1) * radius * 0.98,
-        z + 0.12,
-        y + Math.sin(a1) * radius * 0.98,
-        0xffb24a,
-        life,
-        0.22,
-      );
-      const amid = a0 + 0.35;
-      this.spawnLightning(
-        x + Math.cos(amid) * radius * 0.55,
-        z + radius * 0.45,
-        y + Math.sin(amid) * radius * 0.55,
-        x + Math.cos(amid + 0.5) * radius * 0.92,
-        z + radius * 0.18,
-        y + Math.sin(amid + 0.5) * radius * 0.92,
-        0xffd27a,
-        life,
-        0.16,
+    const group = new THREE.Group();
+    this.scene.add(group);
+    const cage: FaradayCage = { x, z, y, radius, life, regen: 0, group };
+    this.rebuildCage(cage);
+    this.cages.push(cage);
+  }
+
+  private rebuildCage(cage: FaradayCage): void {
+    while (cage.group.children.length) {
+      const child = cage.group.children[0] as THREE.Line;
+      cage.group.remove(child);
+      child.geometry.dispose();
+    }
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xffb24a,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    for (let i = 0; i < 10; i++) {
+      const pts: THREE.Vector3[] = [];
+      let theta = Math.random() * Math.PI * 2;
+      let phi = 0.25 + Math.random() * 0.9;
+      for (let s = 0; s < 7; s++) {
+        pts.push(
+          new THREE.Vector3(
+            cage.x + Math.cos(theta) * Math.sin(phi) * cage.radius,
+            cage.z + Math.cos(phi) * cage.radius,
+            cage.y + Math.sin(theta) * Math.sin(phi) * cage.radius,
+          ),
+        );
+        theta += (Math.random() - 0.5) * 0.55;
+        phi += (Math.random() - 0.35) * 0.28;
+        phi = Math.max(0.12, Math.min(1.45, phi));
+      }
+      cage.group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+      if (Math.random() < 0.7) {
+        const branch: THREE.Vector3[] = [pts[3].clone()];
+        let bt = theta + 0.6;
+        let bp = phi;
+        for (let s = 0; s < 4; s++) {
+          bp += (Math.random() - 0.4) * 0.22;
+          bt += (Math.random() - 0.5) * 0.4;
+          branch.push(
+            new THREE.Vector3(
+              cage.x + Math.cos(bt) * Math.sin(bp) * cage.radius,
+              cage.z + Math.cos(bp) * cage.radius,
+              cage.y + Math.sin(bt) * Math.sin(bp) * cage.radius,
+            ),
+          );
+        }
+        cage.group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(branch), mat));
+      }
+    }
+  }
+
+  private spawnFireballLayers(x: number, y: number, z: number, radius: number): void {
+    for (let i = 0; i < 3; i++) {
+      this.spawnFlipbookBurst(
+        x + (Math.random() - 0.5) * 0.12,
+        y + i * 0.08,
+        z + (Math.random() - 0.5) * 0.12,
+        i === 0 ? 0xffe0a8 : i === 1 ? 0xff8a28 : 0xa83210,
+        1,
+        0.55 + i * 0.12,
+        radius * (1.35 + i * 0.35),
+        true,
+        'fire',
       );
     }
   }
 
-  private spawnSparkStreaks(x: number, y: number, z: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const dist = 0.6 + Math.random() * 1.3;
-      this.spawnRibbon(
-        x, y, z,
-        x + Math.cos(a) * dist,
-        y + 0.3 + Math.random() * 0.8,
-        z + Math.sin(a) * dist,
-        0xffc45a,
-        0.28,
-        true,
+  private spawnSmokeColumn(x: number, z: number, y: number): void {
+    for (let i = 0; i < 8; i++) {
+      this.spawnFlipbookBurst(
+        x + (Math.random() - 0.5) * 0.18,
+        z + 0.55 + i * 0.28,
+        y + (Math.random() - 0.5) * 0.18,
+        0x6e6960,
+        1,
+        2.0 + i * 0.08,
+        1.3 + i * 0.16,
+        false,
+        'smoke',
       );
     }
+  }
+
+  private spawnThinSparks(x: number, y: number, z: number, count: number): void {
+    const group = new THREE.Group();
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xffd27a,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    mat.userData.baseOpacity = 0.95;
+    const sparks: { vx: number; vy: number; vz: number; grav: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.2 + Math.random() * 3.4;
+      const vx = Math.cos(a) * spd;
+      const vy = 1.4 + Math.random() * 2.6;
+      const vz = Math.sin(a) * spd;
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(x - vx * 0.04, y - vy * 0.04, z - vz * 0.04),
+      ]);
+      const line = new THREE.Line(geo, mat);
+      group.add(line);
+      sparks.push({ vx, vy, vz, grav: 9.5 });
+    }
+    group.userData.sparks = sparks;
+    this.addFx(group, 0.45, [mat]);
+  }
+
+  private spawnPlateStarburst(x: number, z: number, y: number, radius: number, life: number): void {
+    const mat = createStarburstMaterial();
+    const mesh = new THREE.Mesh(this.planeGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, z + 0.05, y);
+    mesh.scale.setScalar(radius);
+    this.addFx(mesh, life, [mat], { grow: 0.12 });
   }
 
   private spawnBlade(
@@ -989,21 +1093,11 @@ export class T3VfxSystem {
       kind === 'sanctuary'
         ? createHexDomeMaterial(new THREE.Color(0x4ce8ff), new THREE.Color(0xffd27a))
         : createFaradayDomeMaterial();
-    const mesh = new THREE.Mesh(this.hemiGeo, mat);
+    const mesh = new THREE.Mesh(kind === 'faraday' ? this.sphereGeo : this.hemiGeo, mat);
     mesh.position.set(x, z, y);
     mesh.scale.setScalar(radius);
     mesh.renderOrder = 3;
     this.addFx(mesh, life, [mat], { fade: true });
-  }
-
-  private spawnStarburst(x: number, z: number, y: number, radius: number, life: number): void {
-    const mat = createStarburstMaterial();
-    const mesh = new THREE.Mesh(this.planeGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, z + 0.06, y);
-    mesh.scale.setScalar(radius);
-    this.addFx(mesh, life, [mat], { grow: 0.18 });
-    this.spawnFlash(x, z + 0.22, y, 0x62f4ff, 0.12, radius * 0.38, life * 0.7);
   }
 
   private spawnTendrilSplash(x: number, z: number, y: number, radius: number, magenta: boolean, life: number): void {
@@ -1032,7 +1126,7 @@ export class T3VfxSystem {
         new THREE.Vector3(x + Math.cos(a) * radius * 0.72, z + 0.05, y + Math.sin(a) * radius * 0.72),
       ];
       const curve = new THREE.CatmullRomCurve3(pts);
-      const geo = new THREE.TubeGeometry(curve, 14, 0.07, 6, false);
+      const geo = new THREE.TubeGeometry(curve, 16, 0.09, 6, false);
       const mat = createTendrilTubeMaterial(magenta);
       mats.push(mat);
       group.add(new THREE.Mesh(geo, mat));
@@ -1217,6 +1311,7 @@ export class T3VfxSystem {
       if (
         geo &&
         geo !== this.hemiGeo &&
+        geo !== this.sphereGeo &&
         geo !== this.cylGeo &&
         geo !== this.coneGeo &&
         geo !== this.planeGeo &&

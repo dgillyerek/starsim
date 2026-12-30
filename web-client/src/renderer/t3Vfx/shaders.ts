@@ -294,8 +294,9 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
         vec3 mag = vec3(1.0, 0.28, 0.82);
         vec3 cyan = vec3(0.28, 0.95, 0.92);
         vec3 veinCol = mix(cyan, mag, uMagenta);
-        vec3 col = mag * core * 0.95 + mag * pool * 0.62 + veinCol * veins * 1.75;
-        float alpha = uOpacity * clamp(core * 0.85 + pool * 0.48 + veins * 0.95, 0.0, 1.0);
+        vec3 hot = mix(vec3(0.35, 0.95, 0.9), vec3(1.0, 0.28, 0.82), uMagenta);
+        vec3 col = hot * core * 0.7 + mag * pool * 0.55 + veinCol * veins * 1.85;
+        float alpha = uOpacity * clamp(core * 0.55 + pool * 0.42 + veins * 0.98, 0.0, 1.0);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -367,25 +368,20 @@ export function createCrackDecalMaterial(): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float cracks = 0.0;
-        for (int i = 0; i < 14; i++) {
-          float a = float(i) * 0.449 + 0.07;
+        for (int i = 0; i < 11; i++) {
+          float a = float(i) * 0.571 + 0.11;
           vec2 dir = vec2(cos(a), sin(a));
           float d = abs(dot(p, vec2(-dir.y, dir.x)));
           float along = abs(dot(p, dir));
-          float jag = 0.012 * sin(along * 28.0 + float(i));
-          cracks += smoothstep(0.012 + jag, 0.0, d) * smoothstep(0.08, 0.18, along) * smoothstep(0.72, 0.22, along);
-          float ba = a + 0.38;
-          vec2 bdir = vec2(cos(ba), sin(ba));
-          vec2 q = p - dir * 0.34;
-          float bd = abs(dot(q, vec2(-bdir.y, bdir.x)));
-          float balong = dot(q, bdir);
-          cracks += 0.7 * smoothstep(0.014, 0.0, bd) * smoothstep(0.0, 0.05, balong) * smoothstep(0.28, 0.08, balong);
+          float jag = 0.01 * sin(along * 22.0 + float(i));
+          cracks += smoothstep(0.01 + jag, 0.0, d) * smoothstep(0.05, 0.12, along) * smoothstep(0.48, 0.16, along);
         }
-        float crater = smoothstep(0.28, 0.04, r);
-        float scorch = exp(-r * r * 4.5);
-        vec3 col = mix(vec3(0.07, 0.05, 0.04), vec3(0.18, 0.10, 0.06), scorch);
-        col += vec3(0.28, 0.14, 0.06) * cracks;
-        float alpha = uOpacity * clamp(scorch * 0.7 + crater * 0.4 + cracks * 0.9, 0.0, 0.88);
+        float crater = smoothstep(0.34, 0.06, r);
+        float scorch = exp(-r * r * 3.6);
+        float ember = cracks * (0.35 + 0.65 * uOpacity);
+        vec3 col = mix(vec3(0.05, 0.04, 0.03), vec3(0.12, 0.08, 0.05), scorch);
+        col += vec3(0.85, 0.32, 0.08) * ember * 0.55;
+        float alpha = uOpacity * clamp(scorch * 0.82 + crater * 0.55 + cracks * 0.75, 0.0, 0.9);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -428,9 +424,9 @@ export function createBladeMaterial(): THREE.ShaderMaterial {
         float edge = smoothstep(0.95, 0.35, lat) * taper;
         float flicker = 0.9 + 0.1 * sin(uTime * 30.0 + vUv.y * 18.0);
         vec3 col = mix(vec3(0.22, 0.88, 1.0), vec3(0.75, 0.98, 1.0), core) * flicker;
-        float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.5);
-        col += vec3(0.55, 0.95, 1.0) * fres * 0.4;
-        float alpha = uOpacity * edge * 0.78;
+        float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.8);
+        col += vec3(0.65, 0.98, 1.0) * (fres * 0.85 + edge * 0.55);
+        float alpha = uOpacity * clamp(edge * 0.7 + fres * 0.45, 0.0, 1.0);
         gl_FragColor = vec4(col, alpha);
       }
     `,
