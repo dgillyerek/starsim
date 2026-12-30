@@ -1396,13 +1396,8 @@ export class HudController {
     if (structKey !== this.lastCtxKey) {
       this.lastCtxKey = structKey;
       this.ctxBodyEl.innerHTML = `
-        <div class="ctx-idle-box">
-          <div class="ctx-idle-title">Nothing Selected</div>
-          <div class="ctx-idle-sub">Select a structure to train units &amp; research tech, or select units for commands &amp; abilities.</div>
-          <div class="ctx-idle-hints">
-            <span><b>Tab</b> Cycle subgroup</span>
-            <span><b>Ctrl+1–5</b> Save group</span>
-          </div>
+        <div class="ctx-cmd-grid" title="Select a unit or building to issue commands">
+          ${Array.from({ length: 12 }, (_, i) => `<button type="button" class="ctx-cmd-slot" disabled aria-label="Empty command slot ${i + 1}"></button>`).join('')}
         </div>
       `;
     }

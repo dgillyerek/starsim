@@ -385,7 +385,16 @@ async function bootstrap(): Promise<void> {
   });
 
   // Preserve existing query-string labs; the menu never rewrites location.search.
-  void new URLSearchParams(window.location.search);
+  const query = new URLSearchParams(window.location.search);
+  const chromePreview = (query.get('chromePreview') || '').toLowerCase();
+  const previewFaction =
+    chromePreview === 'axiom'
+      ? Faction.Axiom
+      : chromePreview === 'xenovir'
+        ? Faction.Xenovir
+        : chromePreview === 'vanguard' || chromePreview === '1'
+          ? Faction.Vanguard
+          : null;
 
   const menu = new MainMenu({
     onDeploy: (setup) => {
@@ -405,7 +414,21 @@ async function bootstrap(): Promise<void> {
   await loadMatchup(playerFaction, enemyFaction);
   paused = true;
   hud.setPaused(true);
-  menu.show();
+  if (previewFaction !== null) {
+    document.body.classList.add('chrome-preview');
+    document.body.dataset.faction =
+      previewFaction === Faction.Axiom ? 'axiom' : previewFaction === Faction.Xenovir ? 'xenovir' : 'vanguard';
+    if (previewFaction === Faction.Xenovir && !document.getElementById('xv-full-chrome')) {
+      const overlay = document.createElement('img');
+      overlay.id = 'xv-full-chrome';
+      overlay.src = '/assets/concept/ui/chrome/xv_full.png';
+      overlay.alt = '';
+      document.body.appendChild(overlay);
+    }
+    await startMatch(previewFaction, enemyFaction);
+  } else {
+    menu.show();
+  }
   void renderer.warmUnusedFactions([playerFaction, enemyFaction]).catch((err) => {
     console.warn('Background faction asset warmup failed', err);
   });

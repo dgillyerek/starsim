@@ -1,6 +1,6 @@
 import { Faction } from '../simBridge';
 import { emblemImg, FACTION_LABELS } from './factionAssets';
-import { CODEX_FACTIONS, COVER_ART, LOADING_PLATES } from './storyContent';
+import { CODEX_FACTIONS, LOADING_PLATES } from './storyContent';
 
 export interface MatchSetup {
   playerFaction: number;
@@ -60,10 +60,11 @@ export class MainMenu {
 
   private render(): void {
     this.root.innerHTML = `
-      <div class="menu-cover" style="background-image: linear-gradient(90deg, rgba(4,8,14,0.28), rgba(4,8,14,0.08) 42%, rgba(4,8,14,0.18)), url('${COVER_ART}')"></div>
+      <img class="menu-cover" src="/assets/concept/ui/main_menu_concept.webp" alt="" />
       <div class="menu-shell">
         <aside class="menu-rail">
           <div class="menu-title-plate">
+            <img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_title.png" alt="" />
             <div class="menu-kicker">SECTOR 09 · 2089</div>
             <h1 class="menu-title">STARSIM</h1>
             <p class="menu-sub">Three-way war for the Orbital Relay Basin</p>
@@ -71,10 +72,10 @@ export class MainMenu {
 
           <div class="menu-view is-active" data-view="home">
             <nav class="menu-nav">
-              <button type="button" class="menu-btn" data-menu="setup">Skirmish</button>
-              <button type="button" class="menu-btn" data-menu="codex">Codex</button>
-              <button type="button" class="menu-btn" data-menu="settings">Settings</button>
-              <button type="button" class="menu-btn" data-menu="editor">Editor</button>
+              <button type="button" class="menu-btn" data-menu="setup"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Skirmish</button>
+              <button type="button" class="menu-btn" data-menu="codex"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Codex</button>
+              <button type="button" class="menu-btn" data-menu="settings"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Settings</button>
+              <button type="button" class="menu-btn" data-menu="editor"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Editor</button>
             </nav>
           </div>
 
@@ -89,6 +90,7 @@ export class MainMenu {
           </div>
 
           <div class="menu-foot">
+            <img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_foot.png" alt="" />
             <span>Vanguard · Axiom · Xenovir</span>
             <span>Air-gapped RTS</span>
           </div>

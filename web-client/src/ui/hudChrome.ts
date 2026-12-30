@@ -35,10 +35,44 @@ function ornamentsFor(faction: number): string {
   `;
 }
 
+const FRAME_SRC: Record<string, Record<string, string>> = {
+  vanguard: {
+    'resource-strip': '/assets/concept/ui/chrome/vg_resource.png',
+    'minimap-panel': '/assets/concept/ui/chrome/vg_minimap.png',
+    'selection-console': '/assets/concept/ui/chrome/vg_select.png',
+    'context-menu-panel': '/assets/concept/ui/chrome/vg_command.png',
+  },
+  axiom: {
+    'resource-strip': '/assets/concept/ui/chrome/ax_resource.png',
+    'minimap-panel': '/assets/concept/ui/chrome/ax_minimap.png',
+    'selection-console': '/assets/concept/ui/chrome/ax_select.png',
+    'context-menu-panel': '/assets/concept/ui/chrome/ax_command.png',
+  },
+  xenovir: {
+    'resource-strip': '/assets/concept/ui/chrome/xv_resource.png',
+    'minimap-panel': '/assets/concept/ui/chrome/xv_minimap.png',
+    'selection-console': '/assets/concept/ui/chrome/xv_select.png',
+    'context-menu-panel': '/assets/concept/ui/chrome/xv_command.png',
+  },
+};
+
 function decorate(el: HTMLElement | null, faction: number): void {
   if (!el) return;
   el.querySelectorAll(`:scope > .${ORNAMENT_CLASS}`).forEach((n) => n.remove());
   el.insertAdjacentHTML('afterbegin', ornamentsFor(faction));
+  const key = factionKey(faction);
+  const cls = [...el.classList].find((c) => FRAME_SRC[key]?.[c]);
+  const src = cls ? FRAME_SRC[key][cls] : null;
+  let frame = el.querySelector(':scope > img.chrome-frame') as HTMLImageElement | null;
+  if (src) {
+    if (!frame) {
+      el.insertAdjacentHTML('afterbegin', '<img class="chrome-frame" alt="" />');
+      frame = el.querySelector(':scope > img.chrome-frame');
+    }
+    if (frame && frame.getAttribute('src') !== src) frame.src = src;
+  } else if (frame) {
+    frame.remove();
+  }
 }
 
 export function applyHudChrome(root: HTMLElement, faction: number): void {
