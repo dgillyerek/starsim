@@ -44,6 +44,8 @@ interface Particle {
   active: boolean;
   atlas?: THREE.Texture;
   frame: number;
+  hold: number;
+  curl: number;
 }
 
 interface Debris {
@@ -81,10 +83,10 @@ interface LiveProj {
   trail: THREE.Sprite[];
 }
 
-const MAX_FX = 96;
-const MAX_PARTICLES = 160;
-const MAX_DEBRIS = 36;
-const MAX_TRAIL = 8;
+const MAX_FX = 128;
+const MAX_PARTICLES = 420;
+const MAX_DEBRIS = 48;
+const MAX_TRAIL = 28;
 
 export class T3VfxSystem {
   private readonly scene: THREE.Scene;
@@ -139,7 +141,7 @@ export class T3VfxSystem {
       depthWrite: false,
     });
     this.debrisMat = new THREE.MeshStandardMaterial({
-      color: 0x3a342c,
+      color: 0x6a6258,
       roughness: 0.86,
       metalness: 0.12,
     });
@@ -161,7 +163,7 @@ export class T3VfxSystem {
   spawnObeliskShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const startY = z + 1.28;
     const endY = tz + 0.18;
-    this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.48);
+    this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.85);
     this.spawnPlateStarburst(tx, tz, ty, 1.7, 0.55);
     for (let i = 0; i < 5; i++) {
       const j = 0.08 + i * 0.03;
@@ -189,7 +191,7 @@ export class T3VfxSystem {
   }
 
   spawnWeaverShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
-    this.spawnBlade(x, z + 0.72, y, tx, tz + 0.45, ty, 0.34);
+    this.spawnBlade(x, z + 0.72, y, tx, tz + 0.45, ty, 0.7);
     this.spawnFlash(x, z + 0.78, y, 0x9af8ff, 0.2, 0.85, 0.14);
     this.spawnSparks(tx, tz + 0.4, ty, 0x7af6ff, 6, 0.28);
   }
@@ -226,32 +228,29 @@ export class T3VfxSystem {
     const len = Math.max(0.01, Math.hypot(dx, dz));
     const nx = dx / len;
     const nz = dz / len;
-    this.spawnMuzzleCone(x + nx * 0.62, z + 1.14, y + nz * 0.62, nx, nz);
-    this.spawnFlipbookBurst(x + nx * 0.4, z + 1.02, y + nz * 0.4, 0xb0aaa0, 7, 1.8, 1.6, false, 'smoke');
-    for (let i = 1; i <= 6; i++) {
-      const t = i / 6;
-      this.spawnFlipbookBurst(
-        x + nx * (0.6 + t * 2.2),
-        z + 1.1 + t * 0.55,
-        y + nz * (0.6 + t * 2.2),
-        0xa8a298,
-        1,
-        1.7,
-        1.2 + t * 0.4,
-        false,
-        'smoke',
+    this.spawnMuzzleCone(x + nx * 0.72, z + 1.18, y + nz * 0.72, nx, nz);
+    this.spawnSmokeRibbon(x + nx * 0.7, z + 1.16, y + nz * 0.7, tx, z + 1.55, ty, 2.0);
+    for (let i = 0; i < 22; i++) {
+      const t = i / 21;
+      const curl = Math.sin(t * 11.0) * 0.16;
+      this.spawnTrailPuff(
+        x + nx * (0.7 + t * Math.max(1.6, len - 0.4)) + curl,
+        z + 1.12 + t * 0.42 + Math.cos(t * 8.0) * 0.1,
+        y + nz * (0.7 + t * Math.max(1.6, len - 0.4)) - curl,
+        0.58 + t * 0.16,
+        2.0,
       );
     }
   }
 
   spawnVulcanImpact(x: number, z: number, y: number, radius: number): void {
-    const r = Math.max(1.45, radius * 1.2);
-    this.spawnFlash(x, z + 0.45, y, 0xffd8a0, 0.18, 0.55, 0.1);
-    this.spawnCrack(x, z, y, r * 0.95, 3.6);
-    this.spawnFireballLayers(x, z + 0.55, y, r);
-    this.spawnSmokeColumn(x, z, y);
-    this.spawnThinSparks(x, z + 0.35, y, 28);
-    this.spawnDebrisBurst(x, z + 0.22, y, 14);
+    const r = Math.max(4.6, radius * 3.6);
+    this.spawnFlash(x, z + 0.85, y, 0xffe8c0, 0.45, 1.8, 0.12);
+    this.spawnCrack(x, z, y, r * 0.38, 3.8);
+    this.spawnFireballLayers(x, z + 0.95, y, r);
+    this.spawnSmokeColumn(x, z, y, r);
+    this.spawnThinSparks(x, z + 0.55, y, 36);
+    this.spawnDebrisBurst(x, z + 0.28, y, 12);
   }
 
   spawnArgusShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -279,9 +278,9 @@ export class T3VfxSystem {
     const r = Math.max(1.35, radius * 1.25);
     this.spawnTendrilSplash(x, z, y, r * 1.2, true, 1.15);
     this.spawnTendrilTubes(x, z, y, r * 1.05, true, 1.05);
-    this.spawnFlash(x, z + 0.4, y, 0xff3ec8, 0.1, r * 0.28, 0.16);
-    this.spawnFlipbookBurst(x, z + 0.38, y, 0xff5ae0, 6, 0.55, 1.15, true, 'plasma');
-    this.spawnFlipbookBurst(x, z + 0.5, y, 0x6ef0e0, 3, 0.45, 0.8, true, 'plasma');
+    this.spawnFlash(x, z + 0.4, y, 0xb01488, 0.06, r * 0.16, 0.12);
+    this.spawnFlipbookBurst(x, z + 0.38, y, 0xc01898, 5, 0.55, 1.05, true, 'plasma');
+    this.spawnFlipbookBurst(x, z + 0.5, y, 0x2eb8b0, 2, 0.45, 0.72, true, 'plasma');
     this.spawnMotes(x, z + 0.35, y, r * 0.8, 14, 1.1);
   }
 
@@ -335,9 +334,10 @@ export class T3VfxSystem {
       }
       this.updateTrail(live, wx, wy, wz);
       if (kind === UnitKind.Vulcan) {
-        this.spawnFlipbookBurst(wx, wy, wz, 0xb0aaa0, 1, 1.6, 1.1, false, 'smoke');
+        this.spawnTrailPuff(wx, wy, wz, 0.52, 2.0);
+        this.spawnTrailPuff(wx + 0.05, wy - 0.04, wz + 0.04, 0.44, 2.0);
       } else if (kind === UnitKind.UmbraBombard) {
-        this.spawnFlipbookBurst(wx, wy, wz, 0xff6ae8, 1, 0.55, 0.7, true, 'plasma');
+        this.spawnFlipbookBurst(wx, wy, wz, 0xd428b0, 1, 0.55, 0.7, true, 'plasma');
       }
     }
     for (const [pid, live] of this.liveProj) {
@@ -429,7 +429,12 @@ export class T3VfxSystem {
       const t = 1 - p.life / p.maxLife;
       const s = p.startScale + (p.endScale - p.startScale) * t;
       p.sprite.scale.setScalar(s);
-      p.sprite.material.opacity = p.baseOpacity * (1 - t);
+      const fade = t < p.hold ? 1 : 1 - (t - p.hold) / Math.max(0.001, 1 - p.hold);
+      p.sprite.material.opacity = p.baseOpacity * fade;
+      if (p.curl !== 0) {
+        p.sprite.position.x += Math.sin(this.elapsed * 3.2 + p.curl) * 0.012;
+        p.sprite.position.z += Math.cos(this.elapsed * 2.7 + p.curl) * 0.012;
+      }
       if (p.atlas) {
         p.frame = Math.min(63, t * 63);
         const fi = Math.floor(p.frame);
@@ -535,6 +540,8 @@ export class T3VfxSystem {
       baseOpacity: 0.7,
       active: false,
       frame: 0,
+      hold: 0,
+      curl: 0,
     };
   }
 
@@ -558,9 +565,9 @@ export class T3VfxSystem {
     map: THREE.Texture,
     rise: number,
     opacity: number,
-  ): void {
+  ): Particle | undefined {
     const slot = this.particles.find((p) => !p.active);
-    if (!slot) return;
+    if (!slot) return undefined;
     slot.active = true;
     slot.life = life;
     slot.maxLife = life;
@@ -577,11 +584,15 @@ export class T3VfxSystem {
     slot.sprite.scale.setScalar(start);
     slot.atlas = undefined;
     slot.frame = 0;
+    slot.hold = 0;
+    slot.curl = 0;
+    slot.sprite.renderOrder = additive ? 4 : 2;
     slot.sprite.material.map = map;
     slot.sprite.material.color.setHex(color);
     slot.sprite.material.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
     slot.sprite.material.opacity = opacity;
     slot.sprite.material.needsUpdate = true;
+    return slot;
   }
 
   private atlasFor(kind: 'smoke' | 'fire' | 'plasma'): THREE.Texture | undefined {
@@ -603,7 +614,7 @@ export class T3VfxSystem {
   ): void {
     const atlas = this.atlasFor(kind);
     for (let i = 0; i < count; i++) {
-      this.spawnParticle(
+      const live = this.spawnParticle(
         x + (Math.random() - 0.5) * 0.3,
         y + Math.random() * 0.25,
         z + (Math.random() - 0.5) * 0.3,
@@ -616,17 +627,12 @@ export class T3VfxSystem {
         additive ? 0.35 : 0.7,
         additive ? 0.95 : 0.9,
       );
-      const slot = this.particles.find((p) => p.active && p.atlas === undefined && p.sprite.position.x === x + 0);
-      void slot;
-      if (atlas) {
-        const live = [...this.particles].reverse().find((p) => p.active && !p.atlas);
-        if (live) {
-          const clone = atlas.clone();
-          clone.repeat.set(1 / 8, 1 / 8);
-          clone.needsUpdate = true;
-          live.atlas = clone;
-          live.sprite.material.map = clone;
-        }
+      if (atlas && live) {
+        const clone = atlas.clone();
+        clone.repeat.set(1 / 8, 1 / 8);
+        clone.needsUpdate = true;
+        live.atlas = clone;
+        live.sprite.material.map = clone;
       }
     }
   }
@@ -669,9 +675,9 @@ export class T3VfxSystem {
       d.mesh.position.set(x, y, z);
       d.mesh.scale.setScalar(0.7 + Math.random() * 1.1);
       const ang = Math.random() * Math.PI * 2;
-      d.vx = Math.cos(ang) * (1.4 + Math.random() * 2.6);
-      d.vy = 2.2 + Math.random() * 2.8;
-      d.vz = Math.sin(ang) * (1.4 + Math.random() * 2.6);
+      d.vx = Math.cos(ang) * (3.4 + Math.random() * 5.2);
+      d.vy = 3.4 + Math.random() * 4.2;
+      d.vz = Math.sin(ang) * (3.4 + Math.random() * 5.2);
       d.rx = (Math.random() - 0.5) * 10;
       d.ry = (Math.random() - 0.5) * 10;
       d.rz = (Math.random() - 0.5) * 10;
@@ -706,9 +712,9 @@ export class T3VfxSystem {
       const halo = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.plasmaAtlas ?? this.plasmaTex,
-          color: 0xff6ae8,
+          color: 0xd020a0,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.82,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
@@ -741,6 +747,7 @@ export class T3VfxSystem {
           blending: kind === UnitKind.Vulcan ? THREE.NormalBlending : THREE.AdditiveBlending,
         }),
       );
+      sprite.material.color.setHex(kind === UnitKind.Vulcan ? 0xc8c2b8 : 0xff6ae8);
       sprite.visible = false;
       this.scene.add(sprite);
       trail.push(sprite);
@@ -757,8 +764,8 @@ export class T3VfxSystem {
     }
     live.trail[0].position.set(x, y, z);
     live.trail[0].visible = true;
-    live.trail[0].material.opacity = live.kind === UnitKind.Vulcan ? 0.72 : 0.85;
-    live.trail[0].scale.setScalar(live.kind === UnitKind.Vulcan ? 0.62 : 0.55);
+    live.trail[0].material.opacity = live.kind === UnitKind.Vulcan ? 0.7 : 0.85;
+    live.trail[0].scale.setScalar(live.kind === UnitKind.Vulcan ? 0.48 : 0.55);
   }
 
   private disposeLiveProj(live: LiveProj): void {
@@ -847,7 +854,7 @@ export class T3VfxSystem {
     });
     mat.userData.baseOpacity = 0.9;
     const mesh = new THREE.Mesh(this.coneGeo, mat);
-    mesh.scale.set(0.16, 0.55, 0.16);
+    mesh.scale.set(0.28, 0.95, 0.28);
     mesh.position.set(x, y, z);
     this.tmpDir.set(nx, 0.15, nz).normalize();
     mesh.quaternion.setFromUnitVectors(this.up, this.tmpDir);
@@ -904,7 +911,7 @@ export class T3VfxSystem {
       child.geometry.dispose();
     }
     const mat = new THREE.LineBasicMaterial({
-      color: 0xffb24a,
+      color: 0xff6a2a,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
@@ -948,35 +955,129 @@ export class T3VfxSystem {
   }
 
   private spawnFireballLayers(x: number, y: number, z: number, radius: number): void {
-    for (let i = 0; i < 3; i++) {
+    const colors = [0xfff0c8, 0xff8a28, 0xc43810, 0xff6a18];
+    for (let i = 0; i < 4; i++) {
       this.spawnFlipbookBurst(
-        x + (Math.random() - 0.5) * 0.12,
-        y + i * 0.08,
-        z + (Math.random() - 0.5) * 0.12,
-        i === 0 ? 0xffe0a8 : i === 1 ? 0xff8a28 : 0xa83210,
+        x + (Math.random() - 0.5) * 0.28,
+        y + i * 0.18,
+        z + (Math.random() - 0.5) * 0.28,
+        colors[i],
         1,
-        0.55 + i * 0.12,
-        radius * (1.35 + i * 0.35),
+        0.52 + i * 0.06,
+        radius * (0.72 + i * 0.12),
         true,
         'fire',
+      );
+      const live = this.particles.find((p) => p.active && p.life === p.maxLife && Math.abs(p.sprite.position.x - x) < 0.4);
+      if (live) {
+        live.hold = 0.72;
+        live.startScale = radius * (0.38 + i * 0.06);
+        live.sprite.scale.setScalar(live.startScale);
+        live.baseOpacity = 0.95;
+        live.rise = 0.55;
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const puff = this.spawnParticle(
+        x + (Math.random() - 0.5) * 0.35,
+        y + 0.15 + i * 0.12,
+        z + (Math.random() - 0.5) * 0.35,
+        i === 0 ? 0xfff0c0 : 0xff8a28,
+        radius * 0.32,
+        radius * (0.62 + i * 0.05),
+        0.55,
+        true,
+        this.fireTex,
+        0.25,
+        0.88,
+      );
+      if (puff) puff.hold = 0.7;
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      this.spawnParticle(
+        x + Math.cos(a) * radius * 0.18,
+        y + 0.35,
+        z + Math.sin(a) * radius * 0.18,
+        0x6a645c,
+        radius * 0.16,
+        radius * 0.34,
+        1.4,
+        false,
+        this.smokeTex,
+        0.35,
+        0.62,
       );
     }
   }
 
-  private spawnSmokeColumn(x: number, z: number, y: number): void {
-    for (let i = 0; i < 8; i++) {
-      this.spawnFlipbookBurst(
-        x + (Math.random() - 0.5) * 0.18,
-        z + 0.55 + i * 0.28,
-        y + (Math.random() - 0.5) * 0.18,
-        0x6e6960,
-        1,
-        2.0 + i * 0.08,
-        1.3 + i * 0.16,
+  private spawnSmokeColumn(x: number, z: number, y: number, radius: number): void {
+    for (let i = 0; i < 12; i++) {
+      const h = 1.15 + i * 0.16;
+      const puff = this.spawnParticle(
+        x + (Math.random() - 0.5) * (0.55 + i * 0.06),
+        z + h,
+        y + (Math.random() - 0.5) * (0.55 + i * 0.06),
+        i < 4 ? 0xb8b2a8 : 0x8e8880,
+        radius * 0.22,
+        radius * (0.38 + i * 0.025),
+        2.2,
         false,
-        'smoke',
+        this.smokeTex,
+        0.42,
+        0.7,
+      );
+      if (puff) {
+        puff.hold = 0.45;
+        puff.sprite.renderOrder = 1 + i;
+        puff.curl = i * 0.8;
+      }
+    }
+  }
+
+  private spawnTrailPuff(x: number, y: number, z: number, width: number, life: number): void {
+    const live = this.spawnParticle(x, y, z, 0xd8d2c8, width, width * 1.55, life, false, this.smokeTex, 0.14, 0.82);
+    if (!live) return;
+    live.hold = 0.28;
+    live.curl = Math.random() * 8;
+    live.vx *= 0.12;
+    live.vz *= 0.12;
+    live.vy = 0.1 + Math.random() * 0.08;
+    live.sprite.renderOrder = 2;
+  }
+
+  private spawnSmokeRibbon(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    life: number,
+  ): void {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      pts.push(
+        new THREE.Vector3(
+          x0 + (x1 - x0) * t + Math.sin(t * 8.0) * 0.1,
+          y0 + (y1 - y0) * t + t * 0.28,
+          z0 + (z1 - z0) * t + Math.cos(t * 6.5) * 0.08,
+        ),
       );
     }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = new THREE.TubeGeometry(curve, 28, 0.28, 7, false);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xb8b2a8,
+      map: this.smokeTex,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    mat.userData.baseOpacity = 0.7;
+    this.addFx(new THREE.Mesh(geo, mat), life, [mat]);
   }
 
   private spawnThinSparks(x: number, y: number, z: number, count: number): void {
