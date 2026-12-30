@@ -92,35 +92,16 @@ export function createFaradayDomeMaterial(): THREE.ShaderMaterial {
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
       varying vec3 vViewDir;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-
       void main() {
         vec3 n = normalize(vNormalW);
-        float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 1.85);
-        vec2 p = vWorldPos.xz * 1.55 + vec2(vWorldPos.y * 0.8, uTime * 0.35);
-        float n1 = noise(p * 2.4 + uTime * 0.8);
-        float n2 = noise(p * 5.1 - uTime * 1.3);
-        float veins = smoothstep(0.62, 0.92, abs(n1 * 2.0 - 1.0) + n2 * 0.25);
-        float crawl = 0.55 + 0.45 * sin(uTime * 11.0 + n1 * 12.0);
-        vec3 amber = vec3(1.0, 0.62, 0.18);
-        vec3 hot = vec3(1.0, 0.92, 0.62);
-        vec3 col = amber * (0.10 + fres * 0.48) + hot * veins * crawl * 0.95;
-        float alpha = uOpacity * (0.05 + fres * 0.26 + veins * 0.62);
-        if (vWorldPos.y < 0.02) alpha *= 0.2;
+        float ndv = abs(dot(n, normalize(vViewDir)));
+        float fres = pow(1.0 - ndv, 3.4);
+        float pulse = 0.92 + 0.08 * sin(uTime * 4.0);
+        vec3 rim = vec3(1.0, 0.58, 0.16);
+        vec3 tint = vec3(1.0, 0.72, 0.32);
+        vec3 col = rim * fres * 1.55 * pulse + tint * 0.08;
+        float alpha = uOpacity * (0.025 + fres * 0.92);
+        if (vWorldPos.y < 0.02) alpha *= 0.12;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -214,8 +195,8 @@ export function createStarburstMaterial(): THREE.ShaderMaterial {
           cracks += smoothstep(0.035, 0.0, d) * smoothstep(0.02, 0.18, along) * smoothstep(0.92, 0.28, along);
         }
         float ring = smoothstep(0.08, 0.0, abs(r - 0.22 - uTime * 0.15));
-        vec3 col = vec3(0.85, 0.98, 1.0) * core * 1.15 + uColor * (rays * 1.15 + spokes * 0.55 + cracks * 0.85 + ring * 0.32);
-        float alpha = uOpacity * clamp(core + rays * 0.85 + spokes * 0.45 + cracks * 0.7 + ring * 0.25, 0.0, 1.0);
+        vec3 col = uColor * (core * 1.05 + rays * 0.85 + spokes * 0.4 + cracks * 0.7 + ring * 0.25);
+        float alpha = uOpacity * clamp(core * 0.85 + rays * 0.7 + spokes * 0.35 + cracks * 0.6 + ring * 0.2, 0.0, 1.0);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -313,7 +294,7 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
         vec3 mag = vec3(1.0, 0.28, 0.82);
         vec3 cyan = vec3(0.28, 0.95, 0.92);
         vec3 veinCol = mix(cyan, mag, uMagenta);
-        vec3 col = vec3(1.0, 0.72, 0.95) * core * 0.85 + mag * pool * 0.62 + veinCol * veins * 1.75;
+        vec3 col = mag * core * 0.95 + mag * pool * 0.62 + veinCol * veins * 1.75;
         float alpha = uOpacity * clamp(core * 0.85 + pool * 0.48 + veins * 0.95, 0.0, 1.0);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
@@ -386,16 +367,25 @@ export function createCrackDecalMaterial(): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float cracks = 0.0;
-        for (int i = 0; i < 9; i++) {
-          float a = float(i) * 0.698 + 0.11;
+        for (int i = 0; i < 14; i++) {
+          float a = float(i) * 0.449 + 0.07;
           vec2 dir = vec2(cos(a), sin(a));
           float d = abs(dot(p, vec2(-dir.y, dir.x)));
           float along = abs(dot(p, dir));
-          cracks += smoothstep(0.03, 0.0, d) * smoothstep(0.08, 0.2, along) * smoothstep(0.95, 0.35, along);
+          float jag = 0.012 * sin(along * 28.0 + float(i));
+          cracks += smoothstep(0.012 + jag, 0.0, d) * smoothstep(0.08, 0.18, along) * smoothstep(0.72, 0.22, along);
+          float ba = a + 0.38;
+          vec2 bdir = vec2(cos(ba), sin(ba));
+          vec2 q = p - dir * 0.34;
+          float bd = abs(dot(q, vec2(-bdir.y, bdir.x)));
+          float balong = dot(q, bdir);
+          cracks += 0.7 * smoothstep(0.014, 0.0, bd) * smoothstep(0.0, 0.05, balong) * smoothstep(0.28, 0.08, balong);
         }
-        float scorch = exp(-r * r * 2.6);
-        vec3 col = mix(vec3(0.12, 0.08, 0.05), vec3(0.28, 0.16, 0.08), scorch);
-        float alpha = uOpacity * clamp(scorch * 0.72 + cracks * 0.85, 0.0, 0.9);
+        float crater = smoothstep(0.28, 0.04, r);
+        float scorch = exp(-r * r * 4.5);
+        vec3 col = mix(vec3(0.07, 0.05, 0.04), vec3(0.18, 0.10, 0.06), scorch);
+        col += vec3(0.28, 0.14, 0.06) * cracks;
+        float alpha = uOpacity * clamp(scorch * 0.7 + crater * 0.4 + cracks * 0.9, 0.0, 0.88);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
