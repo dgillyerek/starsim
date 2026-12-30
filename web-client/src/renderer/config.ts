@@ -201,6 +201,10 @@ export const BUILDING_MODEL_PATHS: Record<string, string> = {
   xenovir_spine: '/assets/models/xenovir_turret_spine.glb',
 };
 
+export const BUILDING_RUIN_MODEL_PATHS: Record<string, string> = Object.fromEntries(
+  Object.entries(BUILDING_MODEL_PATHS).map(([key, path]) => [key, path.replace(/\.glb$/, '_ruin.glb')]),
+);
+
 export function buildingModelKey(faction: number, kind: number): string | null {
   if (faction === Faction.Vanguard) {
     if (kind === BuildingKind.CommandHQ) return 'vanguard_hq';

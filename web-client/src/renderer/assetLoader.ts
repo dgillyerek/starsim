@@ -14,6 +14,7 @@ import {
   SKYBOX_URL,
 } from './config';
 import { UnitKind } from '../simBridge';
+import { stateMeshPath } from '../buildingStates/manifest';
 import type { AssetLoadTick, FileProgress, RenderedBuildingInfo } from './types';
 import type { EnvironmentManager } from './environment';
 import {
@@ -34,6 +35,8 @@ export class AssetLoader {
   readonly modelPrefabs = new Map<number, THREE.Group>();
   readonly modelAnimations = new Map<number, THREE.AnimationClip[]>();
   readonly buildingPrefabs = new Map<string, THREE.Group>();
+  readonly ruinPrefabs = new Map<string, THREE.Group>();
+  readonly stagePrefabs = new Map<string, Partial<Record<'construct_early' | 'construct_mid' | 'damaged' | 'ruin', THREE.Group>>>();
   readonly buildingAnimations = new Map<string, THREE.AnimationClip[]>();
   readonly resourcePrefabs = new Map<number, THREE.Group>();
   readonly harvestPrefabs = new Map<string, THREE.Group>();
@@ -825,6 +828,8 @@ export class AssetLoader {
       }
       for (const key of FACTION_BUILDING_KEYS[faction] ?? []) {
         jobs.push(this.loadBuildingModel(key));
+        jobs.push(this.loadRuinModel(key));
+        jobs.push(this.loadStageModels(key));
       }
       for (const key of FACTION_HARVEST_KEYS[faction] ?? []) {
         jobs.push(this.loadHarvestModel(key));
@@ -929,6 +934,42 @@ export class AssetLoader {
     });
     this.buildingPrefabs.set(key, gltf.scene);
     this.buildingAnimations.set(key, gltf.animations || []);
+  }
+
+  private async loadOptionalStageModel(url: string): Promise<THREE.Group | undefined> {
+    try {
+      const gltf = await this.loadGltf(url);
+      gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      return gltf.scene;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async loadRuinModel(key: string): Promise<void> {
+    if (this.ruinPrefabs.has(key)) return;
+    const url = stateMeshPath(key, 'ruin');
+    if (!url) return;
+    const scene = await this.loadOptionalStageModel(url);
+    if (scene) this.ruinPrefabs.set(key, scene);
+  }
+
+  private async loadStageModels(key: string): Promise<void> {
+    if (this.stagePrefabs.has(key)) return;
+    const entry: Partial<Record<'construct_early' | 'construct_mid' | 'damaged' | 'ruin', THREE.Group>> = {};
+    for (const stage of ['construct_early', 'construct_mid', 'damaged'] as const) {
+      const url = stateMeshPath(key, stage);
+      if (!url) continue;
+      const scene = await this.loadOptionalStageModel(url);
+      if (scene) entry[stage] = scene;
+    }
+    this.stagePrefabs.set(key, entry);
   }
 
   /** Punch terrain holes over completed Drop Armory stairwells. */
