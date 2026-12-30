@@ -6,6 +6,8 @@ import {
   isHarvesterKind,
   isProductionBuilding,
   producerKindForUnit,
+  turretKindForFaction,
+  turretTechRequirement,
   ResourceKind,
   SimBridge,
   UnitKind,
@@ -605,6 +607,10 @@ export class RtsInput {
         this.toggleShowcaseOnSelection();
         return;
       }
+      if (key === 'd' && !e.ctrlKey) {
+        this.tryBeginTurretPlacement();
+        return;
+      }
       if (e.code === 'Pause' || (key === 'k' && !e.ctrlKey)) {
         this.onTogglePause();
         return;
@@ -758,6 +764,59 @@ export class RtsInput {
     return best;
   }
 
+  private placementRadiusFor(kind: number): number {
+    if (
+      kind === BuildingKind.DropArmory ||
+      kind === BuildingKind.StriderGantry ||
+      kind === BuildingKind.ChrysalisPit
+    ) {
+      return 2.10;
+    }
+    if (kind === BuildingKind.SingularityForge) return 1.68;
+    if (kind === BuildingKind.VanguardBastion) return 1.32;
+    if (kind === BuildingKind.XenovirSpine) return 1.14;
+    if (kind === BuildingKind.AxiomSentinel) return 1.08;
+    return 1.52;
+  }
+
+  private playerFaction(): number {
+    for (const b of this.renderer.lastBuildings.values()) {
+      if (b.team === 0 && b.kind === BuildingKind.CommandHQ) return b.faction;
+    }
+    return 0;
+  }
+
+  private tryBeginTurretPlacement(): void {
+    const faction = this.playerFaction();
+    const turret = turretKindForFaction(faction);
+    const req = turretTechRequirement(turret);
+    let hasHarvester = false;
+    for (const id of this.selectedIds) {
+      const u = this.renderer.lastRenderedUnits.get(id);
+      if (u && isHarvesterKind(u.kind)) {
+        hasHarvester = true;
+        break;
+      }
+    }
+    let hqSelected = false;
+    for (const id of this.selectedBuildingIds) {
+      const b = this.renderer.lastBuildings.get(id);
+      if (b && b.team === 0 && b.kind === BuildingKind.CommandHQ) hqSelected = true;
+    }
+    if (!hasHarvester && !hqSelected) return;
+    if (req !== null) {
+      let hasTech = false;
+      for (const b of this.renderer.lastBuildings.values()) {
+        if (b.team === 0 && b.kind === req && b.constructProgress >= 0.999) {
+          hasTech = true;
+          break;
+        }
+      }
+      if (!hasTech) return;
+    }
+    this.beginPlacement(turret);
+  }
+
   private producerAliveFor(unitKind: number, faction: number): boolean {
     const want = producerKindForUnit(faction, unitKind);
     for (const b of this.renderer.lastBuildings.values()) {
@@ -770,14 +829,7 @@ export class RtsInput {
     if (this.placingBuildingKind === null) return;
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
-    const radius =
-      this.placingBuildingKind === BuildingKind.DropArmory ||
-      this.placingBuildingKind === BuildingKind.StriderGantry ||
-      this.placingBuildingKind === BuildingKind.ChrysalisPit
-        ? 2.10
-        : this.placingBuildingKind === BuildingKind.SingularityForge
-          ? 1.68
-          : 1.52;
+    const radius = this.placementRadiusFor(this.placingBuildingKind);
     this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
   }
 

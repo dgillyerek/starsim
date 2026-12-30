@@ -15,7 +15,7 @@ namespace StarSim
         public const int ZoneStride = 6;
         public const int LinkStride = 7;
         public const int ResourceStride = 8;
-        public const int BuildingStride = 26; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id
+        public const int BuildingStride = 28; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id, [26]=turret target, [27]=attack flash
         public const int TrainQueueCap = 6;
         public const int OrderQueueStride = 6;
         public const int EconomyLen = 20; // [16]/[17]=supply used, [18]/[19]=supply cap
@@ -30,6 +30,9 @@ namespace StarSim
         public const int BuildingSingularityForge = 6;
         public const int BuildingGestationPolyp = 7;
         public const int BuildingChrysalisPit = 8;
+        public const int BuildingAxiomSentinel = 9;
+        public const int BuildingVanguardBastion = 10;
+        public const int BuildingXenovirSpine = 11;
 
         /// ResourceKind values mirrored from sim-core.
         public const int ResourceAlloy = 0;      // Ferrite Alloy

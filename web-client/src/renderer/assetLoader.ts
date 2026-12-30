@@ -34,6 +34,7 @@ export class AssetLoader {
   readonly modelPrefabs = new Map<number, THREE.Group>();
   readonly modelAnimations = new Map<number, THREE.AnimationClip[]>();
   readonly buildingPrefabs = new Map<string, THREE.Group>();
+  readonly buildingAnimations = new Map<string, THREE.AnimationClip[]>();
   readonly resourcePrefabs = new Map<number, THREE.Group>();
   readonly harvestPrefabs = new Map<string, THREE.Group>();
   readonly levelGroup = new THREE.Group();
@@ -927,6 +928,7 @@ export class AssetLoader {
       }
     });
     this.buildingPrefabs.set(key, gltf.scene);
+    this.buildingAnimations.set(key, gltf.animations || []);
   }
 
   /** Punch terrain holes over completed Drop Armory stairwells. */

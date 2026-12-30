@@ -4,6 +4,7 @@ use crate::terrain::{is_cliff_blocked, terrain_height};
 use crate::types::{BuildingKind, UnitKind};
 
 mod combat;
+mod defense;
 mod economy;
 mod pathfinding;
 mod production;
@@ -242,7 +243,7 @@ mod production;
     fn test_catalog_export_and_overlay_mod() {
         let mut cat = DataCatalog::default_catalog();
         assert_eq!(cat.units.len(), 19);
-        assert_eq!(cat.buildings.len(), 9);
+        assert_eq!(cat.buildings.len(), 12);
         assert_eq!(cat.abilities.len(), 15);
         let exported = cat.to_json();
         assert!(exported.contains("\"vanguard_ranger\""));

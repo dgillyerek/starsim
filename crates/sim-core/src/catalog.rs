@@ -1,4 +1,4 @@
-//! Data-driven catalog for StarSim's 19 units (`0..18`), 9 buildings (`0..8`),
+//! Data-driven catalog for StarSim's 19 units (`0..18`), 12 buildings (`0..11`),
 //! and 15 faction signature abilities as serializable data.
 //! Mods and custom maps apply partial JSON overlays via `apply_overlay_json()`.
 
@@ -136,7 +136,7 @@ impl DataCatalog {
             })
             .collect();
 
-        let bld_meta: [(BuildingKind, &str, Option<Faction>, &str); 9] = [
+        let bld_meta: [(BuildingKind, &str, Option<Faction>, &str); 12] = [
             (BuildingKind::CommandHQ, "Command HQ", None, "command_hq"),
             (BuildingKind::SiphonPylon, "Siphon Pylon", Some(Faction::Axiom), "axiom_pylon"),
             (BuildingKind::BloomTendril, "Bloom Tendril", Some(Faction::Xenovir), "xenovir_bloom"),
@@ -146,6 +146,9 @@ impl DataCatalog {
             (BuildingKind::SingularityForge, "Singularity Forge", Some(Faction::Axiom), "axiom_forge"),
             (BuildingKind::GestationPolyp, "Gestation Polyp", Some(Faction::Xenovir), "xenovir_polyp"),
             (BuildingKind::ChrysalisPit, "Chrysalis Pit", Some(Faction::Xenovir), "xenovir_pit"),
+            (BuildingKind::AxiomSentinel, "Axiom Sentinel", Some(Faction::Axiom), "axiom_turret_sentinel"),
+            (BuildingKind::VanguardBastion, "Vanguard Bastion", Some(Faction::Vanguard), "vanguard_turret_bastion"),
+            (BuildingKind::XenovirSpine, "Xenovir Spine", Some(Faction::Xenovir), "xenovir_turret_spine"),
         ];
         let buildings = bld_meta
             .iter()

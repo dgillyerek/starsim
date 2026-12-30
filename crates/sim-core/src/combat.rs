@@ -814,6 +814,17 @@ pub fn step_combat_and_orders(
         }
     }
 
+    step_defense_turrets(
+        units,
+        buildings,
+        projectiles,
+        economies,
+        next_proj_id,
+        events,
+        kill_counts,
+    );
+    tick_spine_status(units);
+
     // 3. Step Projectiles
     for p in projectiles.iter_mut() {
         if !p.alive {
@@ -864,6 +875,9 @@ pub fn step_combat_and_orders(
                     let eff_sr = p.splash_radius.add(units[ti].kind.stats().radius);
                     if Fx::within_dist(udx, udy, eff_sr) {
                         pending_hits.push((ti, p.damage, p.attacker_id));
+                        if p.spine_payload {
+                            apply_spine_payload(&mut units[ti]);
+                        }
                     }
                 }
                 if p.spawn_bloom && zones.len() < 48 {
@@ -881,6 +895,9 @@ pub fn step_combat_and_orders(
                 if let Some(ti) = find_unit_idx_by_id(units, p.target_id) {
                     if units[ti].alive {
                         pending_hits.push((ti, p.damage, p.attacker_id));
+                        if p.spine_payload {
+                            apply_spine_payload(&mut units[ti]);
+                        }
                     }
                 }
                 events.push(SimEvent {
@@ -911,7 +928,15 @@ pub fn step_combat_and_orders(
         if !buildings[bi].alive {
             continue;
         }
-        let mut rem = dmg;
+        let armor = buildings[bi]
+            .kind
+            .stats(buildings[bi].faction)
+            .armor;
+        let mut rem = if armor.0 > 0 {
+            dmg.sub(armor).max(Fx::HALF)
+        } else {
+            dmg
+        };
         if buildings[bi].shield.0 > 0 {
             buildings[bi].shield_regen_delay = 240;
             if buildings[bi].shield >= rem {
@@ -1119,6 +1144,7 @@ fn fire_weapon(
             },
             alive: true,
             attacker_id: att.id,
+            spine_payload: false,
         });
     }
 }
@@ -1406,6 +1432,196 @@ pub fn find_unit_idx_by_id(units: &[Unit], id: u32) -> Option<usize> {
 }
 
 #[inline]
+fn apply_spine_payload(unit: &mut Unit) {
+    if !unit.alive {
+        return;
+    }
+    unit.spine_slow_ticks = unit.spine_slow_ticks.max(120);
+    unit.spine_dot_ticks = unit.spine_dot_ticks.max(180);
+}
+
+fn tick_spine_status(units: &mut [Unit]) {
+    for u in units.iter_mut() {
+        if !u.alive {
+            u.spine_slow_ticks = 0;
+            u.spine_dot_ticks = 0;
+            continue;
+        }
+        if u.spine_slow_ticks > 0 {
+            u.spine_slow_ticks -= 1;
+        }
+        if u.spine_dot_ticks > 0 {
+            u.spine_dot_ticks -= 1;
+            if u.spine_dot_ticks % 15 == 0 {
+                u.hp = u.hp.sub(Fx::ONE);
+                if u.hp.0 <= 0 {
+                    u.hp = Fx::ZERO;
+                    u.alive = false;
+                }
+            }
+        }
+    }
+}
+
+fn step_defense_turrets(
+    units: &mut [Unit],
+    buildings: &mut [Building],
+    projectiles: &mut Vec<Projectile>,
+    economies: &[TeamEconomy],
+    next_proj_id: &mut u32,
+    events: &mut Vec<SimEvent>,
+    kill_counts: &mut [u32],
+) {
+    let b_len = buildings.len();
+    for bi in 0..b_len {
+        if buildings[bi].weapon_cooldown > 0 {
+            buildings[bi].weapon_cooldown -= 1;
+        }
+        if buildings[bi].attack_flash_ticks > 0 {
+            buildings[bi].attack_flash_ticks -= 1;
+        }
+        if !buildings[bi].is_operational() {
+            buildings[bi].turret_target_id = 0;
+            continue;
+        }
+        let Some(stats) = buildings[bi].kind.turret_stats() else {
+            continue;
+        };
+        let team = buildings[bi].team;
+        let bx = buildings[bi].x;
+        let by = buildings[bi].y;
+        let bz = buildings[bi].z;
+        let br = buildings[bi].radius;
+        let current = buildings[bi].turret_target_id;
+
+        let mut best_idx: Option<usize> = None;
+        let mut best_score = i64::MAX;
+        if current != 0 {
+            if let Some(ti) = find_unit_idx_by_id(units, current) {
+                if turret_can_engage(units, ti, team, bx, by, bz, br, &stats) {
+                    best_idx = Some(ti);
+                }
+            }
+        }
+        if best_idx.is_none() {
+            for ti in 0..units.len() {
+                if !turret_can_engage(units, ti, team, bx, by, bz, br, &stats) {
+                    continue;
+                }
+                let dx = units[ti].x.sub(bx);
+                let dy = units[ti].y.sub(by);
+                let dist_sq = Fx::dist_sq_i64(dx, dy);
+                if dist_sq < best_score {
+                    best_score = dist_sq;
+                    best_idx = Some(ti);
+                }
+            }
+        }
+        let Some(ti) = best_idx else {
+            buildings[bi].turret_target_id = 0;
+            continue;
+        };
+        buildings[bi].turret_target_id = units[ti].id;
+        if buildings[bi].weapon_cooldown > 0 {
+            continue;
+        }
+
+        let mut dmg = stats.damage;
+        let w_lvl = economies[(team as usize).min(economies.len() - 1)].weapon_level as i32;
+        if w_lvl > 0 {
+            dmg = dmg.mul(Fx::from_ratio(100 + w_lvl * 15, 100));
+        }
+        let tgt_x = units[ti].x;
+        let tgt_y = units[ti].y;
+        events.push(SimEvent {
+            kind: SimEventKind::ShotFired,
+            team,
+            x: bx,
+            y: by,
+            tx: tgt_x,
+            ty: tgt_y,
+            radius: Fx::from_int(stats.shot_code),
+            value: dmg,
+        });
+        buildings[bi].weapon_cooldown = stats.cooldown;
+        buildings[bi].attack_flash_ticks = 18;
+
+        if stats.projectile_speed.0 == 0 {
+            apply_damage(ti, dmg, units, economies, events, kill_counts, 0);
+            events.push(SimEvent {
+                kind: SimEventKind::HitImpact,
+                team,
+                x: tgt_x,
+                y: tgt_y,
+                tx: bx,
+                ty: by,
+                radius: Fx::from_ratio(25, 100),
+                value: dmg,
+            });
+        } else {
+            let pid = *next_proj_id;
+            *next_proj_id = next_proj_id.wrapping_add(1);
+            projectiles.push(Projectile {
+                id: pid,
+                team,
+                kind: stats.projectile_kind,
+                target_id: units[ti].id,
+                x: bx,
+                y: by,
+                z: bz.add(Fx::from_ratio(8, 10)),
+                prev_x: bx,
+                prev_y: by,
+                prev_z: bz.add(Fx::from_ratio(8, 10)),
+                target_x: tgt_x,
+                target_y: tgt_y,
+                speed: stats.projectile_speed,
+                damage: dmg,
+                splash_radius: stats.splash_radius,
+                radius: if stats.slow_ticks > 0 || stats.dot_ticks > 0 {
+                    Fx::from_ratio(22, 100)
+                } else {
+                    Fx::from_ratio(18, 100)
+                },
+                spawn_bloom: false,
+                bloom_radius: Fx::ZERO,
+                alive: true,
+                attacker_id: 0,
+                spine_payload: stats.slow_ticks > 0 || stats.dot_ticks > 0,
+            });
+        }
+    }
+}
+
+fn turret_can_engage(
+    units: &[Unit],
+    ti: usize,
+    team: u8,
+    bx: Fx,
+    by: Fx,
+    bz: Fx,
+    br: Fx,
+    stats: &crate::types::TurretStats,
+) -> bool {
+    let u = &units[ti];
+    if !u.alive || u.team == team {
+        return false;
+    }
+    if u.kind.hovers() {
+        if !stats.hits_air {
+            return false;
+        }
+    } else if !stats.hits_ground {
+        return false;
+    }
+    let dx = u.x.sub(bx);
+    let dy = u.y.sub(by);
+    if !is_above_min_range(dx, dy, stats.min_range) {
+        return false;
+    }
+    let range = compute_eff_range(stats.range, br, u.kind.stats().radius, bz, u.z);
+    Fx::within_dist(dx, dy, range)
+}
+
 pub fn empty_intent() -> MoveIntent {
     MoveIntent {
         active: false,

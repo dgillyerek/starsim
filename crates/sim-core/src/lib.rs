@@ -404,6 +404,7 @@ impl Simulation {
             self.cmd_ability(1, &ai_ability_ids, tx, ty);
             self.recording_commands = prev;
         }
+        self.try_ai_build_turret();
 
         self.grid.rebuild(&self.units);
         self.pathfinder
@@ -463,6 +464,7 @@ impl Simulation {
 
         step_building_exits(&mut self.units, &self.buildings, &mut self.resources);
 
+        self.release_dead_building_footprints();
         self.step_construction();
         self.advance_idle_queues();
 
@@ -552,6 +554,8 @@ impl Simulation {
             mix(u.hp.raw() as u32 as u64);
             mix(u.shield.raw() as u32 as u64);
             mix(u.weapon_cooldown as u64);
+            mix(u.spine_slow_ticks as u64);
+            mix(u.spine_dot_ticks as u64);
             mix(u.facing as u32 as u64);
             mix(u.exiting_building_id.unwrap_or(0) as u64);
             mix(u.exit_target_x.raw() as u32 as u64);
@@ -592,6 +596,8 @@ impl Simulation {
             mix(b.rally_x.raw() as u32 as u64);
             mix(b.rally_y.raw() as u32 as u64);
             mix(b.rally_node_id.unwrap_or(0) as u64);
+            mix(b.weapon_cooldown as u64);
+            mix(b.turret_target_id as u64);
         }
         for e in &self.economies {
             mix(e.alloy as u32 as u64);

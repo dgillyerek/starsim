@@ -296,6 +296,7 @@ export class RtsRenderer {
     this.renderer.shadowMap.enabled = unitCount <= 120;
 
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
+    this.buildings.lastUnits = this.units.lastRenderedUnits;
     this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
     this.assets.setArmoryPits(this.buildings.lastBuildings.values());
     this.buildings.updateSingularityForgeRigs(unitData, unitCount, dt);
