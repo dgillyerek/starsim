@@ -1,6 +1,87 @@
 import * as THREE from 'three';
 import { Faction } from '../simBridge';
 
+export interface BurnUniforms {
+  uBurn: { value: number };
+  uBurnTime: { value: number };
+}
+
+export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | null {
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std.isMeshStandardMaterial) return null;
+  const uniforms: BurnUniforms = {
+    uBurn: { value: 0 },
+    uBurnTime: { value: 0 },
+  };
+  std.onBeforeCompile = (shader) => {
+    shader.uniforms.uBurn = uniforms.uBurn;
+    shader.uniforms.uBurnTime = uniforms.uBurnTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBurnWorldPos;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvBurnWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying vec3 vBurnWorldPos;
+         uniform float uBurn;
+         uniform float uBurnTime;
+         float burnHash(vec3 p) {
+           return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+         }
+         float burnNoise(vec3 p) {
+           vec3 i = floor(p);
+           vec3 f = fract(p);
+           f = f * f * (3.0 - 2.0 * f);
+           float n000 = burnHash(i);
+           float n100 = burnHash(i + vec3(1.0, 0.0, 0.0));
+           float n010 = burnHash(i + vec3(0.0, 1.0, 0.0));
+           float n110 = burnHash(i + vec3(1.0, 1.0, 0.0));
+           float n001 = burnHash(i + vec3(0.0, 0.0, 1.0));
+           float n101 = burnHash(i + vec3(1.0, 0.0, 1.0));
+           float n011 = burnHash(i + vec3(0.0, 1.0, 1.0));
+           float n111 = burnHash(i + vec3(1.0, 1.0, 1.0));
+           float nx00 = mix(n000, n100, f.x);
+           float nx10 = mix(n010, n110, f.x);
+           float nx01 = mix(n001, n101, f.x);
+           float nx11 = mix(n011, n111, f.x);
+           return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);
+         }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+         float bn = burnNoise(vBurnWorldPos * 1.7) * 0.7 + burnNoise(vBurnWorldPos * 4.2) * 0.3;
+         float charMask = smoothstep(0.34, 0.72, bn) * uBurn;
+         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.28, 0.22, 0.18), clamp(uBurn * 0.42, 0.0, 0.7));
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.06, 0.05), charMask * 0.78);
+         float crack = smoothstep(0.78, 0.94, burnNoise(vBurnWorldPos * 6.5)) * charMask;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float emberPulse = 0.65 + 0.35 * sin(uBurnTime * 7.0 + vBurnWorldPos.y * 9.0);
+         totalEmissiveRadiance += vec3(1.35, 0.38, 0.06) * crack * emberPulse;`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+         metalnessFactor *= (1.0 - charMask * 0.72);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+         roughnessFactor = mix(roughnessFactor, 0.92, charMask);`,
+      );
+  };
+  std.customProgramCacheKey = () => 'building-burn-v2';
+  std.needsUpdate = true;
+  return uniforms;
+}
+
 export function createBuildingHologramShader(faction: number): THREE.ShaderMaterial {
   const vanguard = faction === Faction.Vanguard;
   const axiom = faction === Faction.Axiom;

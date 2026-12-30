@@ -3,8 +3,6 @@ import { Faction } from '../simBridge';
 import { BUILDING_GLB_HEIGHT, buildingModelKey } from '../renderer/config';
 import type { BuildingRuin, BuildingStateSnapshot } from './types';
 import {
-  boxMesh,
-  cylMesh,
   getCrackTex,
   getFlameTex,
   getGlowTex,
@@ -79,6 +77,7 @@ function addRubble(
 export function createBuildingRuin(
   snap: BuildingStateSnapshot,
   prefab: THREE.Group | undefined,
+  ruinPrefab?: THREE.Group,
 ): BuildingRuin {
   const root = new THREE.Group();
   root.position.set(snap.x, snap.z, snap.y);
@@ -89,52 +88,26 @@ export function createBuildingRuin(
   const radius = snap.radius;
   const key = buildingModelKey(snap.faction, snap.kind);
   const height = ((key && BUILDING_GLB_HEIGHT[key]) || 1.1) * radius;
+  const source = ruinPrefab ?? prefab;
 
-  const clipFrac = snap.faction === Faction.Xenovir ? 0.48 : snap.faction === Faction.Axiom ? 0.24 : 0.30;
-  const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), snap.z + height * clipFrac);
-
-  if (prefab) {
-    const model = prefab.clone(true);
+  if (source) {
+    const model = source.clone(true);
     model.scale.setScalar(radius);
     model.rotation.y = snap.team === 0 ? 0 : Math.PI;
-    if (snap.faction === Faction.Vanguard) {
-      model.rotation.z = 0.18;
-      model.rotation.x = -0.12;
-      model.scale.y *= 0.7;
-    } else if (snap.faction === Faction.Axiom) {
-      model.rotation.z = 0.2;
-      model.scale.y *= 0.5;
-    } else {
-      model.rotation.x = 0.34;
-      model.rotation.z = 0.16;
-      model.scale.y *= 0.58;
-    }
-    const mats = charModel(model, snap.faction);
-    ownedMats.push(...mats);
-    for (const m of mats) {
-      m.clippingPlanes = [clip];
-      m.clipShadows = true;
-    }
-    if (snap.faction === Faction.Xenovir) {
-      model.traverse((obj) => {
-        const n = obj.name.toLowerCase();
-        if (n.includes('sac') || n.includes('embryo') || n.includes('spore') || n.includes('floating')) {
-          obj.visible = false;
-        }
-      });
-    }
-    if (snap.faction === Faction.Axiom) {
-      model.traverse((obj) => {
-        const n = obj.name.toLowerCase();
-        if (n.includes('crystal') || n.includes('hologrin') || n.includes('lightning') || n.includes('gimbal')) {
-          obj.visible = false;
-        }
-      });
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    });
+    if (!ruinPrefab) {
+      const mats = charModel(model, snap.faction);
+      ownedMats.push(...mats);
     }
     root.add(model);
   }
 
-  addRubble(root, snap.faction, radius, ownedMats, ownedGeos);
+  if (!ruinPrefab) addRubble(root, snap.faction, radius, ownedMats, ownedGeos);
 
   const crack = new THREE.Mesh(
     new THREE.PlaneGeometry(radius * 2.4, radius * 2.4),
@@ -146,40 +119,7 @@ export function createBuildingRuin(
   ownedGeos.push(crack.geometry);
   root.add(crack);
 
-  if (snap.faction === Faction.Vanguard) {
-    const chute = cylMesh(radius * 0.16, radius * 0.18, radius * 0.72, stdMat(0x4a4e54, 0.5, 0.55), 10);
-    chute.position.set(-radius * 0.55, radius * 0.28, 0);
-    chute.rotation.z = 0.18;
-    ownedMats.push(chute.material as THREE.Material);
-    ownedGeos.push(chute.geometry);
-    root.add(chute);
-    const wall = boxMesh(radius * 0.55, radius * 0.28, radius * 0.08, stdMat(0x8a8680, 0.7, 0.2), radius * 0.35, radius * 0.12, radius * 0.42);
-    wall.rotation.z = -0.35;
-    ownedMats.push(wall.material as THREE.Material);
-    ownedGeos.push(wall.geometry);
-    root.add(wall);
-  } else if (snap.faction === Faction.Axiom) {
-    const pylon = boxMesh(radius * 0.10, radius * 0.55, radius * 0.08, stdMat(0x1a1e24, 0.4, 0.55), -radius * 0.42, radius * 0.22, radius * 0.18);
-    pylon.rotation.z = 0.45;
-    ownedMats.push(pylon.material as THREE.Material);
-    ownedGeos.push(pylon.geometry);
-    root.add(pylon);
-    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(radius * 0.08, 0), new THREE.MeshBasicMaterial({ color: 0x4aefff, transparent: true, opacity: 0.55 }));
-    shard.position.set(radius * 0.12, radius * 0.08, -radius * 0.1);
-    ownedMats.push(shard.material);
-    ownedGeos.push(shard.geometry);
-    root.add(shard);
-  } else {
-    const husk = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 0.48, radius * 0.05, 7, 16, Math.PI * 1.1),
-      stdMat(0x2a1830, 0.55, 0.12),
-    );
-    husk.rotation.y = Math.PI / 2;
-    husk.rotation.z = 0.4;
-    husk.position.y = radius * 0.12;
-    ownedMats.push(husk.material as THREE.Material);
-    ownedGeos.push(husk.geometry);
-    root.add(husk);
+  if (!ruinPrefab && snap.faction === Faction.Xenovir) {
     const slime = new THREE.Mesh(
       new THREE.CircleGeometry(radius * 0.95, 18),
       new THREE.MeshBasicMaterial({ map: getSlimeTex(), transparent: true, opacity: 0.78, depthWrite: false }),
@@ -190,6 +130,7 @@ export function createBuildingRuin(
     ownedGeos.push(slime.geometry);
     root.add(slime);
   }
+  void height;
 
   const flameColor = snap.faction === Faction.Axiom ? 0xffd15c : snap.faction === Faction.Xenovir ? 0x2df5c8 : 0xff9a32;
   const smokeColor = snap.faction === Faction.Axiom ? 0x6a7a88 : snap.faction === Faction.Xenovir ? 0x4a2860 : 0x2c2824;
@@ -238,13 +179,13 @@ export class BuildingRuinManager {
     scene.add(this.group);
   }
 
-  spawn(snap: BuildingStateSnapshot, prefab: THREE.Group | undefined): void {
+  spawn(snap: BuildingStateSnapshot, prefab: THREE.Group | undefined, ruinPrefab?: THREE.Group): void {
     if (snap.constructProgress < 0.18) return;
     while (this.ruins.length >= RUIN_CAP) {
       const oldest = this.ruins.shift();
       if (oldest) this.disposeRuin(oldest);
     }
-    const ruin = createBuildingRuin(snap, prefab);
+    const ruin = createBuildingRuin(snap, prefab, ruinPrefab);
     this.group.add(ruin.root);
     this.ruins.push(ruin);
   }

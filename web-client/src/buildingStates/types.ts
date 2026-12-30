@@ -23,6 +23,7 @@ export interface ClonedMatRecord {
   opacity?: number;
   roughness?: number;
   metalness?: number;
+  burn?: { uBurn: { value: number }; uBurnTime: { value: number } };
 }
 
 export interface BuildingStateRig {

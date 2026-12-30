@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   ALL_FACTIONS,
   BUILDING_MODEL_PATHS,
+  BUILDING_RUIN_MODEL_PATHS,
   FACTION_BUILDING_KEYS,
   FACTION_HARVEST_KEYS,
   FACTION_UNIT_KINDS,
@@ -34,6 +35,7 @@ export class AssetLoader {
   readonly modelPrefabs = new Map<number, THREE.Group>();
   readonly modelAnimations = new Map<number, THREE.AnimationClip[]>();
   readonly buildingPrefabs = new Map<string, THREE.Group>();
+  readonly ruinPrefabs = new Map<string, THREE.Group>();
   readonly resourcePrefabs = new Map<number, THREE.Group>();
   readonly harvestPrefabs = new Map<string, THREE.Group>();
   readonly levelGroup = new THREE.Group();
@@ -824,6 +826,7 @@ export class AssetLoader {
       }
       for (const key of FACTION_BUILDING_KEYS[faction] ?? []) {
         jobs.push(this.loadBuildingModel(key));
+        jobs.push(this.loadRuinModel(key));
       }
       for (const key of FACTION_HARVEST_KEYS[faction] ?? []) {
         jobs.push(this.loadHarvestModel(key));
@@ -927,6 +930,25 @@ export class AssetLoader {
       }
     });
     this.buildingPrefabs.set(key, gltf.scene);
+  }
+
+  private async loadRuinModel(key: string): Promise<void> {
+    if (this.ruinPrefabs.has(key)) return;
+    const url = BUILDING_RUIN_MODEL_PATHS[key];
+    if (!url) return;
+    try {
+      const gltf = await this.loadGltf(url);
+      gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      this.ruinPrefabs.set(key, gltf.scene);
+    } catch {
+      // Ruin GLBs are optional fallback; the client can still show a charred intact mesh.
+    }
   }
 
   /** Punch terrain holes over completed Drop Armory stairwells. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Faction } from '../simBridge';
 import { BUILDING_GLB_HEIGHT, buildingModelKey } from '../renderer/config';
 import type { BuildingStatePhase, BuildingStateRig, ClonedMatRecord } from './types';
-import { createBuildingHologramShader } from './shaders';
+import { applyBuildingBurnShader, createBuildingHologramShader } from './shaders';
 import { buildDamageFx, buildFactionKit } from './kits';
 import { smoothstep } from './shared';
 
@@ -26,6 +26,7 @@ function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
       rec.opacity = cm.opacity;
       if (typeof std.roughness === 'number') rec.roughness = std.roughness;
       if (typeof std.metalness === 'number') rec.metalness = std.metalness;
+      rec.burn = applyBuildingBurnShader(cm) ?? undefined;
       records.push(rec);
       return cm;
     });
@@ -67,6 +68,7 @@ function applyChar(records: ClonedMatRecord[], faction: number, amount: number):
     if (typeof rec.roughness === 'number' && typeof mat.roughness === 'number') {
       mat.roughness = Math.min(1, rec.roughness + amount * 0.32);
     }
+    if (rec.burn) rec.burn.uBurn.value = amount;
   }
 }
 
@@ -181,6 +183,24 @@ export function attachBuildingStateRig(
   };
 }
 
+function applyBreakage(rig: BuildingStateRig, hpRatio: number, damaged: boolean): void {
+  if (!rig.model) return;
+  const tier = !damaged ? 0 : hpRatio < 0.33 ? 2 : hpRatio < 0.66 ? 1 : 0;
+  rig.model.traverse((obj) => {
+    const n = obj.name.toLowerCase();
+    const breakable = n.includes('glow') || n.includes('crystal') || n.includes('sac') || n.includes('embryo');
+    if (!breakable) return;
+    if (obj.userData._breakBaseVisible === undefined) obj.userData._breakBaseVisible = obj.visible;
+    obj.visible = tier >= 2 ? false : Boolean(obj.userData._breakBaseVisible);
+  });
+  const debris = rig.damageFx.userData.breakDebris as THREE.Object3D[] | undefined;
+  if (debris) {
+    for (let i = 0; i < debris.length; i++) {
+      debris[i].visible = tier >= 1 && (tier >= 2 || i < 2);
+    }
+  }
+}
+
 export function updateBuildingStateRig(
   rig: BuildingStateRig,
   constructProgress: number,
@@ -203,8 +223,12 @@ export function updateBuildingStateRig(
     const showSolid = !constructing || reveal > 0.02;
     rig.model.visible = showSolid;
     applyClip(rig.cloned, constructing && reveal < 0.995 ? rig.clipPlane : null);
-    const charAmt = damaged ? Math.min(1, smoothstep(0.72, 0.12, hpRatio) * 1.15) : 0;
+    const charAmt = damaged ? Math.min(1, (1 - smoothstep(0.18, 0.72, hpRatio)) * 1.05) : 0;
     applyChar(rig.cloned, rig.faction, charAmt);
+    for (const rec of rig.cloned) {
+      if (rec.burn) rec.burn.uBurnTime.value = elapsedSec;
+    }
+    applyBreakage(rig, hpRatio, damaged);
     if (damaged) {
       rig.model.rotation.z = (rig.faction === Faction.Axiom ? 0.07 : 0.03) * (1 - hpRatio);
       if (rig.faction === Faction.Xenovir) {

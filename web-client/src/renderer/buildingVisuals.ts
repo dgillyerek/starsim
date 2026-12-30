@@ -90,6 +90,7 @@ export class BuildingManager {
   }
 
   private get buildingPrefabs(): Map<string, THREE.Group> { return this.assets.buildingPrefabs; }
+  private get ruinPrefabs(): Map<string, THREE.Group> { return this.assets.ruinPrefabs; }
   private get modelPrefabs(): Map<number, THREE.Group> { return this.assets.modelPrefabs; }
   private get alwaysShowHp(): boolean { return this.hpBars.getAlwaysShowHp(); }
   private worldToScreen(wx: number, wy: number, wz: number) {
@@ -1147,7 +1148,8 @@ export class BuildingManager {
         if (snap) {
           const key = buildingModelKey(snap.faction, snap.kind);
           const prefab = key ? this.buildingPrefabs.get(key) : undefined;
-          this.ruins.spawn(snap, prefab);
+          const ruinPrefab = key ? this.ruinPrefabs.get(key) : undefined;
+          this.ruins.spawn(snap, prefab, ruinPrefab);
         }
         this.disposeBuildingVisual(vis);
         this.buildingVisuals.delete(id);

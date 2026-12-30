@@ -447,6 +447,20 @@ export function buildDamageFx(faction: number, radius: number): {
   scorch.position.y = 0.045;
   group.add(scorch);
   group.userData.scorch = scorch;
+  const breakDebris: THREE.Object3D[] = [];
+  const debrisMat = stdMat(
+    faction === Faction.Axiom ? 0x1a1e24 : faction === Faction.Xenovir ? 0x2a1830 : 0x6a6560,
+    0.62,
+    faction === Faction.Axiom ? 0.45 : 0.28,
+  );
+  for (let i = 0; i < 4; i++) {
+    const panel = boxMesh(radius * 0.22, radius * 0.04, radius * 0.16, debrisMat, (hash01(i + 2) - 0.5) * radius * 0.9, radius * 0.04, (hash01(i + 5) - 0.5) * radius * 0.9);
+    panel.rotation.set(0.4, hash01(i) * 2.0, 0.3);
+    panel.visible = false;
+    group.add(panel);
+    breakDebris.push(panel);
+  }
+  group.userData.breakDebris = breakDebris;
 
   const scorchMarks: THREE.Sprite[] = [];
   for (let i = 0; i < 4; i++) {
