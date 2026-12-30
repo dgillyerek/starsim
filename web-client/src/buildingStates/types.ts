@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { BurnUniforms } from './shaders';
 
 export type BuildingStatePhase = 'constructing' | 'complete' | 'damaged' | 'ruin';
 
@@ -23,7 +24,7 @@ export interface ClonedMatRecord {
   opacity?: number;
   roughness?: number;
   metalness?: number;
-  burn?: { uBurn: { value: number }; uBurnTime: { value: number } };
+  burn?: BurnUniforms;
 }
 
 export interface BuildingStateRig {
@@ -32,6 +33,7 @@ export interface BuildingStateRig {
   kind: number;
   radius: number;
   model: THREE.Object3D | null;
+  stageModels: Partial<Record<'construct_early' | 'construct_mid' | 'damaged', THREE.Object3D>>;
   holo: THREE.Object3D | null;
   kit: THREE.Group;
   damageFx: THREE.Group;

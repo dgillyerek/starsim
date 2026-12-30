@@ -6,10 +6,6 @@ import { applyBuildingBurnShader, createBuildingHologramShader } from './shaders
 import { buildDamageFx, buildFactionKit } from './kits';
 import { smoothstep } from './shared';
 
-const CHAR_VANGUARD = new THREE.Color(0x2a241c);
-const CHAR_AXIOM = new THREE.Color(0x1a1c22);
-const CHAR_XENOVIR = new THREE.Color(0x241820);
-
 function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
   const records: ClonedMatRecord[] = [];
   root.traverse((obj) => {
@@ -43,32 +39,34 @@ function applyClip(records: ClonedMatRecord[], plane: THREE.Plane | null): void 
   }
 }
 
-function applyChar(records: ClonedMatRecord[], faction: number, amount: number): void {
-  const charCol = faction === Faction.Axiom ? CHAR_AXIOM : faction === Faction.Xenovir ? CHAR_XENOVIR : CHAR_VANGUARD;
+function applyChar(
+  records: ClonedMatRecord[],
+  amount: number,
+  worldPos: THREE.Vector3,
+  radius: number,
+): void {
+  const impacts = [
+    new THREE.Vector3(worldPos.x + radius * 0.42, worldPos.y + radius * 0.38, worldPos.z + radius * 0.12),
+    new THREE.Vector3(worldPos.x - radius * 0.18, worldPos.y + radius * 0.62, worldPos.z - radius * 0.22),
+    new THREE.Vector3(worldPos.x + radius * 0.08, worldPos.y + radius * 0.28, worldPos.z - radius * 0.36),
+  ];
   for (const rec of records) {
     const mat = rec.mat as THREE.MeshStandardMaterial;
-    if (mat.color) {
-      const base = rec.color ?? new THREE.Color(1, 1, 1);
-      mat.color.setRGB(
-        Math.max(0.08, base.r * (1 - amount * 0.72)),
-        Math.max(0.07, base.g * (1 - amount * 0.76)),
-        Math.max(0.06, base.b * (1 - amount * 0.8)),
-      );
-      mat.color.lerp(charCol, amount * 0.35);
-    }
-    if (rec.emissive && mat.emissive) {
-      mat.emissive.copy(rec.emissive).multiplyScalar(1 - amount * 0.62);
-      if (amount > 0.28 && faction !== Faction.Axiom) {
-        mat.emissive.lerp(new THREE.Color(faction === Faction.Xenovir ? 0x1a4038 : 0x6a2208), (amount - 0.28) * 0.45);
-      }
-    }
+    if (rec.color && mat.color) mat.color.copy(rec.color);
+    if (rec.emissive && mat.emissive) mat.emissive.copy(rec.emissive);
     if (typeof rec.emissiveIntensity === 'number' && typeof mat.emissiveIntensity === 'number') {
-      mat.emissiveIntensity = rec.emissiveIntensity * (1 - amount * 0.5);
+      mat.emissiveIntensity = rec.emissiveIntensity;
     }
     if (typeof rec.roughness === 'number' && typeof mat.roughness === 'number') {
-      mat.roughness = Math.min(1, rec.roughness + amount * 0.32);
+      mat.roughness = rec.roughness;
     }
-    if (rec.burn) rec.burn.uBurn.value = amount;
+    if (rec.burn) {
+      rec.burn.uBurn.value = amount;
+      rec.burn.uImpact0.value.copy(impacts[0]);
+      rec.burn.uImpact1.value.copy(impacts[1]);
+      rec.burn.uImpact2.value.copy(impacts[2]);
+      rec.burn.uImpactRadius.value = radius * (0.34 + amount * 0.16);
+    }
   }
 }
 
@@ -127,6 +125,7 @@ export function attachBuildingStateRig(
   faction: number,
   kind: number,
   radius: number,
+  stagePrefabs?: Partial<Record<'construct_early' | 'construct_mid' | 'damaged', THREE.Object3D>>,
 ): BuildingStateRig {
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
   const holoClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -158,12 +157,31 @@ export function attachBuildingStateRig(
   const damage = buildDamageFx(faction, radius);
   root.add(damage.group);
 
+  const stageModels: BuildingStateRig['stageModels'] = {};
+  if (stagePrefabs) {
+    for (const stage of ['construct_early', 'construct_mid', 'damaged'] as const) {
+      const prefab = stagePrefabs[stage];
+      if (!prefab) continue;
+      const clone = prefab.clone(true);
+      clone.name = `buildingStage_${stage}`;
+      clone.visible = false;
+      if (model) {
+        clone.scale.copy(model.scale);
+        clone.rotation.copy(model.rotation);
+        clone.position.copy(model.position);
+      }
+      root.add(clone);
+      stageModels[stage] = clone;
+    }
+  }
+
   return {
     root,
     faction,
     kind,
     radius,
     model,
+    stageModels,
     holo,
     kit: kit.group,
     damageFx: damage.group,
@@ -199,6 +217,12 @@ function applyBreakage(rig: BuildingStateRig, hpRatio: number, damaged: boolean)
       debris[i].visible = tier >= 1 && (tier >= 2 || i < 2);
     }
   }
+  const breaches = rig.damageFx.userData.breaches as THREE.Object3D[] | undefined;
+  if (breaches) {
+    for (let i = 0; i < breaches.length; i++) {
+      breaches[i].visible = damaged && (hpRatio < 0.5 || i < 2);
+    }
+  }
 }
 
 export function updateBuildingStateRig(
@@ -219,12 +243,25 @@ export function updateBuildingStateRig(
   rig.clipPlane.constant = clipY;
   rig.holoClipPlane.constant = -(worldY + height * Math.max(reveal, 0.12));
 
+  const stageKey =
+    constructing && constructProgress < 0.34
+      ? 'construct_early'
+      : constructing && constructProgress < 0.78
+        ? 'construct_mid'
+        : damaged
+          ? 'damaged'
+          : null;
+  const stageModel = stageKey ? rig.stageModels[stageKey] : undefined;
+  for (const model of Object.values(rig.stageModels)) {
+    if (model) model.visible = model === stageModel;
+  }
+
   if (rig.model) {
-    const showSolid = !constructing || reveal > 0.02;
+    const showSolid = (!constructing || reveal > 0.02) && !stageModel;
     rig.model.visible = showSolid;
     applyClip(rig.cloned, constructing && reveal < 0.995 ? rig.clipPlane : null);
     const charAmt = damaged ? Math.min(1, (1 - smoothstep(0.18, 0.72, hpRatio)) * 1.05) : 0;
-    applyChar(rig.cloned, rig.faction, charAmt);
+    applyChar(rig.cloned, charAmt, new THREE.Vector3(rig.root.position.x, worldY, rig.root.position.z), rig.radius);
     for (const rec of rig.cloned) {
       if (rec.burn) rec.burn.uBurnTime.value = elapsedSec;
     }
@@ -244,7 +281,7 @@ export function updateBuildingStateRig(
     }
   }
 
-  const holoOp = constructing ? hologramOpacity(rig.faction, constructProgress) : 0;
+  const holoOp = constructing && !stageModel ? hologramOpacity(rig.faction, constructProgress) : 0;
   if (rig.holo) {
     rig.holo.visible = holoOp > 0.03;
     for (const mat of rig.holoMats) {
@@ -263,7 +300,7 @@ export function updateBuildingStateRig(
   }
 
   const stages = kitOpacityStage(rig.faction, constructing ? constructProgress : 1);
-  rig.kit.visible = constructing;
+  rig.kit.visible = constructing && !stageModel;
   if (constructing) {
     rig.kit.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -329,7 +366,7 @@ export function updateBuildingStateRig(
   }
 
   const severity = damaged ? 1 - hpRatio / 0.72 : 0;
-  rig.damageFx.visible = damaged;
+  rig.damageFx.visible = damaged && !rig.stageModels.damaged?.visible;
   const scorch = rig.damageFx.userData.scorch as THREE.Mesh | undefined;
   if (scorch) {
     (scorch.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.45 + severity * 0.4 : 0;
@@ -345,21 +382,33 @@ export function updateBuildingStateRig(
   if (slimePool) {
     (slimePool.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.28 + severity * 0.4 : 0;
   }
+  const impactLocal: Array<[number, number, number]> = [
+    [0.42, 0.38, 0.12],
+    [-0.18, 0.62, -0.22],
+    [0.08, 0.28, -0.36],
+  ];
   for (let i = 0; i < rig.flames.length; i++) {
     const fl = rig.flames[i];
-    const on = damaged && (severity > 0.12 || i < 2);
+    const on = damaged && i < (hpRatio < 0.33 ? 3 : 2);
     fl.visible = on;
     const pulse = 0.55 + Math.sin(elapsedSec * (8 + i) + i) * 0.22;
-    fl.material.opacity = on ? (0.55 + severity * 0.4) * pulse : 0;
-    fl.scale.setScalar(rig.radius * (0.34 + severity * 0.22) * (0.9 + pulse * 0.15));
-    fl.position.y = rig.radius * (0.32 + i * 0.11) + Math.sin(elapsedSec * 5 + i) * 0.04;
+    fl.material.opacity = on ? (0.62 + severity * 0.28) * pulse : 0;
+    fl.scale.setScalar(rig.radius * (0.10 + severity * 0.04) * (0.9 + pulse * 0.1));
+    const hit = impactLocal[i % impactLocal.length];
+    fl.position.set(hit[0] * rig.radius, hit[1] * rig.radius + Math.sin(elapsedSec * 5 + i) * 0.03, hit[2] * rig.radius);
   }
   for (let i = 0; i < rig.smokes.length; i++) {
     const sm = rig.smokes[i];
+    const hit = impactLocal[i % impactLocal.length];
     sm.visible = damaged;
-    sm.material.opacity = damaged ? 0.32 + severity * 0.38 : 0;
-    sm.position.y = rig.radius * (0.78 + i * 0.16) + ((elapsedSec * 0.18 + i * 0.2) % 0.45);
-    sm.scale.setScalar(rig.radius * (0.62 + severity * 0.32 + i * 0.07));
+    sm.material.color.setHex(0x8b9096);
+    sm.material.opacity = damaged ? 0.38 + severity * 0.28 : 0;
+    sm.position.set(
+      hit[0] * rig.radius * 0.7,
+      hit[1] * rig.radius + 0.35 + ((elapsedSec * 0.22 + i * 0.17) % 0.7),
+      hit[2] * rig.radius * 0.7,
+    );
+    sm.scale.setScalar(rig.radius * (0.55 + severity * 0.28 + i * 0.06));
   }
   for (let i = 0; i < rig.drips.length; i++) {
     const drip = rig.drips[i];

@@ -823,7 +823,15 @@ export class BuildingManager {
     root.add(damageEmber);
 
     const modelRoot = root.getObjectByName('buildingModel') ?? null;
-    const stateRig = attachBuildingStateRig(root, modelRoot, faction, kind, radius);
+    const stageKey = buildingModelKey(faction, kind);
+    const stateRig = attachBuildingStateRig(
+      root,
+      modelRoot,
+      faction,
+      kind,
+      radius,
+      stageKey ? this.assets.stagePrefabs.get(stageKey) : undefined,
+    );
 
     this.buildingGroup.add(root);
     return {

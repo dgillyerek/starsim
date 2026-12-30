@@ -4,6 +4,10 @@ import { Faction } from '../simBridge';
 export interface BurnUniforms {
   uBurn: { value: number };
   uBurnTime: { value: number };
+  uImpact0: { value: THREE.Vector3 };
+  uImpact1: { value: THREE.Vector3 };
+  uImpact2: { value: THREE.Vector3 };
+  uImpactRadius: { value: number };
 }
 
 export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | null {
@@ -12,10 +16,18 @@ export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | nul
   const uniforms: BurnUniforms = {
     uBurn: { value: 0 },
     uBurnTime: { value: 0 },
+    uImpact0: { value: new THREE.Vector3() },
+    uImpact1: { value: new THREE.Vector3() },
+    uImpact2: { value: new THREE.Vector3() },
+    uImpactRadius: { value: 0.8 },
   };
   std.onBeforeCompile = (shader) => {
     shader.uniforms.uBurn = uniforms.uBurn;
     shader.uniforms.uBurnTime = uniforms.uBurnTime;
+    shader.uniforms.uImpact0 = uniforms.uImpact0;
+    shader.uniforms.uImpact1 = uniforms.uImpact1;
+    shader.uniforms.uImpact2 = uniforms.uImpact2;
+    shader.uniforms.uImpactRadius = uniforms.uImpactRadius;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBurnWorldPos;')
       .replace(
@@ -29,6 +41,14 @@ export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | nul
          varying vec3 vBurnWorldPos;
          uniform float uBurn;
          uniform float uBurnTime;
+         uniform vec3 uImpact0;
+         uniform vec3 uImpact1;
+         uniform vec3 uImpact2;
+         uniform float uImpactRadius;
+         float impactBlotch(vec3 p, vec3 c, float r) {
+           float d = distance(p, c);
+           return 1.0 - smoothstep(r * 0.28, r, d);
+         }
          float burnHash(vec3 p) {
            return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
          }
@@ -54,11 +74,14 @@ export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | nul
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-         float bn = burnNoise(vBurnWorldPos * 1.7) * 0.7 + burnNoise(vBurnWorldPos * 4.2) * 0.3;
-         float charMask = smoothstep(0.34, 0.72, bn) * uBurn;
-         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.28, 0.22, 0.18), clamp(uBurn * 0.42, 0.0, 0.7));
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.06, 0.05), charMask * 0.78);
-         float crack = smoothstep(0.78, 0.94, burnNoise(vBurnWorldPos * 6.5)) * charMask;`,
+         float bn = burnNoise(vBurnWorldPos * 2.4) * 0.65 + burnNoise(vBurnWorldPos * 6.1) * 0.35;
+         float blotch = max(impactBlotch(vBurnWorldPos, uImpact0, uImpactRadius),
+                        max(impactBlotch(vBurnWorldPos, uImpact1, uImpactRadius * 0.82),
+                            impactBlotch(vBurnWorldPos, uImpact2, uImpactRadius * 0.7)));
+         float noisePatch = smoothstep(0.70, 0.84, bn);
+         float charMask = clamp(max(blotch, noisePatch * 0.85) * uBurn, 0.0, 1.0);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.08, 0.07), charMask * 0.82);
+         float crack = smoothstep(0.55, 0.9, blotch) * uBurn;`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -77,7 +100,7 @@ export function applyBuildingBurnShader(mat: THREE.Material): BurnUniforms | nul
          roughnessFactor = mix(roughnessFactor, 0.92, charMask);`,
       );
   };
-  std.customProgramCacheKey = () => 'building-burn-v2';
+  std.customProgramCacheKey = () => 'building-burn-v3';
   std.needsUpdate = true;
   return uniforms;
 }

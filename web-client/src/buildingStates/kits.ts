@@ -461,6 +461,25 @@ export function buildDamageFx(faction: number, radius: number): {
     breakDebris.push(panel);
   }
   group.userData.breakDebris = breakDebris;
+  const breaches: THREE.Object3D[] = [];
+  const holeMat = stdMat(0x141210, 0.9, 0.05);
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff7a22 });
+  const breachSpots: Array<[number, number, number]> = [
+    [0.42, 0.38, 0.18],
+    [-0.16, 0.58, -0.2],
+    [0.1, 0.3, -0.34],
+  ];
+  for (let i = 0; i < breachSpots.length; i++) {
+    const [x, y, z] = breachSpots[i];
+    const hole = boxMesh(radius * 0.16, radius * 0.12, radius * 0.04, holeMat, x * radius, y * radius, z * radius);
+    const glow = boxMesh(radius * 0.1, radius * 0.07, radius * 0.02, glowMat, x * radius, y * radius, z * radius + radius * 0.02);
+    hole.visible = false;
+    glow.visible = false;
+    group.add(hole);
+    group.add(glow);
+    breaches.push(hole, glow);
+  }
+  group.userData.breaches = breaches;
 
   const scorchMarks: THREE.Sprite[] = [];
   for (let i = 0; i < 4; i++) {
