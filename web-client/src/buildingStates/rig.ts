@@ -281,7 +281,7 @@ export function updateBuildingStateRig(
     }
   }
 
-  const holoOp = constructing && !stageModel ? hologramOpacity(rig.faction, constructProgress) : 0;
+  const holoOp = constructing ? hologramOpacity(rig.faction, constructProgress) : 0;
   if (rig.holo) {
     rig.holo.visible = holoOp > 0.03;
     for (const mat of rig.holoMats) {
@@ -366,7 +366,7 @@ export function updateBuildingStateRig(
   }
 
   const severity = damaged ? 1 - hpRatio / 0.72 : 0;
-  rig.damageFx.visible = damaged && !rig.stageModels.damaged?.visible;
+  rig.damageFx.visible = damaged && !stageModel;
   const scorch = rig.damageFx.userData.scorch as THREE.Mesh | undefined;
   if (scorch) {
     (scorch.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.45 + severity * 0.4 : 0;

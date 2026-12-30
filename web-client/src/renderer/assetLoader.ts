@@ -3,7 +3,6 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   ALL_FACTIONS,
   BUILDING_MODEL_PATHS,
-  BUILDING_RUIN_MODEL_PATHS,
   FACTION_BUILDING_KEYS,
   FACTION_HARVEST_KEYS,
   FACTION_UNIT_KINDS,
@@ -953,7 +952,7 @@ export class AssetLoader {
 
   private async loadRuinModel(key: string): Promise<void> {
     if (this.ruinPrefabs.has(key)) return;
-    const url = stateMeshPath(key, 'ruin') ?? BUILDING_RUIN_MODEL_PATHS[key];
+    const url = stateMeshPath(key, 'ruin');
     if (!url) return;
     const scene = await this.loadOptionalStageModel(url);
     if (scene) this.ruinPrefabs.set(key, scene);
