@@ -28,9 +28,9 @@ namespace StarSim
         // Fit each GLB's horizontal extent to the same target width the web client uses.
         private static readonly float[] UnitVisualScale =
         {
-            1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.464f,
+            1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.391f,
             0.546f, 1.359f, 0.653f, 0.580f, 0.823f, 0.728f,
-            0.702f, 1.134f, 1.335f, 0.656f, 1.125f, 0.853f,
+            0.620f, 1.051f, 1.335f, 0.569f, 0.867f, 0.439f,
         };
 
         private const float TickSec = 1f / 60f;
