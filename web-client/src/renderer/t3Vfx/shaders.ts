@@ -26,7 +26,7 @@ export function createHexDomeMaterial(fill: THREE.Color, edge: THREE.Color): THR
       uOpacity: { value: 1 },
       uFill: { value: fill },
       uEdge: { value: edge },
-      uScale: { value: 1.28 },
+      uScale: { value: 2.55 },
     },
     vertexShader: VERT_WORLD,
     fragmentShader: /* glsl */ `
@@ -64,10 +64,10 @@ export function createHexDomeMaterial(fill: THREE.Color, edge: THREE.Color): THR
         float inner = 1.0 - smoothstep(0.0, 0.40, hg.z);
         float pulse = 0.92 + 0.08 * sin(uTime * 3.4 + vWorldPos.y * 2.0);
         float scan = 0.5 + 0.5 * sin(vWorldPos.y * 9.0 - uTime * 4.2);
-        vec3 col = uFill * (0.08 + fres * 0.42 + inner * 0.04) * pulse;
-        col += uEdge * edge * (1.15 + scan * 0.18);
-        col += vec3(0.45, 0.82, 1.0) * fres * 0.12;
-        float alpha = uOpacity * (0.04 + fres * 0.26 + edge * 0.70);
+        vec3 col = uFill * (0.06 + fres * 0.38 + inner * 0.03) * pulse;
+        col += uEdge * edge * (1.25 + scan * 0.16);
+        col += vec3(0.42, 0.88, 1.0) * fres * 0.16;
+        float alpha = uOpacity * (0.035 + fres * 0.28 + edge * 0.78);
         if (vWorldPos.y < 0.02) alpha *= 0.15;
         gl_FragColor = vec4(col, alpha);
       }
@@ -118,8 +118,8 @@ export function createFaradayDomeMaterial(): THREE.ShaderMaterial {
         float crawl = 0.55 + 0.45 * sin(uTime * 11.0 + n1 * 12.0);
         vec3 amber = vec3(1.0, 0.62, 0.18);
         vec3 hot = vec3(1.0, 0.92, 0.62);
-        vec3 col = amber * (0.08 + fres * 0.36) + hot * veins * crawl * 0.72;
-        float alpha = uOpacity * (0.04 + fres * 0.20 + veins * 0.52);
+        vec3 col = amber * (0.10 + fres * 0.48) + hot * veins * crawl * 0.95;
+        float alpha = uOpacity * (0.05 + fres * 0.26 + veins * 0.62);
         if (vWorldPos.y < 0.02) alpha *= 0.2;
         gl_FragColor = vec4(col, alpha);
       }
@@ -165,7 +165,7 @@ export function createBeamMaterial(core: boolean): THREE.ShaderMaterial {
         float flicker = 0.88 + 0.12 * sin(uTime * 38.0 + vUv.y * 22.0);
         float jag = 0.08 * sin(vUv.y * 46.0 + uTime * 27.0) * (1.0 - uCore);
         float body = smoothstep(1.0, 0.12 + jag, lat);
-        vec3 col = mix(uColor, vec3(0.82, 0.98, 1.0), core * 0.55) * flicker;
+        vec3 col = mix(uColor, vec3(0.72, 0.96, 1.0), core * 0.42) * flicker;
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.4);
         col += uColor * fres * 0.35;
         float alpha = uOpacity * body * (uCore > 0.5 ? 0.98 : 0.62);
@@ -251,9 +251,9 @@ export function createRingBandMaterial(color: THREE.Color, gold: boolean): THREE
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
-        float band = smoothstep(0.08, 0.0, abs(r - 0.78));
-        float glow = exp(-pow((r - 0.78) * 9.0, 2.0));
-        float ticks = 0.55 + 0.45 * sin(atan(p.y, p.x) * 24.0 + uTime * 2.0);
+        float band = smoothstep(0.07, 0.0, abs(r - 0.8));
+        float glow = exp(-pow((r - 0.8) * 10.0, 2.0));
+        float ticks = 0.82 + 0.18 * sin(atan(p.y, p.x) * 18.0 + uTime * 1.4);
         vec3 gold = vec3(1.0, 0.82, 0.38);
         vec3 col = mix(uColor, gold, uGold) * (band * 1.4 + glow * 0.7) * ticks;
         float alpha = uOpacity * (band * 0.95 + glow * 0.45);
@@ -298,8 +298,8 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
           vec2 dir = vec2(cos(a + wobble), sin(a + wobble));
           float d = abs(dot(p, vec2(-dir.y, dir.x)));
           float along = dot(p, dir);
-          float width = mix(0.055, 0.012, clamp(along, 0.0, 1.0));
-          veins += smoothstep(width, 0.0, d) * smoothstep(0.04, 0.16, along) * smoothstep(0.98, 0.42, along);
+          float width = mix(0.085, 0.018, clamp(along, 0.0, 1.0));
+          veins += smoothstep(width, 0.0, d) * smoothstep(0.03, 0.14, along) * smoothstep(0.99, 0.38, along);
           float branchA = a + 0.42;
           vec2 bdir = vec2(cos(branchA), sin(branchA));
           vec2 origin = dir * 0.38;
@@ -350,8 +350,8 @@ export function createChoirRingMaterial(inner: boolean): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float wave = 0.5 + 0.5 * sin(ang * 9.0 - uTime * 3.4);
-        float band = smoothstep(0.07, 0.0, abs(r - 0.82));
-        float glow = exp(-pow((r - 0.82) * 8.0, 2.0));
+        float band = smoothstep(0.038, 0.0, abs(r - 0.84));
+        float glow = exp(-pow((r - 0.84) * 13.0, 2.0));
         vec3 cyan = vec3(0.35, 0.95, 1.0);
         vec3 mag = vec3(0.95, 0.32, 0.95);
         vec3 col = mix(mag, cyan, uInner) * (band * 1.35 + glow * 0.65) * (0.7 + wave * 0.4);
@@ -441,6 +441,81 @@ export function createBladeMaterial(): THREE.ShaderMaterial {
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.5);
         col += vec3(0.55, 0.95, 1.0) * fres * 0.4;
         float alpha = uOpacity * edge * 0.78;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createPlasmaGlobMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: VERT_WORLD,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 n = normalize(vNormalW);
+        float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 1.6);
+        float pulse = 0.85 + 0.15 * sin(uTime * 14.0 + vWorldPos.x * 6.0);
+        vec3 core = vec3(1.0, 0.72, 0.95);
+        vec3 rim = vec3(0.95, 0.22, 0.82);
+        vec3 col = mix(rim, core, 0.55 + fres * 0.45) * pulse;
+        float alpha = uOpacity * (0.55 + fres * 0.4);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+export function createTendrilTubeMaterial(magenta: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+      uMagenta: { value: magenta ? 1 : 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - world.xyz);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uMagenta;
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        float along = vUv.y;
+        float taper = smoothstep(0.0, 0.08, along) * smoothstep(1.0, 0.72, along);
+        float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.4);
+        float pulse = 0.8 + 0.2 * sin(uTime * 6.0 + along * 10.0);
+        vec3 mag = vec3(1.0, 0.28, 0.85);
+        vec3 cyan = vec3(0.28, 0.95, 0.95);
+        vec3 col = mix(cyan, mag, uMagenta) * (0.7 + fres * 0.6) * pulse;
+        col += vec3(1.0, 0.85, 1.0) * fres * 0.25;
+        float alpha = uOpacity * taper * (0.55 + fres * 0.4);
         gl_FragColor = vec4(col, alpha);
       }
     `,

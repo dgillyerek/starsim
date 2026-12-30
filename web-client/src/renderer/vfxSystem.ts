@@ -73,6 +73,10 @@ export class VfxSystem {
     this.t3.syncZones(zoneData, zoneCount, stride, elapsedSec);
   }
 
+  syncT3Projectiles(projData: Float32Array, projCount: number, alpha: number): void {
+    this.t3.syncProjectiles(projData, projCount, alpha);
+  }
+
   private getVfxGlowTex(): THREE.CanvasTexture { return this.textures.getVfxGlowTex(); }
   private getVfxRingTex(): THREE.CanvasTexture { return this.textures.getVfxRingTex(); }
   private getVfxScorchTex(): THREE.CanvasTexture { return this.textures.getVfxScorchTex(); }
