@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TrainBayStyle, UnitConstructionRig } from '../constructionVfx';
+import type { BuildingStateRig, BuildingStateSnapshot } from '../buildingStates';
 
 export interface RenderedResourceInfo {
   id: number;
@@ -398,4 +399,6 @@ export interface BuildingVisual {
   pitBlend?: number;
   pitHoldKind?: number;
   pitHoldProgress?: number;
+  stateRig?: BuildingStateRig;
+  lastSnapshot?: BuildingStateSnapshot;
 }

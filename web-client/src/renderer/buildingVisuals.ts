@@ -53,6 +53,12 @@ import {
   updateSingularityForgeRigs as runSingularityForgeRigs,
   updateVanguardGantryRig as runVanguardGantryRig,
 } from './buildingRigs';
+import {
+  attachBuildingStateRig,
+  BuildingRuinManager,
+  disposeBuildingStateRig,
+  updateBuildingStateRig,
+} from '../buildingStates';
 
 export class BuildingManager {
   readonly buildingGroup = new THREE.Group();
@@ -64,6 +70,7 @@ export class BuildingManager {
   private readonly hpBars: HpBarManager;
   private readonly quadGeo = new THREE.PlaneGeometry(2, 2);
   private readonly worldToScreenFn: (wx: number, wy: number, wz: number) => { x: number; y: number; visible: boolean };
+  private readonly ruins: BuildingRuinManager;
 
   constructor(
     scene: THREE.Scene,
@@ -79,6 +86,7 @@ export class BuildingManager {
     this.hpBars = hpBars;
     this.worldToScreenFn = worldToScreen;
     scene.add(this.buildingGroup);
+    this.ruins = new BuildingRuinManager(scene);
   }
 
   private get buildingPrefabs(): Map<string, THREE.Group> { return this.assets.buildingPrefabs; }
@@ -380,7 +388,12 @@ export class BuildingManager {
     forgeRig?: AxiomForgeRig;
     damageSmoke?: THREE.Sprite;
     damageEmber?: THREE.Sprite;
+    stateRig?: BuildingVisual['stateRig'];
   }): void {
+    if (vis.stateRig) {
+      disposeBuildingStateRig(vis.stateRig);
+      vis.stateRig = undefined;
+    }
     if (vis.gantryRig) {
       for (const arm of vis.gantryRig.arms) {
         (arm.flash.material as THREE.SpriteMaterial).dispose();
@@ -423,7 +436,7 @@ export class BuildingManager {
   }
 
 
-  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): { root: THREE.Group; spin?: THREE.Object3D; orb?: THREE.Object3D; orbBaseY?: number; gimbalOuter?: THREE.Object3D; gimbalInner?: THREE.Object3D; gantryRig?: VanguardGantryBuildingRig; forgeRig?: AxiomForgeRig; polypRig?: GestationPolypRig; baseRing: THREE.Mesh; footprint: THREE.Mesh; scaffold: THREE.Mesh; damageSmoke: THREE.Sprite; damageEmber: THREE.Sprite; team: number; kind: number; faction: number; pitBlend?: number } {
+  private createBuildingVisual(team: number, faction: number, kind: number, radius: number): BuildingVisual {
     const root = new THREE.Group();
     let spin: THREE.Object3D | undefined;
     let orb: THREE.Object3D | undefined;
@@ -715,6 +728,7 @@ export class BuildingManager {
           polypRig = { mawPivot, dilateBlend: 0 };
         }
       }
+      model.name = 'buildingModel';
       root.add(model);
     }
 
@@ -807,6 +821,9 @@ export class BuildingManager {
     damageEmber.visible = false;
     root.add(damageEmber);
 
+    const modelRoot = root.getObjectByName('buildingModel') ?? null;
+    const stateRig = attachBuildingStateRig(root, modelRoot, faction, kind, radius);
+
     this.buildingGroup.add(root);
     return {
       root,
@@ -827,6 +844,7 @@ export class BuildingManager {
       kind,
       faction,
       pitBlend: kind === BuildingKind.ChrysalisPit ? 0 : undefined,
+      stateRig,
     };
   }
 
@@ -1018,13 +1036,12 @@ export class BuildingManager {
         this.buildingVisuals.set(id, vis);
       }
       vis.root.position.set(x, z, y);
+      vis.root.scale.set(1, 1, 1);
       vis.baseRing.visible = selectedBuildingId === id;
       const constructing = constructProgress < 0.999;
-      vis.scaffold.visible = constructing;
-      const rise = constructing ? 0.28 + 0.72 * constructProgress : 1;
-      vis.root.scale.set(1, rise, 1);
-      vis.scaffold.scale.set(radius * 1.15, Math.max(0.35, rise * 1.6), radius * 1.15);
-      (vis.scaffold.material as THREE.MeshBasicMaterial).opacity = constructing ? 0.28 + 0.2 * (1 - constructProgress) : 0;
+      vis.scaffold.visible = false;
+      vis.damageSmoke.visible = false;
+      vis.damageEmber.visible = false;
       if (vis.footprint.visible) {
         (vis.footprint.material as THREE.MeshBasicMaterial).opacity = constructing
           ? 0.55 + 0.3 * constructProgress
@@ -1032,16 +1049,20 @@ export class BuildingManager {
             ? 0.72 + Math.sin(elapsedSec * 2.4 + id) * 0.08
             : 0.88;
       }
-      const damaged = !constructing && hpRatio < 0.72;
-      vis.damageSmoke.visible = damaged;
-      vis.damageEmber.visible = damaged;
-      if (damaged) {
-        const severity = 1 - hpRatio / 0.72;
-        const pulse = 0.55 + Math.sin(elapsedSec * 7.5 + id) * 0.18;
-        vis.damageSmoke.material.opacity = 0.22 + severity * 0.38;
-        vis.damageEmber.material.opacity = (0.28 + severity * 0.5) * pulse;
-        vis.damageSmoke.position.y = radius * 0.5 + Math.sin(elapsedSec * 1.8 + id) * 0.08;
-        vis.damageSmoke.scale.setScalar(radius * (0.62 + severity * 0.28));
+      vis.lastSnapshot = {
+        id,
+        team,
+        faction,
+        kind,
+        x,
+        y,
+        z,
+        radius,
+        constructProgress,
+        hpRatio,
+      };
+      if (vis.stateRig) {
+        updateBuildingStateRig(vis.stateRig, constructProgress, hpRatio, elapsedSec, z);
       }
       this.syncBuildingTrainPreview(
         vis,
@@ -1122,10 +1143,17 @@ export class BuildingManager {
 
     for (const [id, vis] of this.buildingVisuals.entries()) {
       if (!alive.has(id)) {
+        const snap = vis.lastSnapshot;
+        if (snap) {
+          const key = buildingModelKey(snap.faction, snap.kind);
+          const prefab = key ? this.buildingPrefabs.get(key) : undefined;
+          this.ruins.spawn(snap, prefab);
+        }
         this.disposeBuildingVisual(vis);
         this.buildingVisuals.delete(id);
       }
     }
+    this.ruins.update(dt, elapsedSec);
   }
 
 
@@ -1136,5 +1164,6 @@ export class BuildingManager {
     }
     this.buildingVisuals.clear();
     this.lastBuildings.clear();
+    this.ruins.clear();
   }
 }

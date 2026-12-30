@@ -1,0 +1,374 @@
+import * as THREE from 'three';
+import { Faction } from '../simBridge';
+import { BUILDING_GLB_HEIGHT, buildingModelKey } from '../renderer/config';
+import type { BuildingStatePhase, BuildingStateRig, ClonedMatRecord } from './types';
+import { createBuildingHologramShader } from './shaders';
+import { buildDamageFx, buildFactionKit } from './kits';
+import { smoothstep } from './shared';
+
+const CHAR_VANGUARD = new THREE.Color(0x2a241c);
+const CHAR_AXIOM = new THREE.Color(0x1a1c22);
+const CHAR_XENOVIR = new THREE.Color(0x241820);
+
+function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
+  const records: ClonedMatRecord[] = [];
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const src = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const cloned = src.map((m) => {
+      const cm = m.clone();
+      const rec: ClonedMatRecord = { mat: cm };
+      const std = cm as THREE.MeshStandardMaterial;
+      if (std.color) rec.color = std.color.clone();
+      if (std.emissive) rec.emissive = std.emissive.clone();
+      if (typeof std.emissiveIntensity === 'number') rec.emissiveIntensity = std.emissiveIntensity;
+      rec.opacity = cm.opacity;
+      if (typeof std.roughness === 'number') rec.roughness = std.roughness;
+      if (typeof std.metalness === 'number') rec.metalness = std.metalness;
+      records.push(rec);
+      return cm;
+    });
+    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
+  });
+  return records;
+}
+
+function applyClip(records: ClonedMatRecord[], plane: THREE.Plane | null): void {
+  for (const rec of records) {
+    rec.mat.clippingPlanes = plane ? [plane] : [];
+    rec.mat.clipShadows = Boolean(plane);
+    rec.mat.needsUpdate = true;
+  }
+}
+
+function applyChar(records: ClonedMatRecord[], faction: number, amount: number): void {
+  const charCol = faction === Faction.Axiom ? CHAR_AXIOM : faction === Faction.Xenovir ? CHAR_XENOVIR : CHAR_VANGUARD;
+  for (const rec of records) {
+    const mat = rec.mat as THREE.MeshStandardMaterial;
+    if (mat.color) {
+      const base = rec.color ?? new THREE.Color(1, 1, 1);
+      mat.color.setRGB(
+        Math.max(0.08, base.r * (1 - amount * 0.72)),
+        Math.max(0.07, base.g * (1 - amount * 0.76)),
+        Math.max(0.06, base.b * (1 - amount * 0.8)),
+      );
+      mat.color.lerp(charCol, amount * 0.35);
+    }
+    if (rec.emissive && mat.emissive) {
+      mat.emissive.copy(rec.emissive).multiplyScalar(1 - amount * 0.62);
+      if (amount > 0.28 && faction !== Faction.Axiom) {
+        mat.emissive.lerp(new THREE.Color(faction === Faction.Xenovir ? 0x1a4038 : 0x6a2208), (amount - 0.28) * 0.45);
+      }
+    }
+    if (typeof rec.emissiveIntensity === 'number' && typeof mat.emissiveIntensity === 'number') {
+      mat.emissiveIntensity = rec.emissiveIntensity * (1 - amount * 0.5);
+    }
+    if (typeof rec.roughness === 'number' && typeof mat.roughness === 'number') {
+      mat.roughness = Math.min(1, rec.roughness + amount * 0.32);
+    }
+  }
+}
+
+function buildingHeight(faction: number, kind: number, radius: number): number {
+  const key = buildingModelKey(faction, kind);
+  const glbH = key ? BUILDING_GLB_HEIGHT[key] : undefined;
+  return (glbH ?? 1.1) * radius;
+}
+
+function constructionReveal(faction: number, progress: number): number {
+  if (faction === Faction.Vanguard) {
+    if (progress < 0.58) return 0;
+    return smoothstep(0.58, 0.97, progress);
+  }
+  if (faction === Faction.Axiom) {
+    return 0.18 + 0.82 * smoothstep(0.22, 0.97, progress);
+  }
+  return 0.16 + 0.84 * smoothstep(0.04, 0.97, progress);
+}
+
+function hologramOpacity(faction: number, progress: number): number {
+  if (faction === Faction.Vanguard) {
+    const fadeIn = smoothstep(0.18, 0.30, progress);
+    const fadeOut = 1 - smoothstep(0.80, 0.97, progress);
+    return fadeIn * fadeOut;
+  }
+  if (faction === Faction.Axiom) {
+    const fadeOut = 1 - smoothstep(0.58, 0.97, progress);
+    return 0.95 * fadeOut;
+  }
+  return 0;
+}
+
+function kitOpacityStage(faction: number, progress: number): { foundation: number; assembly: number } {
+  if (faction === Faction.Vanguard) {
+    return {
+      foundation: 1 - smoothstep(0.88, 1.0, progress),
+      assembly: smoothstep(0.18, 0.30, progress) * (1 - smoothstep(0.86, 0.98, progress)),
+    };
+  }
+  if (faction === Faction.Axiom) {
+    return {
+      foundation: 1 - smoothstep(0.55, 0.92, progress),
+      assembly: 1 - smoothstep(0.80, 0.98, progress),
+    };
+  }
+  return {
+    foundation: 1 - smoothstep(0.42, 0.88, progress),
+    assembly: smoothstep(0.18, 0.36, progress) * (1 - smoothstep(0.78, 0.96, progress)),
+  };
+}
+
+export function attachBuildingStateRig(
+  root: THREE.Group,
+  model: THREE.Object3D | null,
+  faction: number,
+  kind: number,
+  radius: number,
+): BuildingStateRig {
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+  const holoClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const cloned = model ? cloneOwnedMaterials(model) : [];
+  const ownedMats: THREE.Material[] = cloned.map((c) => c.mat);
+
+  let holo: THREE.Object3D | null = null;
+  const holoMats: THREE.ShaderMaterial[] = [];
+  if (model) {
+    holo = model.clone(true);
+    holo.name = 'buildingHologram';
+    const shader = createBuildingHologramShader(faction);
+    shader.clippingPlanes = [holoClipPlane];
+    holoMats.push(shader);
+    ownedMats.push(shader);
+    holo.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.material = shader;
+    });
+    holo.visible = false;
+    root.add(holo);
+  }
+
+  const kit = buildFactionKit(faction, kind, radius);
+  root.add(kit.group);
+  const damage = buildDamageFx(faction, radius);
+  root.add(damage.group);
+
+  return {
+    root,
+    faction,
+    kind,
+    radius,
+    model,
+    holo,
+    kit: kit.group,
+    damageFx: damage.group,
+    clipPlane,
+    holoClipPlane,
+    ownedMats,
+    cloned,
+    holoMats,
+    weldArms: kit.weldArms,
+    nanites: kit.nanites,
+    sparks: kit.sparks,
+    flames: damage.flames,
+    smokes: damage.smokes,
+    drips: damage.drips,
+    workLights: kit.workLights,
+    lastPhase: 'complete',
+  };
+}
+
+export function updateBuildingStateRig(
+  rig: BuildingStateRig,
+  constructProgress: number,
+  hpRatio: number,
+  elapsedSec: number,
+  worldY: number,
+): void {
+  const constructing = constructProgress < 0.999;
+  const damaged = !constructing && hpRatio < 0.72;
+  const phase: BuildingStatePhase = constructing ? 'constructing' : damaged ? 'damaged' : 'complete';
+  rig.lastPhase = phase;
+
+  const height = buildingHeight(rig.faction, rig.kind, rig.radius);
+  const reveal = constructing ? constructionReveal(rig.faction, constructProgress) : 1;
+  const clipY = worldY + Math.max(0.02, height * reveal);
+  rig.clipPlane.constant = clipY;
+  rig.holoClipPlane.constant = -(worldY + height * Math.max(reveal, 0.12));
+
+  if (rig.model) {
+    const showSolid = !constructing || reveal > 0.02;
+    rig.model.visible = showSolid;
+    applyClip(rig.cloned, constructing && reveal < 0.995 ? rig.clipPlane : null);
+    const charAmt = damaged ? Math.min(1, smoothstep(0.72, 0.12, hpRatio) * 1.15) : 0;
+    applyChar(rig.cloned, rig.faction, charAmt);
+    if (damaged) {
+      rig.model.rotation.z = (rig.faction === Faction.Axiom ? 0.07 : 0.03) * (1 - hpRatio);
+      if (rig.faction === Faction.Xenovir) {
+        rig.model.traverse((obj) => {
+          const n = obj.name.toLowerCase();
+          if (n.includes('sac') || n.includes('membrane') || n.includes('embryo')) {
+            obj.scale.setScalar(0.62 + hpRatio * 0.28);
+          }
+        });
+      }
+    } else {
+      rig.model.rotation.z = 0;
+    }
+  }
+
+  const holoOp = constructing ? hologramOpacity(rig.faction, constructProgress) : 0;
+  if (rig.holo) {
+    rig.holo.visible = holoOp > 0.03;
+    for (const mat of rig.holoMats) {
+      mat.uniforms.uTime.value = elapsedSec;
+      mat.uniforms.uOpacity.value = holoOp;
+      mat.uniforms.uReveal.value = 1;
+      mat.uniforms.uMinY.value = worldY;
+      mat.uniforms.uMaxY.value = worldY + height;
+      if (rig.faction === Faction.Axiom && reveal > 0.22) {
+        rig.holoClipPlane.constant = -(worldY + height * Math.max(0.12, reveal - 0.08));
+        mat.clippingPlanes = [rig.holoClipPlane];
+      } else {
+        mat.clippingPlanes = [];
+      }
+    }
+  }
+
+  const stages = kitOpacityStage(rig.faction, constructing ? constructProgress : 1);
+  rig.kit.visible = constructing;
+  if (constructing) {
+    rig.kit.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.material && !Array.isArray(mesh.material)) {
+        const mat = mesh.material as THREE.Material & { opacity?: number; transparent?: boolean };
+        if (mat.transparent) mat.opacity = Math.max(mat.opacity ?? 1, 0.2);
+      }
+    });
+    rig.kit.scale.setScalar(0.92 + 0.08 * stages.foundation);
+    const assemblyOn = stages.assembly > 0.05;
+    for (const child of rig.kit.children) {
+      if (child.userData.stage === 'assembly') child.visible = assemblyOn;
+      if (child.userData.stage === 'foundation') {
+        child.visible = rig.faction !== Faction.Xenovir || constructProgress < 0.42;
+      }
+      if (child.userData.stage === 'growth') {
+        child.visible = constructProgress > 0.22 && constructProgress < 0.82;
+      }
+    }
+    for (const arm of rig.weldArms) {
+      arm.visible = assemblyOn;
+      const shoulder = arm.userData.shoulder as THREE.Group | undefined;
+      const elbow = arm.userData.elbow as THREE.Group | undefined;
+      const flash = arm.userData.flash as THREE.Sprite | undefined;
+      if (shoulder) shoulder.rotation.z = Math.sin(elapsedSec * 2.4 + arm.position.x) * 0.35;
+      if (elbow) elbow.rotation.z = -0.55 + Math.sin(elapsedSec * 3.1 + arm.position.z) * 0.28;
+      if (flash) {
+        flash.visible = assemblyOn;
+        flash.material.opacity = assemblyOn ? 0.35 + Math.abs(Math.sin(elapsedSec * 14 + arm.position.x)) * 0.6 : 0;
+      }
+    }
+    for (let i = 0; i < rig.nanites.length; i++) {
+      const d = rig.nanites[i];
+      d.visible = assemblyOn || constructProgress < 0.8;
+      const a = elapsedSec * (0.7 + i * 0.13) + i * 1.3;
+      const rr = rig.radius * (0.42 + 0.18 * Math.sin(elapsedSec * 1.4 + i));
+      d.position.set(Math.cos(a) * rr, rig.radius * (0.28 + constructProgress * 0.7 + 0.08 * Math.sin(a * 2)), Math.sin(a) * rr);
+      d.rotation.y = a;
+    }
+    for (let i = 0; i < rig.sparks.length; i++) {
+      const sp = rig.sparks[i];
+      const on = rig.faction === Faction.Xenovir ? constructProgress > 0.05 : assemblyOn;
+      sp.visible = on;
+      const pulse = 0.25 + Math.abs(Math.sin(elapsedSec * 9 + i * 1.7)) * 0.7;
+      sp.material.opacity = on ? pulse : 0;
+      if (rig.faction === Faction.Xenovir) {
+        const a = elapsedSec * 0.6 + i;
+        sp.position.set(Math.cos(a) * rig.radius * 0.4, rig.radius * (0.35 + constructProgress * 0.6), Math.sin(a * 1.3) * rig.radius * 0.35);
+      }
+    }
+    for (const light of rig.workLights) {
+      light.intensity = 0.35 + stages.assembly * 0.55;
+    }
+    if (rig.faction === Faction.Xenovir) {
+      for (const child of rig.kit.children) {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh && mesh.material && (mesh.material as THREE.ShaderMaterial).uniforms?.uTime) {
+          (mesh.material as THREE.ShaderMaterial).uniforms.uTime.value = elapsedSec;
+          (mesh.material as THREE.ShaderMaterial).uniforms.uOpacity.value = stages.foundation;
+        }
+      }
+    }
+  }
+
+  const severity = damaged ? 1 - hpRatio / 0.72 : 0;
+  rig.damageFx.visible = damaged;
+  const scorch = rig.damageFx.userData.scorch as THREE.Mesh | undefined;
+  if (scorch) {
+    (scorch.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.45 + severity * 0.4 : 0;
+  }
+  const scorchMarks = rig.damageFx.userData.scorchMarks as THREE.Sprite[] | undefined;
+  if (scorchMarks) {
+    for (const mark of scorchMarks) {
+      mark.visible = damaged;
+      mark.material.opacity = damaged ? 0.4 + severity * 0.35 : 0;
+    }
+  }
+  const slimePool = rig.damageFx.userData.slimePool as THREE.Mesh | undefined;
+  if (slimePool) {
+    (slimePool.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.28 + severity * 0.4 : 0;
+  }
+  for (let i = 0; i < rig.flames.length; i++) {
+    const fl = rig.flames[i];
+    const on = damaged && (severity > 0.12 || i < 2);
+    fl.visible = on;
+    const pulse = 0.55 + Math.sin(elapsedSec * (8 + i) + i) * 0.22;
+    fl.material.opacity = on ? (0.55 + severity * 0.4) * pulse : 0;
+    fl.scale.setScalar(rig.radius * (0.34 + severity * 0.22) * (0.9 + pulse * 0.15));
+    fl.position.y = rig.radius * (0.32 + i * 0.11) + Math.sin(elapsedSec * 5 + i) * 0.04;
+  }
+  for (let i = 0; i < rig.smokes.length; i++) {
+    const sm = rig.smokes[i];
+    sm.visible = damaged;
+    sm.material.opacity = damaged ? 0.32 + severity * 0.38 : 0;
+    sm.position.y = rig.radius * (0.78 + i * 0.16) + ((elapsedSec * 0.18 + i * 0.2) % 0.45);
+    sm.scale.setScalar(rig.radius * (0.62 + severity * 0.32 + i * 0.07));
+  }
+  for (let i = 0; i < rig.drips.length; i++) {
+    const drip = rig.drips[i];
+    drip.visible = damaged;
+    (drip.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.35 + severity * 0.3 : 0;
+    drip.position.y = rig.radius * 0.18 + Math.sin(elapsedSec * 1.6 + i) * 0.03;
+  }
+}
+
+export function disposeBuildingStateRig(rig: BuildingStateRig): void {
+  applyClip(rig.cloned, null);
+  for (const mat of rig.ownedMats) mat.dispose();
+  rig.ownedMats.length = 0;
+  rig.kit.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) m?.dispose();
+    }
+    const spr = obj as THREE.Sprite;
+    if (spr.isSprite) spr.material.dispose();
+    const light = obj as THREE.PointLight;
+    if (light.isPointLight) light.dispose();
+  });
+  rig.damageFx.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) m?.dispose();
+    }
+    const spr = obj as THREE.Sprite;
+    if (spr.isSprite) spr.material.dispose();
+  });
+}
