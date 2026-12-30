@@ -1,4 +1,6 @@
 import './style.css';
+import './ui/hudChrome.css';
+import './ui/mainMenu.css';
 import { SoundEngine } from './audio';
 import { MapModEditor } from './editor';
 import { HudController } from './hud';
@@ -8,6 +10,7 @@ import { TacticalMinimap } from './minimap';
 import { RtsRenderer } from './renderer/RtsRenderer';
 import type { AssetLoadTick } from './renderer/types';
 import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
+import { MainMenu } from './ui/mainMenu';
 
 const TICK_SEC = 1 / 60;
 const loadingScreen = new LoadingScreen();
@@ -62,7 +65,8 @@ async function bootstrap(): Promise<void> {
   await assetsPromise;
   const audio = new SoundEngine();
 
-  let paused = false;
+  let paused = true;
+  let matchStarted = false;
   let simSpeed = 1.0;
   let alwaysShowHp = false;
   let accumulator = 0;
@@ -163,6 +167,18 @@ async function bootstrap(): Promise<void> {
       await loadingScreen.hide();
       sceneReady = true;
     }
+  };
+
+  const startMatch = async (pf: number, ef: number) => {
+    playerFaction = pf;
+    enemyFaction = ef;
+    hud.setMatchupSelectors(pf, ef);
+    await loadMatchup(pf, ef);
+    matchStarted = true;
+    paused = false;
+    hud.setPaused(false);
+    hudRoot.classList.remove('is-prematch');
+    menu.hide();
   };
 
   const togglePause = () => {
@@ -368,8 +384,28 @@ async function bootstrap(): Promise<void> {
     renderer.resize(window.innerWidth, window.innerHeight);
   });
 
+  // Preserve existing query-string labs; the menu never rewrites location.search.
+  void new URLSearchParams(window.location.search);
+
+  const menu = new MainMenu({
+    onDeploy: (setup) => {
+      void startMatch(setup.playerFaction, setup.enemyFaction);
+    },
+    onOpenEditor: () => {
+      window.setTimeout(() => editor.toggle(true), 50);
+    },
+  });
+  window.addEventListener('starsim-menu-mute', ((e: CustomEvent<boolean>) => {
+    audio.setMuted(Boolean(e.detail));
+    hud.setMuted(audio.isMuted());
+    menu.setMuted(audio.isMuted());
+  }) as EventListener);
+
   loadingScreen.setProgress(0.90, 'Compiling scene');
   await loadMatchup(playerFaction, enemyFaction);
+  paused = true;
+  hud.setPaused(true);
+  menu.show();
   void renderer.warmUnusedFactions([playerFaction, enemyFaction]).catch((err) => {
     console.warn('Background faction asset warmup failed', err);
   });
@@ -384,6 +420,31 @@ async function bootstrap(): Promise<void> {
     prevTime = now;
 
     if (!sceneReady) return;
+
+    if (!matchStarted) {
+      renderer.renderFrame(
+        sim.getUnitsView().data,
+        sim.getUnitsView().count,
+        sim.getProjectilesView().data,
+        sim.getProjectilesView().count,
+        sim.getZonesView().data,
+        sim.getZonesView().count,
+        sim.getLinksView().data,
+        sim.getLinksView().count,
+        sim.getResourcesView().data,
+        sim.getResourcesView().count,
+        sim.getBuildingsView().data,
+        sim.getBuildingsView().count,
+        input.selectedIds,
+        1,
+        frameDt,
+        now / 1000,
+        input.selectedBuildingId,
+        sim.getOrderQueueView().data,
+        sim.getOrderQueueView().count,
+      );
+      return;
+    }
 
     input.updateCameraPan(frameDt);
 

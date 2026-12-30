@@ -20,25 +20,58 @@
         inset: 0;
         z-index: 200;
         display: flex;
-        align-items: center;
-        justify-content: center;
-        background:
-          radial-gradient(1200px 700px at 50% 18%, rgba(48, 92, 168, 0.22), transparent 58%),
-          radial-gradient(900px 520px at 80% 90%, rgba(18, 48, 86, 0.35), transparent 55%),
-          #070b14;
+        align-items: flex-end;
+        justify-content: flex-start;
+        background: #070b14;
         color: #e6eefc;
         font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
         transition: opacity 400ms ease;
       }
+      #boot-art {
+        position: absolute;
+        inset: 0;
+        background: #070b14 center / cover no-repeat;
+        filter: saturate(1.05);
+      }
+      #boot-screen::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(4,8,14,0.18), rgba(4,8,14,0.72) 72%, rgba(4,8,14,0.9));
+        pointer-events: none;
+      }
+      .boot-caption {
+        position: absolute;
+        left: 28px;
+        right: 28px;
+        bottom: 148px;
+        z-index: 1;
+        max-width: 720px;
+      }
+      .boot-caption h2 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: 0.12em;
+      }
+      .boot-caption p {
+        margin: 0;
+        color: #d5e2f8;
+        font-size: 14px;
+        line-height: 1.45;
+      }
       #boot-screen.is-done { opacity: 0; pointer-events: none; }
       #boot-screen.is-hidden { display: none; }
       .boot-panel, .boot-error {
+        position: relative;
+        z-index: 1;
         width: min(440px, calc(100vw - 40px));
-        padding: 28px 28px 24px;
-        border-radius: 14px;
+        margin: 0 0 28px 28px;
+        padding: 22px 22px 18px;
+        border-radius: 0;
+        clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
         background: rgba(10, 16, 28, 0.88);
-        border: 1px solid rgba(95, 134, 198, 0.32);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        border: 1px solid rgba(212, 175, 85, 0.45);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(70, 210, 255, 0.12);
       }
       .boot-kicker {
         font-size: 11px;
@@ -112,6 +145,11 @@
   </head>
   <body>
     <div id="boot-screen" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4" aria-label="Loading StarSim">
+      <div id="boot-art" aria-hidden="true"></div>
+      <div class="boot-caption">
+        <h2 id="boot-caption-title">The Quieting</h2>
+        <p id="boot-caption-body">In 72 hours Axiom executed The Quieting across Earth.</p>
+      </div>
       <div class="boot-panel" id="boot-panel">
         <div class="boot-kicker">SECTOR 09</div>
         <div class="boot-title">STARSIM</div>
@@ -134,8 +172,9 @@
       <canvas id="viewport"></canvas>
       <div id="selection-box"></div>
       <div id="hp-layer"></div>
-      <div id="hud"></div>
+      <div id="hud" class="is-prematch"></div>
     </div>
+    <div id="main-menu" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
