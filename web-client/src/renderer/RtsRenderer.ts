@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ArenaBounds, Faction, OBSTACLE_STRIDE } from '../simBridge';
+import { ArenaBounds, Faction, OBSTACLE_STRIDE, ZONE_STRIDE } from '../simBridge';
 import type {
   AssetLoadTick,
   RenderedBuildingInfo,
@@ -316,6 +316,7 @@ export class RtsRenderer {
     this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec, this.camera.quaternion);
 
     this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
+    this.vfx.syncT3Zones(zoneData, zoneCount, ZONE_STRIDE, elapsedSec);
     this.overlays.updateMeshLinkLines(linkData, linkCount);
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);

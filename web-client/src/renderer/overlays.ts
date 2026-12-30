@@ -272,11 +272,11 @@ export class OverlayManager {
         } else if (zkind === ZoneKind.FaradayAura) {
           mat.map = this.textures.getVfxHexTex();
           mat.color.setHex(0xd4893a);
-          mat.opacity = 0.30;
+          mat.opacity = 0.16;
         } else if (zkind === ZoneKind.SanctuaryAura) {
           mat.map = this.textures.getVfxHexTex();
           mat.color.setHex(0x62f4ff);
-          mat.opacity = 0.32;
+          mat.opacity = 0.14;
         } else {
           mat.map = this.textures.getVfxHexTex();
           mat.color.setHex(0x47f5ff);

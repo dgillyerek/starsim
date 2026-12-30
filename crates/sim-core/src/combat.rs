@@ -850,7 +850,9 @@ pub fn step_combat_and_orders(
                     tx: p.x,
                     ty: p.y,
                     radius: p.splash_radius,
-                    value: p.damage,
+                    // Encode shooter kind so the client can pick T3 splash VFX.
+                    // Values >= 1000 mean `1000 + UnitKind`; damage stays on HitImpact.
+                    value: Fx::from_int(1000 + p.kind as i32),
                 });
                 grid.query_radius(p.x, p.y, p.splash_radius.add(Fx::ONE), scratch_neighbors);
                 for &ti in scratch_neighbors.iter() {
