@@ -11,6 +11,7 @@ pub const UNIT_STRIDE: usize = 21;
 pub const PROJ_STRIDE: usize = 10;
 pub const EVENT_STRIDE: usize = 8;
 pub const OBSTACLE_STRIDE: usize = 4;
+pub const PROP_STRIDE: usize = 5;
 pub const ZONE_STRIDE: usize = 6;
 pub const LINK_STRIDE: usize = 7;
 pub const RESOURCE_STRIDE: usize = 8;
@@ -28,6 +29,7 @@ struct AbiState {
     proj_buf: Vec<f32>,
     event_buf: Vec<f32>,
     obstacle_buf: Vec<f32>,
+    prop_buf: Vec<f32>,
     zone_buf: Vec<f32>,
     link_buf: Vec<f32>,
     resource_buf: Vec<f32>,
@@ -55,6 +57,7 @@ impl AbiState {
             proj_buf: Vec::with_capacity(128 * PROJ_STRIDE),
             event_buf: Vec::with_capacity(256 * EVENT_STRIDE),
             obstacle_buf: Vec::with_capacity(16 * OBSTACLE_STRIDE),
+            prop_buf: Vec::with_capacity(32 * PROP_STRIDE),
             zone_buf: Vec::with_capacity(64 * ZONE_STRIDE),
             link_buf: Vec::with_capacity(128 * LINK_STRIDE),
             resource_buf: Vec::with_capacity(40 * RESOURCE_STRIDE),
@@ -113,6 +116,17 @@ impl AbiState {
             self.obstacle_buf.push(o.y.to_f32());
             self.obstacle_buf.push(o.radius.to_f32());
             self.obstacle_buf.push(o.height.to_f32());
+        }
+        self.prop_buf.clear();
+        for p in &self.sim.map.props {
+            let height = sim_core::props::prop_def(p.def_id)
+                .map(|d| d.extent_z.to_f32())
+                .unwrap_or(1.0);
+            self.prop_buf.push(p.def_id as f32);
+            self.prop_buf.push(p.x.to_f32());
+            self.prop_buf.push(p.y.to_f32());
+            self.prop_buf.push(Fx::angle_to_radians_f32(p.yaw));
+            self.prop_buf.push(height);
         }
     }
 
@@ -818,6 +832,7 @@ export_buf_getters! {
     sim_get_projectiles_ptr, sim_get_projectiles_count => proj_buf, PROJ_STRIDE;
     sim_get_events_ptr, sim_get_events_count => event_buf, EVENT_STRIDE;
     sim_get_obstacles_ptr, sim_get_obstacles_count => obstacle_buf, OBSTACLE_STRIDE;
+    sim_get_props_ptr, sim_get_props_count => prop_buf, PROP_STRIDE;
     sim_get_zones_ptr, sim_get_zones_count => zone_buf, ZONE_STRIDE;
     sim_get_links_ptr, sim_get_links_count => link_buf, LINK_STRIDE;
 }
@@ -943,6 +958,49 @@ pub extern "C" fn sim_set_map_cell(
 }
 
 #[no_mangle]
+pub extern "C" fn sim_place_prop(def_id: u32, x: f32, y: f32, yaw: f32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let angle = ((yaw / (std::f32::consts::PI * 2.0)) * 4096.0).round() as i32;
+        if st.sim
+            .place_prop(def_id as u16, Fx::from_f32(x), Fx::from_f32(y), angle)
+        {
+            st.sync_static_buffers();
+            1
+        } else {
+            0
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_remove_prop_at(x: f32, y: f32) -> i32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.sim.remove_prop_at(Fx::from_f32(x), Fx::from_f32(y)) {
+            st.sync_static_buffers();
+            1
+        } else {
+            0
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_prop_catalog_json_len() -> u32 {
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.catalog_json_buf = sim_core::props::prop_catalog_json().into_bytes();
+        st.catalog_json_buf.len() as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_prop_catalog_json_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().catalog_json_buf.as_ptr())
+}
+
+#[no_mangle]
 pub extern "C" fn sim_load_map_json(len: u32) -> i32 {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -955,6 +1013,7 @@ pub extern "C" fn sim_load_map_json(len: u32) -> i32 {
             Ok(m) => {
                 st.sim.load_map(m);
                 st.sync_map_buffers();
+                st.sync_static_buffers();
                 1
             }
             Err(_) => -2,

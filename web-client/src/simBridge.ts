@@ -2,6 +2,25 @@ export const UNIT_STRIDE = 21;
 export const PROJ_STRIDE = 10;
 export const EVENT_STRIDE = 8;
 export const OBSTACLE_STRIDE = 4;
+export const PROP_STRIDE = 5;
+
+export interface PropCatalogEntry {
+  id: number;
+  slug: string;
+  name: string;
+  biome: 'cryo' | 'rift';
+  model: string;
+  thumb: string;
+}
+
+export const PROP_CATALOG: PropCatalogEntry[] = [
+  { id: 0, slug: 'env_cryo_outpost_bunker', name: 'Outpost Bunker', biome: 'cryo', model: '/assets/models/env_cryo_outpost_bunker.glb', thumb: '/assets/concept/env/env_cryo_outpost_bunker.jpg' },
+  { id: 1, slug: 'env_cryo_dish_ruin', name: 'Dish Ruin', biome: 'cryo', model: '/assets/models/env_cryo_dish_ruin.glb', thumb: '/assets/concept/env/env_cryo_dish_ruin.jpg' },
+  { id: 2, slug: 'env_cryo_bridge_and_cliff', name: 'Bridge and Cliff', biome: 'cryo', model: '/assets/models/env_cryo_bridge_and_cliff.glb', thumb: '/assets/concept/env/env_cryo_bridge_and_cliff.jpg' },
+  { id: 3, slug: 'env_rift_bio_spire', name: 'Bio Spire', biome: 'rift', model: '/assets/models/env_rift_bio_spire.glb', thumb: '/assets/concept/env/env_rift_bio_spire.jpg' },
+  { id: 4, slug: 'env_rift_chasm_bridge', name: 'Chasm Bridge', biome: 'rift', model: '/assets/models/env_rift_chasm_bridge.glb', thumb: '/assets/concept/env/env_rift_chasm_bridge.jpg' },
+  { id: 5, slug: 'env_rift_chitin_arch', name: 'Chitin Arch', biome: 'rift', model: '/assets/models/env_rift_chitin_arch.glb', thumb: '/assets/concept/env/env_rift_chitin_arch.jpg' },
+];
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
 export const RESOURCE_STRIDE = 8;
@@ -286,6 +305,10 @@ interface WasmExports extends WebAssembly.Exports {
   sim_get_events_count: () => number;
   sim_get_obstacles_ptr: () => number;
   sim_get_obstacles_count: () => number;
+  sim_get_props_ptr: () => number;
+  sim_get_props_count: () => number;
+  sim_place_prop: (defId: number, x: number, y: number, yaw: number) => number;
+  sim_remove_prop_at: (x: number, y: number) => number;
   sim_get_zones_ptr: () => number;
   sim_get_zones_count: () => number;
   sim_get_links_ptr: () => number;
@@ -576,6 +599,20 @@ export class SimBridge {
     const count = this.exports.sim_get_obstacles_count();
     const ptr = this.exports.sim_get_obstacles_ptr();
     return { data: new Float32Array(this.exports.memory.buffer, ptr, count * OBSTACLE_STRIDE), count };
+  }
+
+  getPropsView(): { data: Float32Array; count: number } {
+    const count = this.exports.sim_get_props_count();
+    const ptr = this.exports.sim_get_props_ptr();
+    return { data: new Float32Array(this.exports.memory.buffer, ptr, count * PROP_STRIDE), count };
+  }
+
+  placeProp(defId: number, x: number, y: number, yaw: number): boolean {
+    return this.exports.sim_place_prop(defId >>> 0, x, y, yaw) === 1;
+  }
+
+  removePropAt(x: number, y: number): boolean {
+    return this.exports.sim_remove_prop_at(x, y) === 1;
   }
 
   getZonesView(): { data: Float32Array; count: number } {

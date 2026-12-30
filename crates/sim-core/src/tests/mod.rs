@@ -403,3 +403,31 @@ mod production;
         assert!(a.is_enemy(1, 2));
     }
 
+    #[test]
+    fn test_env_props_roundtrip_and_pathing() {
+        let mut map = MapData::sector_09();
+        assert!(map.place_prop(0, Fx::from_int(-10), Fx::from_int(0), 0));
+        assert!(map.place_prop(2, Fx::from_int(0), Fx::from_int(26), 0));
+        assert!(map.place_prop(5, Fx::from_int(12), Fx::from_int(0), 0));
+        assert!(!map.is_terrain_walkable_at(Fx::from_int(-10), Fx::from_int(0)));
+        assert!(map.is_terrain_walkable_at(Fx::from_int(0), Fx::from_int(26)));
+        assert!(!map.is_terrain_walkable_at(Fx::from_int(0), Fx::from_int(30)));
+        assert!(map.is_terrain_walkable_at(Fx::from_int(12), Fx::from_int(0)));
+        assert!(!map.is_terrain_walkable_at(Fx::from_int(12), Fx::from_ratio(50, 10)));
+
+        let json = map.to_json();
+        let loaded = MapData::from_json(&json).expect("prop map json");
+        assert_eq!(loaded.props.len(), 3);
+        assert_eq!(loaded.props[0].def_id, 0);
+        assert_eq!(loaded.props[1].def_id, 2);
+        assert!(loaded.is_terrain_walkable_at(Fx::from_int(0), Fx::from_int(26)));
+        assert!(!loaded.is_terrain_walkable_at(Fx::from_int(0), Fx::from_int(30)));
+
+        let mut sim = Simulation::new(0, 2, 3);
+        sim.obstacles.clear();
+        sim.place_prop(3, Fx::from_int(-8), Fx::from_int(0), 0);
+        assert!(sim.map.props_block_ground(Fx::from_int(-8), Fx::from_int(0)));
+        assert!(sim.remove_prop_at(Fx::from_int(-8), Fx::from_int(0)));
+        assert!(sim.map.props.is_empty());
+    }
+

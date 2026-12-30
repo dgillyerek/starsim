@@ -3,6 +3,10 @@
 
 use crate::fixed::Fx;
 use crate::json::{parse_json, write_fx, write_json_str};
+use crate::props::{
+    find_prop_at, prop_def, prop_def_by_slug, props_block_at, props_deck_at, resolve_prop_collision,
+    PlacedProp,
+};
 use crate::terrain::{is_cliff_blocked, oct_dist, terrain_height, BASIN_EDGE_X, PLATEAU_EDGE_X};
 use crate::types::{ARENA_HALF_H, ARENA_HALF_W};
 
@@ -67,6 +71,7 @@ pub struct MapData {
     pub custom_terrain: bool,
     pub regions: Vec<NamedRegion>,
     pub spawns: Vec<PlacedEntity>,
+    pub props: Vec<PlacedProp>,
 }
 
 impl MapData {
@@ -180,6 +185,7 @@ impl MapData {
             custom_terrain: false,
             regions,
             spawns: Vec::new(),
+            props: Vec::new(),
         }
     }
 
@@ -232,11 +238,21 @@ impl MapData {
     }
 
     pub fn is_walkable(&self, x: Fx, y: Fx) -> bool {
+        if props_block_at(&self.props, x, y) {
+            return false;
+        }
+        if props_deck_at(&self.props, x, y) {
+            let (gx, gy) = self.world_to_cell(x, y);
+            return self.dynamic_blocked[self.idx(gx as usize, gy as usize)] == 0;
+        }
         let (gx, gy) = self.world_to_cell(x, y);
         self.is_walkable_cell(gx as usize, gy as usize)
     }
 
     pub fn is_buildable(&self, x: Fx, y: Fx) -> bool {
+        if props_block_at(&self.props, x, y) || props_deck_at(&self.props, x, y) {
+            return false;
+        }
         let (gx, gy) = self.world_to_cell(x, y);
         let i = self.idx(gx as usize, gy as usize);
         self.cells[i].buildable && self.dynamic_blocked[i] == 0
@@ -348,11 +364,54 @@ impl MapData {
     }
 
     /// Static terrain walkability at a world point, ignoring live building stamps.
+    /// Bridge decks count as walkable even when the underlying 2D terrain is a chasm.
     pub fn is_terrain_walkable_at(&self, x: Fx, y: Fx) -> bool {
+        if props_block_at(&self.props, x, y) {
+            return false;
+        }
+        if props_deck_at(&self.props, x, y) {
+            return true;
+        }
         if self.custom_terrain {
             self.is_terrain_walkable(x, y)
         } else {
             !crate::terrain::is_cliff_blocked(x, y)
+        }
+    }
+
+    pub fn props_block_ground(&self, x: Fx, y: Fx) -> bool {
+        props_block_at(&self.props, x, y)
+    }
+
+    pub fn props_provide_deck(&self, x: Fx, y: Fx) -> bool {
+        props_deck_at(&self.props, x, y)
+    }
+
+    pub fn resolve_prop_collision(&self, x: Fx, y: Fx, radius: Fx) -> (Fx, Fx) {
+        resolve_prop_collision(&self.props, x, y, radius)
+    }
+
+    pub fn place_prop(&mut self, def_id: u16, x: Fx, y: Fx, yaw: i32) -> bool {
+        if prop_def(def_id).is_none() {
+            return false;
+        }
+        self.props.push(PlacedProp {
+            def_id,
+            x,
+            y,
+            yaw: yaw & Fx::ANGLE_MASK,
+        });
+        self.version = self.version.wrapping_add(1);
+        true
+    }
+
+    pub fn remove_prop_at(&mut self, x: Fx, y: Fx) -> bool {
+        if let Some(idx) = find_prop_at(&self.props, x, y) {
+            self.props.remove(idx);
+            self.version = self.version.wrapping_add(1);
+            true
+        } else {
+            false
         }
     }
 
@@ -450,6 +509,25 @@ impl MapData {
             out.push_str(&s.amount.to_string());
             out.push('}');
         }
+        out.push_str("],\"props\":[");
+        for (i, p) in self.props.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"def_id\":");
+            out.push_str(&p.def_id.to_string());
+            if let Some(def) = prop_def(p.def_id) {
+                out.push_str(",\"slug\":");
+                write_json_str(&mut out, def.slug);
+            }
+            out.push_str(",\"x\":");
+            write_fx(&mut out, p.x);
+            out.push_str(",\"y\":");
+            write_fx(&mut out, p.y);
+            out.push_str(",\"yaw\":");
+            out.push_str(&p.yaw.to_string());
+            out.push('}');
+        }
         out.push_str("]}");
         out
     }
@@ -513,6 +591,30 @@ impl MapData {
                 });
             }
         }
+        let mut props = Vec::new();
+        if let Some(arr) = root.get("props").and_then(|v| v.as_arr()) {
+            for p in arr {
+                let def_id = if let Some(id) = p.get_u16("def_id") {
+                    id
+                } else if let Some(slug) = p.get_str("slug") {
+                    match prop_def_by_slug(slug) {
+                        Some(def) => def.id,
+                        None => continue,
+                    }
+                } else {
+                    continue;
+                };
+                if prop_def(def_id).is_none() {
+                    continue;
+                }
+                props.push(PlacedProp {
+                    def_id,
+                    x: p.get_fx("x").unwrap_or(Fx::ZERO),
+                    y: p.get_fx("y").unwrap_or(Fx::ZERO),
+                    yaw: p.get_i32("yaw").unwrap_or(0) & Fx::ANGLE_MASK,
+                });
+            }
+        }
         let mut spawns = Vec::new();
         if let Some(arr) = root.get("spawns").and_then(|v| v.as_arr()) {
             for s in arr {
@@ -545,6 +647,7 @@ impl MapData {
             custom_terrain: true,
             regions,
             spawns,
+            props,
         })
     }
 }

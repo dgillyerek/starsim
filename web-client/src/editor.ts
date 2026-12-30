@@ -1,5 +1,5 @@
 import { createZipBundle, downloadBytes, readZipBundle } from './bundle';
-import { SimBridge } from './simBridge';
+import { PROP_CATALOG, SimBridge } from './simBridge';
 
 export type TerrainBrush = 'plateau' | 'basin' | 'chasm' | 'ramp';
 
@@ -9,6 +9,7 @@ export interface EditorCallbacks {
   onPaintModeChange: (active: boolean) => void;
   onTestPlay: () => void;
   onToast: (msg: string) => void;
+  onPropGhost: (defId: number | null, x: number, y: number, yaw: number) => void;
 }
 
 const DEFAULT_TRIGGERS_JSON = JSON.stringify(
@@ -45,7 +46,10 @@ export class MapModEditor {
   private open = false;
   private paintMode = false;
   private gridVisible = false;
-  private activeTab: 'terrain' | 'data' | 'triggers' | 'bundle' = 'terrain';
+  private activeTab: 'terrain' | 'props' | 'data' | 'triggers' | 'bundle' = 'terrain';
+  private selectedPropId: number | null = null;
+  private propRemoveMode = false;
+  public propYaw = 0;
   public brush: TerrainBrush = 'plateau';
   public brushRadius = 2;
   private selectedUnitId = 0;
@@ -70,6 +74,14 @@ export class MapModEditor {
     return this.open && this.activeTab === 'terrain' && this.paintMode;
   }
 
+  isPlacingProps(): boolean {
+    return this.open && this.activeTab === 'props';
+  }
+
+  capturesPointer(): boolean {
+    return this.isPainting() || this.isPlacingProps();
+  }
+
   toggle(force?: boolean): void {
     this.open = force ?? !this.open;
     this.root.classList.toggle('open', this.open);
@@ -78,16 +90,19 @@ export class MapModEditor {
       if (this.activeTab === 'terrain') {
         this.setGridVisible(true);
         this.setPaintMode(true);
+      } else {
+        this.cb.onPaintModeChange(this.capturesPointer());
       }
       this.render();
     } else {
       this.setPaintMode(false);
+      this.cb.onPropGhost(null, 0, 0, 0);
     }
   }
 
   private setPaintMode(active: boolean): void {
     this.paintMode = active;
-    this.cb.onPaintModeChange(this.isPainting());
+    this.cb.onPaintModeChange(this.capturesPointer());
   }
 
   private setGridVisible(visible: boolean): void {
@@ -162,6 +177,7 @@ export class MapModEditor {
       </div>
       <div class="ed-tabs">
         <button class="hud-btn ${this.activeTab === 'terrain' ? 'active' : ''}" data-tab="terrain">Terrain</button>
+        <button class="hud-btn ${this.activeTab === 'props' ? 'active' : ''}" data-tab="props">Props</button>
         <button class="hud-btn ${this.activeTab === 'data' ? 'active' : ''}" data-tab="data">Data/Mods</button>
         <button class="hud-btn ${this.activeTab === 'triggers' ? 'active' : ''}" data-tab="triggers">Scripts</button>
         <button class="hud-btn ${this.activeTab === 'bundle' ? 'active' : ''}" data-tab="bundle">.ssmap</button>
@@ -186,12 +202,15 @@ export class MapModEditor {
         } else {
           this.setPaintMode(false);
         }
+        this.cb.onPaintModeChange(this.capturesPointer());
+        if (this.activeTab !== 'props') this.cb.onPropGhost(null, 0, 0, 0);
         this.render();
       });
     });
 
     const body = this.root.querySelector('#ed-body') as HTMLDivElement;
     if (this.activeTab === 'terrain') this.renderTerrainTab(body);
+    else if (this.activeTab === 'props') this.renderPropsTab(body);
     else if (this.activeTab === 'data') this.renderDataTab(body);
     else if (this.activeTab === 'triggers') this.renderTriggersTab(body);
     else this.renderBundleTab(body);
@@ -251,6 +270,87 @@ export class MapModEditor {
       this.setPaintMode(false);
       this.render();
       this.setStatus('Switched back to baked Sector 09 mesh');
+    });
+  }
+
+  rotateProp(): void {
+    this.propYaw = (this.propYaw + Math.PI / 2) % (Math.PI * 2);
+  }
+
+  hoverWorld(wx: number, wy: number): void {
+    if (!this.isPlacingProps() || this.selectedPropId === null || this.propRemoveMode) {
+      this.cb.onPropGhost(null, 0, 0, 0);
+      return;
+    }
+    this.cb.onPropGhost(this.selectedPropId, wx, wy, this.propYaw);
+  }
+
+  clickWorld(wx: number, wy: number): void {
+    if (!this.isPlacingProps()) return;
+    if (this.propRemoveMode) {
+      const ok = this.sim.removePropAt(wx, wy);
+      this.setStatus(ok ? 'Removed environment prop' : 'No prop under cursor');
+      this.cb.onMapEdited();
+      return;
+    }
+    if (this.selectedPropId === null) {
+      this.setStatus('Select a Cryo or Rift prop from the palette');
+      return;
+    }
+    const ok = this.sim.placeProp(this.selectedPropId, wx, wy, this.propYaw);
+    const def = PROP_CATALOG.find((p) => p.id === this.selectedPropId);
+    this.setStatus(ok ? `Placed ${def?.name ?? 'prop'}` : 'Failed to place prop');
+    this.cb.onMapEdited();
+  }
+
+  private renderPropsTab(body: HTMLDivElement): void {
+    const biomes: Array<{ id: 'cryo' | 'rift'; label: string }> = [
+      { id: 'cryo', label: 'Cryo' },
+      { id: 'rift', label: 'Rift' },
+    ];
+    body.innerHTML = `
+      <p class="ed-hint">Pick a biome prop, then <b>Left-Click</b> the map to place it. Press <b>R</b> to rotate 90°. Use Remove to delete a placed prop.</p>
+      <div class="ed-row">
+        <button class="hud-btn ${!this.propRemoveMode ? 'primary' : ''}" id="ed-prop-place">Place</button>
+        <button class="hud-btn ${this.propRemoveMode ? 'primary' : ''}" id="ed-prop-remove">Remove</button>
+        <button class="hud-btn" id="ed-prop-rotate">Rotate [R]</button>
+      </div>
+      ${biomes
+        .map((biome) => {
+          const items = PROP_CATALOG.filter((p) => p.biome === biome.id)
+            .map(
+              (p) => `
+              <button class="ed-prop-card ${this.selectedPropId === p.id ? 'active' : ''}" data-prop="${p.id}">
+                <img src="${p.thumb}" alt="${p.name}" />
+                <span>${p.name}</span>
+              </button>`,
+            )
+            .join('');
+          return `<div class="ed-prop-group"><div class="ed-prop-group-title">${biome.label}</div><div class="ed-prop-grid">${items}</div></div>`;
+        })
+        .join('')}
+    `;
+    body.querySelector('#ed-prop-place')!.addEventListener('click', () => {
+      this.propRemoveMode = false;
+      this.render();
+    });
+    body.querySelector('#ed-prop-remove')!.addEventListener('click', () => {
+      this.propRemoveMode = true;
+      this.cb.onPropGhost(null, 0, 0, 0);
+      this.render();
+    });
+    body.querySelector('#ed-prop-rotate')!.addEventListener('click', () => {
+      this.rotateProp();
+      this.setStatus(`Prop yaw ${(this.propYaw * 180) / Math.PI}°`);
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-prop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedPropId = Number(btn.dataset.prop);
+        this.propRemoveMode = false;
+        this.render();
+        const def = PROP_CATALOG.find((p) => p.id === this.selectedPropId);
+        this.setStatus(`Selected ${def?.name ?? 'prop'} — click the map to place`);
+      });
     });
   }
 
