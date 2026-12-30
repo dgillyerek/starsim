@@ -1,74 +1,74 @@
+import bpy, bmesh, math, random, sys, os
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+args = sys.argv[sys.argv.index('--')+1:]
+SRC, OUT = args[0], args[1]
+TINT = float(args[2]) if len(args) > 2 else 1.0
+NW = int(args[3]) if len(args) > 3 else 14
+RAD = float(args[4]) if len(args) > 4 else 0.012
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=SRC)
+bpy.context.view_layer.update()
+dome = bpy.data.objects.get("Xeno_S2_BioDome")
+if TINT != 1.0:
+    m = dome.data.materials[0]
+    b = m.node_tree.nodes.get("Principled BSDF")
+    c = b.inputs["Base Color"].default_value
+    b.inputs["Base Color"].default_value = (c[0]*TINT, c[1]*TINT, c[2]*TINT, c[3])
+    b.inputs["Emission Strength"].default_value *= TINT
 
-import bpy, bmesh, math, random, os
-from mathutils import Vector, Euler
+dg = bpy.context.evaluated_depsgraph_get()
+bvh = BVHTree.FromObject(dome, dg)
+cs = [dome.matrix_world @ Vector(c) for c in dome.bound_box]
+center = sum(cs, Vector()) / 8
 
-SRC_GLB = "/workspace/starsim-99/repo/assets/models/xenovir_t12_gestation_polyp.glb"
+mat = bpy.data.materials.new("Mat_XenoS2Web"); mat.use_nodes = True
+b = mat.node_tree.nodes.get("Principled BSDF")
+b.inputs["Base Color"].default_value = (0.09, 0.03, 0.10, 1)
+b.inputs["Metallic"].default_value = 0.2
+b.inputs["Roughness"].default_value = 0.35
 
-def reset_and_import():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=SRC_GLB)
-    bpy.context.view_layer.update()
+rng = random.Random(3)
+def surf(d):
+    d = d.normalized()
+    hit = bvh.ray_cast(center + d * 3.0, -d)
+    if hit[0] is None:
+        return None
+    return hit[0] + hit[1] * 0.003
 
-def make_pbr_mat(name, base_color, metallic=0.1, roughness=0.5, emission=None, emission_strength=0.0, alpha=1.0):
-    mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = (*base_color, 1.0)
-    bsdf.inputs["Metallic"].default_value = metallic
-    bsdf.inputs["Roughness"].default_value = roughness
-    if alpha < 1.0:
-        bsdf.inputs["Alpha"].default_value = alpha
-        mat.blend_method = 'BLEND'
-    if emission is not None and emission_strength > 0:
-        bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
-        bsdf.inputs["Emission Strength"].default_value = emission_strength
-    return mat
+def tube(name, pts, radius):
+    cu = bpy.data.curves.new(name, 'CURVE'); cu.dimensions = '3D'
+    sp = cu.splines.new('POLY'); sp.points.add(len(pts) - 1)
+    for p, q in zip(sp.points, pts):
+        p.co = (*q, 1)
+    cu.bevel_depth = radius; cu.bevel_resolution = 2; cu.use_fill_caps = True
+    ob = bpy.data.objects.new(name, cu); bpy.context.scene.collection.objects.link(ob)
+    ob.data.materials.append(mat)
 
-def remove_by_prefix(prefixes):
-    for obj in list(bpy.data.objects):
-        if any(obj.name.startswith(p) for p in prefixes):
-            bpy.data.objects.remove(obj, do_unlink=True)
-
-def finalize_and_export(out_path, decimate_ratio=None):
-    bpy.ops.object.select_all(action='DESELECT')
-    for obj in bpy.data.objects:
-        if obj.type == 'MESH':
-            if decimate_ratio and len(obj.data.polygons) > 4000:
-                mod = obj.modifiers.new("Dec", 'DECIMATE')
-                mod.ratio = decimate_ratio
-                bpy.context.view_layer.objects.active = obj
-                bpy.ops.object.modifier_apply(modifier=mod.name)
-            obj.select_set(True)
-            bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    zmin = min((obj.matrix_world @ v.co).z for obj in bpy.data.objects if obj.type == 'MESH' for v in obj.data.vertices)
-    for obj in bpy.data.objects:
-        if obj.type == 'MESH':
-            for v in obj.data.vertices:
-                v.co.z -= zmin
-            obj.data.update()
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    tmp = out_path + ".tmp.glb"
-    bpy.ops.export_scene.gltf(filepath=tmp, export_format='GLB', export_extras=True, export_apply=True, export_texcoords=True, export_normals=True, export_materials='EXPORT', export_image_format='AUTO')
-    os.replace(tmp, out_path)
-    print("EXPORTED:", out_path, os.path.getsize(out_path))
-
-reset_and_import()
-remove_by_prefix(["hanging_pod_", "floating_spores", "gestation_sac_back_", "gestation_sac_right_"])
-
-for name in ["chitin_spine_arch", "spine_intervertebral_flesh", "inner_rib_tendons"]:
-    obj = bpy.data.objects.get(name)
-    if obj:
-        obj.scale = (0.88, 0.88, 0.68)
-        obj.location.z -= 0.02
-
-# Rich translucent teal-cyan mid-growth bio-sac dome (no white blowout!)
-mat_sac = make_pbr_mat("Mat_XenoS2Sac", (0.16, 0.54, 0.64), metallic=0.05, roughness=0.16, emission=(0.10, 0.46, 0.56), emission_strength=0.45, alpha=0.82)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=28, ring_count=18, radius=0.40, location=(-0.12, 0.0, 0.38))
-dome = bpy.context.active_object; dome.name = "Xeno_S2_BioDome"; dome.scale = (1.08, 1.0, 0.88); dome.data.materials.append(mat_sac)
-
-mat_maw = make_pbr_mat("Mat_XenoMawGlow", (0.20, 0.72, 0.80), metallic=0.0, roughness=0.2, emission=(0.18, 0.70, 0.78), emission_strength=1.4)
-bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.10, location=(0.24, 0.0, 0.25))
-bpy.context.active_object.data.materials.append(mat_maw)
-
-finalize_and_export("/workspace/starsim-99/building_states/xenovir/final/xenovir_t12_gestation_polyp_construct_s2.glb", decimate_ratio=0.75)
+made = 0
+# veins: random walks across dome surface, biased to stay on upper/front
+for i in range(NW):
+    a = rng.uniform(0, 2*math.pi)
+    el = rng.uniform(-0.1, 1.2)
+    d = Vector((math.cos(a)*math.cos(el), math.sin(a)*math.cos(el), math.sin(el)))
+    step = Vector((rng.uniform(-1,1), rng.uniform(-1,1), rng.uniform(-0.6,0.6)))
+    step = (step - d * step.dot(d)).normalized() * 0.16
+    pts = []
+    for k in range(9):
+        p = surf(d)
+        if p is not None and p.z > 0.12:
+            pts.append(p)
+        d = (d + step + Vector((rng.uniform(-0.05,0.05),)*3)).normalized()
+        if rng.random() < 0.25:
+            step = (step + Vector((rng.uniform(-0.1,0.1), rng.uniform(-0.1,0.1), rng.uniform(-0.05,0.05))))
+            step = (step - d*step.dot(d)).normalized() * 0.16
+    if len(pts) > 2:
+        tube(f"Xeno_S2_Web_{i}", pts, RAD); made += 1
+print("WEBS", made)
+for o in list(bpy.data.objects):
+    if o.type == 'CURVE':
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True); bpy.ops.object.convert(target='MESH'); o.select_set(False)
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_extras=True)
+print("EXPORTED", OUT)
