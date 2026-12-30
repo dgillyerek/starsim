@@ -15,7 +15,7 @@ pub const PROP_STRIDE: usize = 5;
 pub const ZONE_STRIDE: usize = 6;
 pub const LINK_STRIDE: usize = 7;
 pub const RESOURCE_STRIDE: usize = 8;
-pub const BUILDING_STRIDE: usize = 26;
+pub const BUILDING_STRIDE: usize = 28;
 pub const TRAIN_QUEUE_CAP: usize = 6;
 pub const ORDER_QUEUE_STRIDE: usize = 6;
 pub const INPUT_SCRATCH_CAP: usize = 1024;
@@ -385,6 +385,8 @@ impl AbiState {
             self.building_buf.push(b.rally_y.to_f32());
             self.building_buf.push(b.rally_node_id.unwrap_or(0) as f32);
             self.building_buf.push(b.builder_id.unwrap_or(0) as f32);
+            self.building_buf.push(b.turret_target_id as f32);
+            self.building_buf.push(b.attack_flash_ticks as f32);
         }
 
         let e0 = &self.sim.economies[0];

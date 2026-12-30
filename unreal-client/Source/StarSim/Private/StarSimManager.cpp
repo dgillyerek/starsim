@@ -27,7 +27,7 @@ static const TCHAR* GUnitMeshPaths[10] = {
 };
 
 /** BuildingKind -> imported production meshes (normalized GLB sources in Content/Models). */
-static const TCHAR* GBuildingMeshPaths[9] = {
+static const TCHAR* GBuildingMeshPaths[12] = {
 	TEXT("/Game/Models/vanguard_hq_ares_lander.vanguard_hq_ares_lander"),
 	nullptr, // SiphonPylon (Axiom extractor)
 	nullptr, // BloomTendril (Xenovir extractor)
@@ -37,6 +37,9 @@ static const TCHAR* GBuildingMeshPaths[9] = {
 	TEXT("/Game/Models/axiom_t3_singularity_forge.axiom_t3_singularity_forge"),
 	TEXT("/Game/Models/xenovir_t12_gestation_polyp.xenovir_t12_gestation_polyp"),
 	TEXT("/Game/Models/xenovir_t3_chrysalis_pit.xenovir_t3_chrysalis_pit"),
+	TEXT("/Game/Models/axiom_turret_sentinel.axiom_turret_sentinel"),
+	TEXT("/Game/Models/vanguard_turret_bastion.vanguard_turret_bastion"),
+	TEXT("/Game/Models/xenovir_turret_spine.xenovir_turret_spine"),
 };
 
 /** ResourceKind -> imported normalized resource node meshes (Content/Models). */
@@ -93,7 +96,7 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			}
 		}
 	}
-	for (int32 k = 0; k < 9; k++)
+	for (int32 k = 0; k < 12; k++)
 	{
 		if (GBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
 		{

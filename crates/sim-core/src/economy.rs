@@ -1145,6 +1145,9 @@ pub fn step_economy(
                     }
                 }
             }
+            BuildingKind::AxiomSentinel
+            | BuildingKind::VanguardBastion
+            | BuildingKind::XenovirSpine => {}
         }
     }
 

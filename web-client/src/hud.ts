@@ -7,6 +7,7 @@ import {
   buildingDisplayName,
   buildingTrainsUnit,
   constructableBuildingsForFaction,
+  turretTechRequirement,
   isHarvesterKind,
   isProductionBuilding,
   producerKindForUnit,
@@ -202,6 +203,9 @@ function buildingIconSrc(kind: number, faction: number): string {
   if (kind === BuildingKind.GestationPolyp) return '/assets/icons/bldg_gestation_polyp.png';
   if (kind === BuildingKind.ChrysalisPit) return '/assets/icons/bldg_chrysalis_pit.png';
   if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_bloom_tendril.png';
+  if (kind === BuildingKind.AxiomSentinel) return '/assets/icons/bldg_axiom_sentinel.png';
+  if (kind === BuildingKind.VanguardBastion) return '/assets/icons/bldg_vanguard_bastion.png';
+  if (kind === BuildingKind.XenovirSpine) return '/assets/icons/bldg_xenovir_spine.png';
   return '/assets/icons/bldg_supply_depot.png';
 }
 
@@ -220,6 +224,9 @@ function shortBuildingName(kind: number, faction: number): string {
   if (full === 'Singularity Forge') return 'Forge';
   if (full === 'Gestation Polyp') return 'Polyp';
   if (full === 'Chrysalis Pit') return 'Pit';
+  if (full === 'Axiom Sentinel') return 'Sentinel';
+  if (full === 'Vanguard Bastion') return 'Bastion';
+  if (full === 'Xenovir Spine') return 'Spine';
   return full;
 }
 
@@ -252,6 +259,7 @@ export class HudController {
   private ctxBodyEl!: HTMLDivElement;
 
   private currentFaction: number = Faction.Vanguard;
+  private lastBuildingMap: ReadonlyMap<number, RenderedBuildingInfo> = new Map();
   private lastGroupsKey = '';
   private lastConsoleKey = '';
   private lastCtxKey = '';
@@ -628,6 +636,7 @@ export class HudController {
     controlGroups: ReadonlyMap<number, ControlGroupEntry>,
     activeSubgroupKind: number | null,
   ): void {
+    this.lastBuildingMap = buildings;
     this.updateTopResourceStrip(eco);
     this.updateTelemetry(stats, fps, simMs, apm);
     this.updateModeBadge(cursorMode);
@@ -1462,7 +1471,7 @@ export class HudController {
               <button class="ctx-tile build-btn" data-build-kind="${b.kind}">
                 ${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'ctx-tile-icon')}
                 <div class="ctx-tile-copy">
-                  <span class="t-name">${shortBuildingName(b.kind, this.currentFaction)}</span>
+                  <span class="t-name">${shortBuildingName(b.kind, this.currentFaction)}${b.hotkey ? ` [${b.hotkey}]` : ''}</span>
                   <span class="t-cost">
                     <span class="c-a">${b.alloy}A</span>
                     ${b.flux > 0 ? ` <span class="c-f">${b.flux}F</span>` : ''}
@@ -1580,7 +1589,7 @@ export class HudController {
                   <button class="ctx-tile build-btn" data-build-kind="${cb.kind}">
                     ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'ctx-tile-icon')}
                     <div class="ctx-tile-copy">
-                      <span class="t-name">${shortBuildingName(cb.kind, this.currentFaction)}</span>
+                      <span class="t-name">${shortBuildingName(cb.kind, this.currentFaction)}${cb.hotkey ? ` [${cb.hotkey}]` : ''}</span>
                       <span class="t-cost">
                         <span class="c-a">${cb.alloy}A</span>
                         ${cb.flux > 0 ? ` <span class="c-f">${cb.flux}F</span>` : ''}
@@ -1706,6 +1715,20 @@ export class HudController {
       if (!playerHq) {
         shortReasons.push('No HQ');
         fullReasons.push('Requires Command HQ');
+      }
+      const tech = turretTechRequirement(kind);
+      if (tech !== null) {
+        let hasTech = false;
+        for (const b of this.lastBuildingMap.values()) {
+          if (b.team === 0 && b.kind === tech && b.constructProgress >= 0.999) {
+            hasTech = true;
+            break;
+          }
+        }
+        if (!hasTech) {
+          shortReasons.push('Need tech');
+          fullReasons.push('Requires T1/T2 production');
+        }
       }
       if (shortList.length > 0) {
         shortReasons.push(`Need ${shortList.join(' ')}`);

@@ -15,7 +15,7 @@ public:
 	static constexpr int32 ZoneStride = 6;
 	static constexpr int32 LinkStride = 7;
 	static constexpr int32 ResourceStride = 8;
-	static constexpr int32 BuildingStride = 26; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id
+	static constexpr int32 BuildingStride = 28; // [20]=construct progress, [21]=rally set, [22]=rally x, [23]=rally y, [24]=rally node, [25]=builder id, [26]=turret target, [27]=attack flash
 	static constexpr int32 TrainQueueCap = 6;
 	static constexpr int32 OrderQueueStride = 6;
 	static constexpr int32 EconomyLen = 20; // [16]/[17]=supply used, [18]/[19]=supply cap
@@ -30,6 +30,9 @@ public:
 	static constexpr int32 BuildingSingularityForge = 6;
 	static constexpr int32 BuildingGestationPolyp = 7;
 	static constexpr int32 BuildingChrysalisPit = 8;
+	static constexpr int32 BuildingAxiomSentinel = 9;
+	static constexpr int32 BuildingVanguardBastion = 10;
+	static constexpr int32 BuildingXenovirSpine = 11;
 
 	/** ResourceKind values mirrored from sim-core (`#[repr(u8)]`). */
 	static constexpr int32 ResourceAlloy = 0;      // Ferrite Alloy

@@ -24,7 +24,7 @@ export const PROP_CATALOG: PropCatalogEntry[] = [
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
 export const RESOURCE_STRIDE = 8;
-export const BUILDING_STRIDE = 26;
+export const BUILDING_STRIDE = 28;
 export const TRAIN_QUEUE_CAP = 6;
 export const ORDER_QUEUE_STRIDE = 6;
 export const ECONOMY_LEN = 20;
@@ -73,7 +73,35 @@ export const BuildingKind = {
   SingularityForge: 6,
   GestationPolyp: 7,
   ChrysalisPit: 8,
+  AxiomSentinel: 9,
+  VanguardBastion: 10,
+  XenovirSpine: 11,
 } as const;
+
+export const TURRET_SHOT_SENTINEL = 209;
+export const TURRET_SHOT_BASTION = 210;
+export const TURRET_SHOT_SPINE = 211;
+
+export function isTurretBuilding(kind: number): boolean {
+  return (
+    kind === BuildingKind.AxiomSentinel ||
+    kind === BuildingKind.VanguardBastion ||
+    kind === BuildingKind.XenovirSpine
+  );
+}
+
+export function turretKindForFaction(faction: number): number {
+  if (faction === Faction.Axiom) return BuildingKind.AxiomSentinel;
+  if (faction === Faction.Xenovir) return BuildingKind.XenovirSpine;
+  return BuildingKind.VanguardBastion;
+}
+
+export function turretTechRequirement(kind: number): number | null {
+  if (kind === BuildingKind.AxiomSentinel) return BuildingKind.ChassisCompiler;
+  if (kind === BuildingKind.VanguardBastion) return BuildingKind.DropArmory;
+  if (kind === BuildingKind.XenovirSpine) return BuildingKind.GestationPolyp;
+  return null;
+}
 
 export function isProductionBuilding(kind: number): boolean {
   return (
@@ -111,26 +139,32 @@ export function isConstructableBuilding(kind: number): boolean {
     kind === BuildingKind.ChassisCompiler ||
     kind === BuildingKind.SingularityForge ||
     kind === BuildingKind.GestationPolyp ||
-    kind === BuildingKind.ChrysalisPit
+    kind === BuildingKind.ChrysalisPit ||
+    kind === BuildingKind.AxiomSentinel ||
+    kind === BuildingKind.VanguardBastion ||
+    kind === BuildingKind.XenovirSpine
   );
 }
 
-export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number }[] {
+export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number; hotkey?: string }[] {
   if (faction === Faction.Vanguard) {
     return [
       { kind: BuildingKind.DropArmory, name: 'Drop Armory', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.StriderGantry, name: 'Strider Gantry', alloy: 200, flux: 80, resonance: 40 },
+      { kind: BuildingKind.VanguardBastion, name: 'Vanguard Bastion', alloy: 150, flux: 40, resonance: 0, hotkey: 'D' },
     ];
   }
   if (faction === Faction.Axiom) {
     return [
       { kind: BuildingKind.ChassisCompiler, name: 'Chassis Compiler', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.SingularityForge, name: 'Singularity Forge', alloy: 200, flux: 80, resonance: 40 },
+      { kind: BuildingKind.AxiomSentinel, name: 'Axiom Sentinel', alloy: 125, flux: 55, resonance: 0, hotkey: 'D' },
     ];
   }
   return [
     { kind: BuildingKind.GestationPolyp, name: 'Gestation Polyp', alloy: 150, flux: 40, resonance: 0 },
     { kind: BuildingKind.ChrysalisPit, name: 'Chrysalis Pit', alloy: 200, flux: 80, resonance: 40 },
+    { kind: BuildingKind.XenovirSpine, name: 'Xenovir Spine', alloy: 110, flux: 35, resonance: 0, hotkey: 'D' },
   ];
 }
 
@@ -148,6 +182,9 @@ export function buildingDisplayName(kind: number, faction: number): string {
   if (kind === BuildingKind.ChrysalisPit) return 'Chrysalis Pit';
   if (kind === BuildingKind.SiphonPylon) return 'Siphon Pylon';
   if (kind === BuildingKind.BloomTendril) return 'Bloom Tendril';
+  if (kind === BuildingKind.AxiomSentinel) return 'Axiom Sentinel';
+  if (kind === BuildingKind.VanguardBastion) return 'Vanguard Bastion';
+  if (kind === BuildingKind.XenovirSpine) return 'Xenovir Spine';
   return 'Building';
 }
 

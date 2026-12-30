@@ -5,6 +5,9 @@ import {
   ResourceKind,
   SimEventKind,
   UnitKind,
+  TURRET_SHOT_BASTION,
+  TURRET_SHOT_SENTINEL,
+  TURRET_SHOT_SPINE,
 } from '../simBridge';
 import { factionForUnitKind } from './config';
 import type { AxiomForgeRig } from './types';
@@ -36,6 +39,25 @@ export function ingestSimEvents(
 
       if (kind === SimEventKind.ShotFired) {
         const uk = Math.round(rad);
+        if (uk === TURRET_SHOT_SENTINEL) {
+          vfx.t3.spawnObeliskShot(x, y, z0, tx, ty, z1);
+          vfx.spawnRailBeam(x, z0 + 1.55, y, tx, z1 + 0.55, ty, 0x62f4ff);
+          vfx.triggerLight(x, z0 + 1.6, y, 0x52f4ff, 3.6, 0.16);
+          continue;
+        }
+        if (uk === TURRET_SHOT_BASTION) {
+          vfx.spawnFlashSprite(x, z0 + 1.05, y, 0xffe2a0, 0.38, 1.45, 0.12);
+          vfx.spawnFlashSprite(x, z0 + 1.12, y, 0xff9a32, 0.22, 0.9, 0.08);
+          vfx.triggerLight(x, z0 + 1.15, y, 0xffc45a, 3.2, 0.1);
+          callbacks.addScreenShake(0.03);
+          continue;
+        }
+        if (uk === TURRET_SHOT_SPINE) {
+          vfx.spawnFlashSprite(x, z0 + 1.35, y, 0xd45aff, 0.32, 1.2, 0.14);
+          vfx.spawnSmokePuff(x, z0 + 1.2, y, 0x7a2cff, 0.24, 0.75, 0.22, 0.35);
+          vfx.triggerLight(x, z0 + 1.4, y, 0xd45aff, 2.6, 0.12);
+          continue;
+        }
         const faction = factionForUnitKind(uk);
         if (uk === UnitKind.Ranger) {
           vfx.spawnFlashSprite(x, z0 + 0.68, y, 0xfff1c8, 0.22, 0.95, 0.08);

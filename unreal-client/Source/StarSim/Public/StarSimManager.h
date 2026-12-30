@@ -106,7 +106,8 @@ public:
 	/**
 	 * Imported StaticMesh assets per BuildingKind
 	 * (0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry,
-	 *  5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit).
+	 *  5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit,
+	 *  9=AxiomSentinel, 10=VanguardBastion, 11=XenovirSpine).
 	 * Vanguard GLBs: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
 	 * Axiom/Xenovir production kinds occupy unique BuildingKind slots in this map.
 	 */

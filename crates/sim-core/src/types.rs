@@ -777,13 +777,41 @@ pub enum BuildingKind {
     GestationPolyp = 7,
     /// Xenovir T3 production: Maw Leviathan, Veil Cantor, Umbra Bombard.
     ChrysalisPit = 8,
+    /// Axiom long-range precision beam defense.
+    AxiomSentinel = 9,
+    /// Vanguard armored splash anti-ground cannon bunker.
+    VanguardBastion = 10,
+    /// Xenovir bio-plasma spine that slows and burns.
+    XenovirSpine = 11,
 }
+
+/// Hitscan / projectile identity codes stored on ShotFired.radius for turret VFX.
+pub const TURRET_SHOT_SENTINEL: i32 = 209;
+pub const TURRET_SHOT_BASTION: i32 = 210;
+pub const TURRET_SHOT_SPINE: i32 = 211;
 
 #[derive(Copy, Clone, Debug)]
 pub struct BuildingStats {
     pub radius: Fx,
     pub max_hp: Fx,
     pub max_shield: Fx,
+    pub armor: Fx,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct TurretStats {
+    pub range: Fx,
+    pub min_range: Fx,
+    pub damage: Fx,
+    pub splash_radius: Fx,
+    pub cooldown: u16,
+    pub projectile_speed: Fx,
+    pub hits_ground: bool,
+    pub hits_air: bool,
+    pub slow_ticks: u16,
+    pub dot_ticks: u16,
+    pub shot_code: i32,
+    pub projectile_kind: UnitKind,
 }
 
 impl BuildingKind {
@@ -798,6 +826,9 @@ impl BuildingKind {
             6 => Some(Self::SingularityForge),
             7 => Some(Self::GestationPolyp),
             8 => Some(Self::ChrysalisPit),
+            9 => Some(Self::AxiomSentinel),
+            10 => Some(Self::VanguardBastion),
+            11 => Some(Self::XenovirSpine),
             _ => None,
         }
     }
@@ -819,6 +850,13 @@ impl BuildingKind {
         matches!(self, Self::SiphonPylon | Self::BloomTendril)
     }
 
+    pub const fn is_turret(self) -> bool {
+        matches!(
+            self,
+            Self::AxiomSentinel | Self::VanguardBastion | Self::XenovirSpine
+        )
+    }
+
     /// Extra T1/T2 and T3 producers the player can construct. Command HQ is unique.
     pub const fn is_constructable(self) -> bool {
         matches!(
@@ -829,19 +867,45 @@ impl BuildingKind {
                 | Self::SingularityForge
                 | Self::GestationPolyp
                 | Self::ChrysalisPit
+                | Self::AxiomSentinel
+                | Self::VanguardBastion
+                | Self::XenovirSpine
         )
     }
 
     pub const fn faction(self) -> Option<Faction> {
         match self {
-            Self::DropArmory | Self::StriderGantry => Some(Faction::Vanguard),
-            Self::ChassisCompiler | Self::SingularityForge | Self::SiphonPylon => {
-                Some(Faction::Axiom)
+            Self::DropArmory | Self::StriderGantry | Self::VanguardBastion => {
+                Some(Faction::Vanguard)
             }
-            Self::GestationPolyp | Self::ChrysalisPit | Self::BloomTendril => {
-                Some(Faction::Xenovir)
-            }
+            Self::ChassisCompiler
+            | Self::SingularityForge
+            | Self::SiphonPylon
+            | Self::AxiomSentinel => Some(Faction::Axiom),
+            Self::GestationPolyp
+            | Self::ChrysalisPit
+            | Self::BloomTendril
+            | Self::XenovirSpine => Some(Faction::Xenovir),
             Self::CommandHQ => None,
+        }
+    }
+
+    /// Faction turret for this race, if any.
+    pub const fn turret_for(faction: Faction) -> Self {
+        match faction {
+            Faction::Vanguard => Self::VanguardBastion,
+            Faction::Axiom => Self::AxiomSentinel,
+            Faction::Xenovir => Self::XenovirSpine,
+        }
+    }
+
+    /// T1/T2 producer required before this turret can be placed.
+    pub const fn tech_requirement(self) -> Option<Self> {
+        match self {
+            Self::AxiomSentinel => Some(Self::ChassisCompiler),
+            Self::VanguardBastion => Some(Self::DropArmory),
+            Self::XenovirSpine => Some(Self::GestationPolyp),
+            _ => None,
         }
     }
 
@@ -852,6 +916,9 @@ impl BuildingKind {
             Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => {
                 Some((200, 80, 40))
             }
+            Self::AxiomSentinel => Some((125, 55, 0)),
+            Self::VanguardBastion => Some((150, 40, 0)),
+            Self::XenovirSpine => Some((110, 35, 0)),
             _ => None,
         }
     }
@@ -861,6 +928,9 @@ impl BuildingKind {
         match self {
             Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => 1080,
             Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => 1440,
+            Self::AxiomSentinel => 960,
+            Self::VanguardBastion => 1080,
+            Self::XenovirSpine => 900,
             _ => 0,
         }
     }
@@ -872,6 +942,7 @@ impl BuildingKind {
             Self::DropArmory | Self::ChassisCompiler | Self::GestationPolyp => 8,
             Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => 8,
             Self::SiphonPylon | Self::BloomTendril => 0,
+            Self::AxiomSentinel | Self::VanguardBastion | Self::XenovirSpine => 0,
         }
     }
 
@@ -931,26 +1002,31 @@ impl BuildingKind {
                 } else {
                     Fx::ZERO
                 },
+                armor: Fx::ZERO,
             },
             Self::SiphonPylon => BuildingStats {
                 radius: Fx::from_ratio(64, 100),
                 max_hp: Fx::from_int(220),
                 max_shield: Fx::from_int(140),
+                armor: Fx::ZERO,
             },
             Self::BloomTendril => BuildingStats {
                 radius: Fx::from_ratio(72, 100),
                 max_hp: Fx::from_int(280),
                 max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
             Self::DropArmory => BuildingStats {
                 radius: Fx::from_ratio(210, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
             Self::StriderGantry => BuildingStats {
                 radius: Fx::from_ratio(210, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
             Self::ChassisCompiler => BuildingStats {
                 radius: Fx::from_ratio(152, 100),
@@ -960,6 +1036,7 @@ impl BuildingKind {
                 } else {
                     Fx::ZERO
                 },
+                armor: Fx::ZERO,
             },
             Self::SingularityForge => BuildingStats {
                 radius: Fx::from_ratio(168, 100),
@@ -969,17 +1046,86 @@ impl BuildingKind {
                 } else {
                     Fx::ZERO
                 },
+                armor: Fx::ZERO,
             },
             Self::GestationPolyp => BuildingStats {
                 radius: Fx::from_ratio(152, 100),
                 max_hp: Fx::from_int(1100),
                 max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
             Self::ChrysalisPit => BuildingStats {
                 radius: Fx::from_ratio(210, 100),
                 max_hp: Fx::from_int(1300),
                 max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
+            Self::AxiomSentinel => BuildingStats {
+                radius: Fx::from_ratio(108, 100),
+                max_hp: Fx::from_int(420),
+                max_shield: Fx::from_int(180),
+                armor: Fx::from_int(1),
+            },
+            Self::VanguardBastion => BuildingStats {
+                radius: Fx::from_ratio(132, 100),
+                max_hp: Fx::from_int(780),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(3),
+            },
+            Self::XenovirSpine => BuildingStats {
+                radius: Fx::from_ratio(114, 100),
+                max_hp: Fx::from_int(510),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(1),
+            },
+        }
+    }
+
+    pub const fn turret_stats(self) -> Option<TurretStats> {
+        match self {
+            Self::AxiomSentinel => Some(TurretStats {
+                range: Fx::from_ratio(92, 10),
+                min_range: Fx::ZERO,
+                damage: Fx::from_int(18),
+                splash_radius: Fx::ZERO,
+                cooldown: 48,
+                projectile_speed: Fx::ZERO,
+                hits_ground: true,
+                hits_air: true,
+                slow_ticks: 0,
+                dot_ticks: 0,
+                shot_code: TURRET_SHOT_SENTINEL,
+                projectile_kind: UnitKind::PrismObelisk,
+            }),
+            Self::VanguardBastion => Some(TurretStats {
+                range: Fx::from_ratio(70, 10),
+                min_range: Fx::from_ratio(16, 10),
+                damage: Fx::from_int(22),
+                splash_radius: Fx::from_ratio(145, 100),
+                cooldown: 72,
+                projectile_speed: Fx::from_ratio(92, 10),
+                hits_ground: true,
+                hits_air: false,
+                slow_ticks: 0,
+                dot_ticks: 0,
+                shot_code: TURRET_SHOT_BASTION,
+                projectile_kind: UnitKind::Aegis,
+            }),
+            Self::XenovirSpine => Some(TurretStats {
+                range: Fx::from_ratio(68, 10),
+                min_range: Fx::ZERO,
+                damage: Fx::from_int(12),
+                splash_radius: Fx::from_ratio(55, 100),
+                cooldown: 54,
+                projectile_speed: Fx::from_ratio(78, 10),
+                hits_ground: true,
+                hits_air: true,
+                slow_ticks: 120,
+                dot_ticks: 180,
+                shot_code: TURRET_SHOT_SPINE,
+                projectile_kind: UnitKind::VesperSlinger,
+            }),
+            _ => None,
         }
     }
 }
@@ -1014,6 +1160,14 @@ pub struct Building {
     pub rally_x: Fx,
     pub rally_y: Fx,
     pub rally_node_id: Option<u32>,
+    /// Remaining weapon cooldown for defensive turrets.
+    pub weapon_cooldown: u16,
+    /// Current turret target unit id (`0` if idle).
+    pub turret_target_id: u32,
+    /// Ticks remaining to play the Attack clip after a shot.
+    pub attack_flash_ticks: u16,
+    /// True while this structure currently occupies nav-grid cells.
+    pub nav_stamped: bool,
 }
 
 impl Building {
@@ -1072,6 +1226,10 @@ impl Building {
             rally_x: x,
             rally_y: y,
             rally_node_id: None,
+            weapon_cooldown: 0,
+            turret_target_id: 0,
+            attack_flash_ticks: 0,
+            nav_stamped: true,
         }
     }
 }
@@ -1238,6 +1396,10 @@ pub struct Unit {
     pub pending_exit_order: Order,
     /// After emerging, auto-assign the nearest resource node (harvesters with no rally).
     pub pending_auto_gather: bool,
+    /// Remaining Xenovir Spine slow ticks (`-30%` move speed).
+    pub spine_slow_ticks: u16,
+    /// Remaining Xenovir Spine damage-over-time ticks.
+    pub spine_dot_ticks: u16,
 }
 
 impl Unit {
@@ -1301,6 +1463,8 @@ impl Unit {
             exit_wait_ticks: 0,
             pending_exit_order: Order::Idle,
             pending_auto_gather: false,
+            spine_slow_ticks: 0,
+            spine_dot_ticks: 0,
         }
     }
 
@@ -1348,6 +1512,9 @@ impl Unit {
         }
         if self.in_enemy_bloom {
             spd = spd.mul(Fx::from_ratio(75, 100)); // -25% Corrosive slow
+        }
+        if self.spine_slow_ticks > 0 {
+            spd = spd.mul(Fx::from_ratio(70, 100)); // -30% Xenovir Spine plasma slow
         }
         spd
     }
@@ -1420,6 +1587,8 @@ pub struct Projectile {
     pub alive: bool,
     /// Unit id of the shooter, used so idle victims can retaliate.
     pub attacker_id: u32,
+    /// Xenovir Spine spit: apply slow + damage over time on hit.
+    pub spine_payload: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
