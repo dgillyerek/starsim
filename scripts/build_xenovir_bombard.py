@@ -1,75 +1,105 @@
-import bpy, os, sys, math
+import bpy, os, sys
 import numpy as np
+from PIL import Image
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-in_glb, ffd_npz, out_glb = argv[0], argv[1], argv[2]
-
-data = np.load(ffd_npz)
-bmin = data["bmin"].astype(np.float64)
-bmax = data["bmax"].astype(np.float64)
-grid = data["grid"].astype(np.float64)
-G = grid.shape[0]
-
-def eval_ffd_batch(pts):
-    norm = np.clip((pts - bmin[None, :]) / np.maximum(bmax - bmin, 1e-6)[None, :], 0.0, 1.0 - 1e-6) * (G - 1)
-    i0 = np.floor(norm).astype(np.int32)
-    f = norm - i0
-    i1 = np.minimum(i0 + 1, G - 1)
-    fx, fy, fz = f[:, 0:1], f[:, 1:2], f[:, 2:3]
-    ix0, iy0, iz0 = i0[:, 0], i0[:, 1], i0[:, 2]
-    ix1, iy1, iz1 = i1[:, 0], i1[:, 1], i1[:, 2]
-    disp = (
-        grid[ix0, iy0, iz0] * (1 - fx) * (1 - fy) * (1 - fz) +
-        grid[ix1, iy0, iz0] * fx       * (1 - fy) * (1 - fz) +
-        grid[ix0, iy1, iz0] * (1 - fx) * fy       * (1 - fz) +
-        grid[ix1, iy1, iz0] * fx       * fy       * (1 - fz) +
-        grid[ix0, iy0, iz1] * (1 - fx) * (1 - fy) * fz +
-        grid[ix1, iy0, iz1] * fx       * (1 - fy) * fz +
-        grid[ix0, iy1, iz1] * (1 - fx) * fy       * fz +
-        grid[ix1, iy1, iz1] * fx       * fy       * fz
-    )
-    return pts + disp
+in_glb, out_glb = argv[0], argv[1]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=in_glb)
 bpy.context.view_layer.update()
 
-# Evaluate deformed world-space vertex positions, keeping exact original ground plane (min Y)
-mesh_objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
-orig_min_y = 1e9
-new_min_y = 1e9
-cached = []
-for o in mesh_objs:
-    n = len(o.data.vertices)
-    if n == 0:
-        continue
-    mw = np.array(o.matrix_world, dtype=np.float64)
-    mwi = np.array(o.matrix_world.inverted(), dtype=np.float64)
-    co = np.empty(n * 3, dtype=np.float64)
-    o.data.vertices.foreach_get("co", co)
-    co = co.reshape((n, 3))
-    ones = np.ones((n, 1), dtype=np.float64)
-    b_world = (np.hstack([co, ones]) @ mw.T)[:, :3]
-    g_pts = np.stack([b_world[:, 0], b_world[:, 2], -b_world[:, 1]], axis=-1)
-    g_new = eval_ffd_batch(g_pts)
-    orig_min_y = min(orig_min_y, float(g_pts[:, 1].min()))
-    new_min_y = min(new_min_y, float(g_new[:, 1].min()))
-    cached.append((o, mwi, ones, g_new))
+def smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / max(e1 - e0, 1e-6), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
 
-dy_shift = new_min_y - orig_min_y
-for o, mwi, ones, g_new in cached:
-    g_adj = g_new.copy()
-    g_adj[:, 1] -= dy_shift
-    b_new = np.stack([g_adj[:, 0], -g_adj[:, 2], g_adj[:, 1]], axis=-1)
-    loc_new = (np.hstack([b_new, ones]) @ mwi.T)[:, :3]
-    o.data.vertices.foreach_set("co", loc_new.astype(np.float32).ravel())
-    o.data.update()
+targets = [o for o in bpy.data.objects if o.type == 'MESH' and o.name in ('Bombard_Hull', 'Sac')]
+all_z_min = 1e9
+deformed = {}
+for obj in targets:
+    me = obj.data
+    mw = np.array(obj.matrix_world, dtype=np.float64)
+    co = np.empty((len(me.vertices), 3), dtype=np.float64)
+    me.vertices.foreach_get("co", co.ravel())
+    w = (co @ mw[:3, :3].T) + mw[:3, 3]
+    x, y, z = w[:, 0].copy(), w[:, 1].copy(), w[:, 2].copy()
 
-os.makedirs(os.path.dirname(os.path.abspath(out_glb)), exist_ok=True)
-bpy.ops.export_scene.gltf(
-    filepath=out_glb,
-    export_format='GLB',
-    export_animations=True,
-    export_nla_strips=True,
-)
-print(f"EXPORTED: {out_glb} ({os.path.getsize(out_glb):,} bytes) orig_min_y={orig_min_y:.4f} dy_shift={dy_shift:+.4f}")
+    if obj.name == 'Bombard_Hull':
+        # 1. Gentle underbelly lift (clears front green without carving red arch in side/back)
+        belly_w = (1.0 - smoothstep(0.65, 1.25, np.abs(y))) * smoothstep(0.05, 0.22, z) * (1.0 - smoothstep(0.55, 0.88, z))
+        z += belly_w * 0.065
+
+        # 2. Subtle front nose / rear tail taper strictly inside existing bbox (preserves top_down & side alignment)
+        nose_w = smoothstep(0.90, 1.65, x) * smoothstep(0.50, 1.10, z) * (1.0 - smoothstep(0.55, 1.05, np.abs(y)))
+        tail_w = smoothstep(-0.90, -1.65, x) * smoothstep(0.75, 1.30, z) * (1.0 - smoothstep(0.55, 1.05, np.abs(y)))
+        x += nose_w * 0.08 - tail_w * 0.08
+
+    all_z_min = min(all_z_min, float(z.min()))
+    deformed[obj.name] = (np.stack([x, y, z], axis=-1), mw)
+
+for obj in targets:
+    w_new, mw = deformed[obj.name]
+    w_new[:, 2] -= all_z_min
+    mwi = np.linalg.inv(mw)
+    co_new = (w_new - mw[:3, 3]) @ mwi[:3, :3].T
+    obj.data.vertices.foreach_set("co", co_new.ravel())
+    obj.data.update()
+
+# Rich radial orchid-magenta Bombard_PlasmaSac (fixes blown-out white blob in top view!)
+tex_dir = "/tmp/bombard_v6_tex"
+os.makedirs(tex_dir, exist_ok=True)
+S = 512
+yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
+rr = np.hypot((xx - 0.5) * 2.0, (yy - 0.5) * 2.0)
+core = np.clip(1.0 - rr * 0.92, 0.0, 1.0)
+r = np.clip(72 + 183 * (core ** 0.75), 50, 255)
+g = np.clip(22 + 168 * (core ** 1.65), 18, 220)
+b = np.clip(68 + 178 * (core ** 0.85), 55, 248)
+sac_path = os.path.join(tex_dir, "bombard_sac_v3.png")
+Image.fromarray(np.stack([r, g, b], axis=-1).astype(np.uint8)).save(sac_path)
+
+sac_mat = bpy.data.materials.get("Bombard_PlasmaSac")
+if sac_mat and sac_mat.use_nodes:
+    nt = sac_mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.25
+    bsdf.inputs["Emission Strength"].default_value = 1.05
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    img = bpy.data.images.load(sac_path, check_existing=True)
+    img.colorspace_settings.name = 'sRGB'
+    img.pack()
+    tex.image = img
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+sac_obj = bpy.data.objects.get("Sac")
+if sac_obj:
+    me = sac_obj.data
+    if not me.uv_layers: me.uv_layers.new(name="UVMap")
+    uv_layer = me.uv_layers.active.data
+    xs = [v.co.x for v in me.vertices]; ys = [v.co.y for v in me.vertices]
+    cx, cy = 0.5*(min(xs)+max(xs)), 0.5*(min(ys)+max(ys))
+    rx, ry = max(0.5*(max(xs)-min(xs)), 1e-4), max(0.5*(max(ys)-min(ys)), 1e-4)
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            v = me.vertices[me.loops[li].vertex_index]
+            uv_layer[li].uv = (0.5 + 0.48*(v.co.x - cx)/rx, 0.5 + 0.48*(v.co.y - cy)/ry)
+
+alb_img = next((im for im in bpy.data.images if "base" in im.name.lower()), None)
+if alb_img:
+    W, H = alb_img.size
+    px = np.empty(W * H * 4, dtype=np.float32)
+    alb_img.pixels.foreach_get(px)
+    rgb = px.reshape(H, W, 4)[::-1, :, :3]
+    p = os.path.join(tex_dir, "bombard_base_v3.jpg")
+    Image.fromarray((np.clip(rgb, 0.0, 1.0) * 255).astype(np.uint8)).save(p, quality=92)
+    alb_img.filepath = p
+    alb_img.reload()
+    alb_img.pack()
+
+os.makedirs(os.path.dirname(out_glb), exist_ok=True)
+bpy.ops.export_scene.gltf(filepath=out_glb, export_format='GLB', export_animations=True, export_yup=True, export_image_format='AUTO')
+print("EXPORTED BOMBARD V6:", out_glb, os.path.getsize(out_glb))
