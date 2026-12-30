@@ -5,6 +5,7 @@ import {
   Faction,
   TRAIN_QUEUE_CAP,
   UnitKind,
+  isTurretBuilding,
 } from '../simBridge';
 import {
   createUnitConstructionRig,
@@ -34,6 +35,7 @@ import type {
   BuildingVisual,
   GestationPolypRig,
   RenderedBuildingInfo,
+  RenderedUnitInfo,
   TrainBayConfig,
   VanguardGantryArmNode,
   VanguardGantryBuildingRig,
@@ -64,6 +66,7 @@ export class BuildingManager {
   readonly buildingGroup = new THREE.Group();
   readonly buildingVisuals = new Map<number, BuildingVisual>();
   readonly lastBuildings = new Map<number, RenderedBuildingInfo>();
+  lastUnits: ReadonlyMap<number, RenderedUnitInfo> = new Map();
   private readonly textures: VfxTextureCache;
   private readonly assets: AssetLoader;
   private readonly vfx: VfxSystem;
@@ -733,6 +736,55 @@ export class BuildingManager {
       root.add(model);
     }
 
+    let turretYaw: THREE.Object3D | undefined;
+    let turretPitch: THREE.Object3D | undefined;
+    let mixer: THREE.AnimationMixer | undefined;
+    let idleAction: THREE.AnimationAction | undefined;
+    let attackAction: THREE.AnimationAction | undefined;
+    let beacon: THREE.Object3D | undefined;
+    const cyanSlits: THREE.Mesh[] = [];
+    const glowMats: THREE.MeshStandardMaterial[] = [];
+    if (buildingPrefab && isTurretBuilding(kind)) {
+      const model = root.children[root.children.length - 1];
+      turretYaw = model.getObjectByName('TurretYaw') ?? undefined;
+      turretPitch = model.getObjectByName('TurretPitch') ?? undefined;
+      beacon = model.getObjectByName('AntennaBeacon') ?? undefined;
+      for (let s = 0; s < 5; s++) {
+        const slit = model.getObjectByName(`CyanSlit_${s}`);
+        if (slit && (slit as THREE.Mesh).isMesh) cyanSlits.push(slit as THREE.Mesh);
+      }
+      const glowNodes = [beacon, ...cyanSlits].filter(Boolean) as THREE.Object3D[];
+      for (const node of glowNodes) {
+        node.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const cloned = mats.map((mat) => {
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              const cm = mat.clone();
+              glowMats.push(cm);
+              return cm;
+            }
+            return mat;
+          });
+          mesh.material = cloned.length === 1 ? cloned[0] : cloned;
+        });
+      }
+      const clips = modelKey ? this.assets.buildingAnimations.get(modelKey) : undefined;
+      if (clips && clips.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+        const idleClip = clips.find((c) => c.name.toLowerCase().includes('idle')) ?? clips[0];
+        const attackClip = clips.find((c) => c.name.toLowerCase().includes('attack'));
+        idleAction = idleClip ? mixer.clipAction(idleClip) : undefined;
+        attackAction = attackClip ? mixer.clipAction(attackClip) : undefined;
+        if (attackAction) {
+          attackAction.setLoop(THREE.LoopOnce, 1);
+          attackAction.clampWhenFinished = true;
+        }
+        idleAction?.play();
+      }
+    }
+
     if (!root.getObjectByName('heroBounceLight')) {
       const bounce = createHeroBounceLight(faction, kind, radius);
       if (bounce) root.add(bounce);
@@ -832,6 +884,20 @@ export class BuildingManager {
       radius,
       stageKey ? this.assets.stagePrefabs.get(stageKey) : undefined,
     );
+    // State-rig material cloning replaces turret glow clones; rebind so attack pulses still hit live mats.
+    if (isTurretBuilding(kind)) {
+      glowMats.length = 0;
+      for (const node of [beacon, ...cyanSlits].filter(Boolean) as THREE.Object3D[]) {
+        node.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            if (mat instanceof THREE.MeshStandardMaterial) glowMats.push(mat);
+          }
+        });
+      }
+    }
 
     this.buildingGroup.add(root);
     return {
@@ -854,6 +920,15 @@ export class BuildingManager {
       faction,
       pitBlend: kind === BuildingKind.ChrysalisPit ? 0 : undefined,
       stateRig,
+      turretYaw,
+      turretPitch,
+      mixer,
+      idleAction,
+      attackAction,
+      attackPlaying: false,
+      beacon,
+      cyanSlits,
+      glowMats,
     };
   }
 
@@ -1008,6 +1083,8 @@ export class BuildingManager {
       const rallyY = bldgData[off + 23] ?? y;
       const rallyNodeId = Math.round(bldgData[off + 24] ?? 0);
       const builderId = Math.round(bldgData[off + 25] ?? 0);
+      const turretTargetId = Math.round(bldgData[off + 26] ?? 0);
+      const attackFlashTicks = Math.round(bldgData[off + 27] ?? 0);
 
       alive.add(id);
       this.lastBuildings.set(id, {
@@ -1032,6 +1109,8 @@ export class BuildingManager {
         rallyY,
         rallyNodeId,
         builderId,
+        turretTargetId,
+        attackFlashTicks,
       });
 
       let vis = this.buildingVisuals.get(id);
@@ -1129,7 +1208,9 @@ export class BuildingManager {
         kind === BuildingKind.ChassisCompiler ||
         kind === BuildingKind.SingularityForge ||
         kind === BuildingKind.GestationPolyp ||
-        kind === BuildingKind.ChrysalisPit;
+        kind === BuildingKind.ChrysalisPit ||
+        isTurretBuilding(kind);
+      this.updateTurretVisual(vis, turretTargetId, attackFlashTicks, constructing, elapsedSec, dt);
       if (showHp) {
         const hOffset = buildingHpOffset(kind, faction, radius);
         const scr = this.worldToScreen(x, z + hOffset, y);
@@ -1166,6 +1247,51 @@ export class BuildingManager {
     this.ruins.update(dt, elapsedSec);
   }
 
+
+  private updateTurretVisual(
+    vis: BuildingVisual,
+    targetId: number,
+    attackFlashTicks: number,
+    constructing: boolean,
+    elapsedSec: number,
+    dt: number,
+  ): void {
+    if (!isTurretBuilding(vis.kind)) return;
+    vis.mixer?.update(dt);
+    const attacking = !constructing && attackFlashTicks > 0;
+    if (attacking && vis.attackAction && !vis.attackPlaying) {
+      vis.idleAction?.fadeOut(0.08);
+      vis.attackAction.reset().fadeIn(0.06).play();
+      vis.attackPlaying = true;
+    } else if (!attacking && vis.attackPlaying) {
+      vis.attackAction?.fadeOut(0.1);
+      vis.idleAction?.reset().fadeIn(0.12).play();
+      vis.attackPlaying = false;
+    }
+    const target = targetId > 0 ? this.lastUnits.get(targetId) : undefined;
+    if (target && vis.turretYaw) {
+      vis.root.updateMatrixWorld(true);
+      const worldTarget = new THREE.Vector3(target.x, target.z + 0.45, target.y);
+      const local = vis.turretYaw.parent
+        ? vis.turretYaw.parent.worldToLocal(worldTarget.clone())
+        : worldTarget;
+      vis.turretYaw.rotation.y = -Math.atan2(local.z, local.x);
+      if (vis.turretPitch) {
+        const dist = Math.max(0.2, Math.hypot(local.x, local.z));
+        const pitch = Math.atan2(local.y - vis.turretPitch.position.y, dist);
+        vis.turretPitch.rotation.z = THREE.MathUtils.clamp(pitch, -0.55, 0.7);
+      }
+    }
+    if (vis.beacon) {
+      const blink = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(elapsedSec * 7.5));
+      vis.beacon.scale.setScalar(0.92 + blink * 0.16);
+    }
+    for (const mat of vis.glowMats) {
+      const pulse = attacking ? 1.55 : 0.85 + 0.35 * Math.sin(elapsedSec * 4.2);
+      mat.emissiveIntensity = pulse;
+      if (mat.emissive.getHex() === 0) mat.emissive.setHex(0x3beeff);
+    }
+  }
 
   clear(): void {
     for (const bv of this.buildingVisuals.values()) {

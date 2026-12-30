@@ -37,6 +37,7 @@ export class AssetLoader {
   readonly buildingPrefabs = new Map<string, THREE.Group>();
   readonly ruinPrefabs = new Map<string, THREE.Group>();
   readonly stagePrefabs = new Map<string, Partial<Record<'construct_early' | 'construct_mid' | 'damaged' | 'ruin', THREE.Group>>>();
+  readonly buildingAnimations = new Map<string, THREE.AnimationClip[]>();
   readonly resourcePrefabs = new Map<number, THREE.Group>();
   readonly harvestPrefabs = new Map<string, THREE.Group>();
   readonly levelGroup = new THREE.Group();
@@ -932,6 +933,7 @@ export class AssetLoader {
       }
     });
     this.buildingPrefabs.set(key, gltf.scene);
+    this.buildingAnimations.set(key, gltf.animations || []);
   }
 
   private async loadOptionalStageModel(url: string): Promise<THREE.Group | undefined> {

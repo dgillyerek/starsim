@@ -157,6 +157,9 @@ fn resolve_static_contacts(
                 nx = rx2;
                 ny = ry2;
             }
+        } else if map.props_provide_deck(nx, ny) {
+            // 2D nav cannot represent a raised deck over a chasm, so a walkable
+            // bridge deck overrides analytic Sector 09 cliff collision.
         } else {
             let (rx, ry) = resolve_cliff_collision(nx, ny, radius);
             let (sx, sy) = slide_tangential(prev_x, prev_y, nx, ny, rx, ry);
@@ -164,6 +167,12 @@ fn resolve_static_contacts(
             nx = rx2;
             ny = ry2;
         }
+    }
+
+    if !pouncing {
+        let (px, py) = map.resolve_prop_collision(nx, ny, radius);
+        nx = px;
+        ny = py;
     }
 
     // Sequential slides can shove a unit from one solid into another. Finish

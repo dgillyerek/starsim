@@ -310,6 +310,15 @@ impl Simulation {
         if !has_hq {
             return false;
         }
+        if let Some(req) = kind.tech_requirement() {
+            let has_tech = self
+                .buildings
+                .iter()
+                .any(|b| b.is_operational() && b.team == team && b.kind == req);
+            if !has_tech {
+                return false;
+            }
+        }
         let Some((ca, cf, cr)) = kind.construct_cost() else {
             return false;
         };
@@ -363,6 +372,10 @@ impl Simulation {
             rally_x: cx,
             rally_y: cy,
             rally_node_id: None,
+            weapon_cooldown: 0,
+            turret_target_id: 0,
+            attack_flash_ticks: 0,
+            nav_stamped: true,
         });
         self.map.stamp_building(cx, cy, stats.radius, true);
         self.assign_build_order(worker_idx, bid, false);
@@ -399,6 +412,7 @@ impl Simulation {
         self.buildings[bi].builder_id = None;
         self.buildings[bi].train_queue.clear();
         self.map.stamp_building(bx, by, br, false);
+        self.buildings[bi].nav_stamped = false;
         if let Some(uid) = builder {
             if let Some(ui) = find_unit_idx_by_id(&self.units, uid) {
                 if matches!(self.units[ui].order, Order::Build { building_id: bid } if bid == building_id)
@@ -563,6 +577,107 @@ impl Simulation {
             _ => self.economies[ti].overdrive_level += 1,
         }
         true
+    }
+
+    pub(crate) fn release_dead_building_footprints(&mut self) {
+        let b_len = self.buildings.len();
+        for bi in 0..b_len {
+            if self.buildings[bi].alive || !self.buildings[bi].nav_stamped {
+                continue;
+            }
+            let bx = self.buildings[bi].x;
+            let by = self.buildings[bi].y;
+            let br = self.buildings[bi].radius;
+            self.map.stamp_building(bx, by, br, false);
+            self.buildings[bi].nav_stamped = false;
+            self.buildings[bi].turret_target_id = 0;
+        }
+    }
+
+    /// Team 1 builds faction turrets near HQ / expansions when threatened or after opening tech.
+    pub(crate) fn try_ai_build_turret(&mut self) {
+        if self.tick % 60 != 20 {
+            return;
+        }
+        let faction = self.enemy_faction;
+        let kind = BuildingKind::turret_for(faction);
+        let turret_count = self
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 1 && b.kind == kind)
+            .count();
+        if turret_count >= 3 {
+            return;
+        }
+        let Some(req) = kind.tech_requirement() else {
+            return;
+        };
+        let has_tech = self
+            .buildings
+            .iter()
+            .any(|b| b.is_operational() && b.team == 1 && b.kind == req);
+        if !has_tech {
+            return;
+        }
+        let hq = self
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ);
+        let Some(hq) = hq else {
+            return;
+        };
+        let hx = hq.x;
+        let hy = hq.y;
+        let threatened = self.units.iter().any(|u| {
+            u.alive
+                && u.team == 0
+                && !u.kind.is_harvester()
+                && Fx::within_dist(u.x.sub(hx), u.y.sub(hy), Fx::from_int(22))
+        });
+        let expansion_threat = self.buildings.iter().any(|b| {
+            if !b.alive || b.team != 1 {
+                return false;
+            }
+            self.units.iter().any(|u| {
+                u.alive
+                    && u.team == 0
+                    && !u.kind.is_harvester()
+                    && Fx::within_dist(u.x.sub(b.x), u.y.sub(b.y), Fx::from_int(16))
+            })
+        });
+        if !threatened && !expansion_threat && self.tick < 1500 {
+            return;
+        }
+        if turret_count >= 1 && !threatened && !expansion_threat && self.tick < 2400 {
+            return;
+        }
+        let Some((ca, cf, cr)) = kind.construct_cost() else {
+            return;
+        };
+        if self.economies[1].alloy < ca + 80
+            || self.economies[1].flux < cf
+            || self.economies[1].resonance < cr
+        {
+            return;
+        }
+        let toward = if hx.0 > 0 { -1 } else { 1 };
+        let offsets = [
+            (toward * 6, 5),
+            (toward * 6, -5),
+            (toward * 4, 8),
+            (toward * 4, -8),
+            (toward * 8, 0),
+            (-toward * 5, 6),
+        ];
+        let start = (self.tick / 60) as usize % offsets.len();
+        for i in 0..offsets.len() {
+            let (ox, oy) = offsets[(start + i) % offsets.len()];
+            let x = hx.add(Fx::from_int(ox));
+            let y = hy.add(Fx::from_int(oy));
+            if self.cmd_build(1, kind as u8, x, y) {
+                return;
+            }
+        }
     }
 
 }

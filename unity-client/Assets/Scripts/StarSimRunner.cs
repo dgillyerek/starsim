@@ -13,11 +13,12 @@ namespace StarSim
         public uint enemyFaction = 2;
         public GameObject[] unitPrefabs = new GameObject[19];
         /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry,
-        /// 5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit.
+        /// 5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit,
+        /// 9=AxiomSentinel, 10=VanguardBastion, 11=XenovirSpine.
         /// Vanguard: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
         /// Axiom production: axiom_t12_chassis_compiler, axiom_t3_singularity_forge.
         /// Xenovir production: xenovir_t12_gestation_polyp, xenovir_t3_chrysalis_pit.
-        public GameObject[] buildingPrefabs = new GameObject[9];
+        public GameObject[] buildingPrefabs = new GameObject[12];
         /// Faction Command HQ models (CommandHQ is shared BuildingKind 0).
         public GameObject axiomHqPrefab;
         public GameObject xenovirHqPrefab;
@@ -28,9 +29,9 @@ namespace StarSim
         // Fit each GLB's horizontal extent to the same target width the web client uses.
         private static readonly float[] UnitVisualScale =
         {
-            1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.464f,
+            1.349f, 1.089f, 1.311f, 0.268f, 1.071f, 1.066f, 0.391f,
             0.546f, 1.359f, 0.653f, 0.580f, 0.823f, 0.728f,
-            0.702f, 1.134f, 1.335f, 0.656f, 1.125f, 0.853f,
+            0.620f, 1.051f, 1.335f, 0.569f, 0.867f, 0.439f,
         };
 
         private const float TickSec = 1f / 60f;

@@ -1623,8 +1623,8 @@ body,
 .editor-drawer {
   position: fixed;
   top: 56px;
-  left: -340px;
-  width: 324px;
+  left: -360px;
+  width: 344px;
   max-height: calc(100vh - 140px);
   background: rgba(11, 17, 27, 0.94);
   border: 1px solid rgba(90, 168, 255, 0.35);
@@ -1648,8 +1648,57 @@ body,
 
 .ed-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
+}
+
+.ed-prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ed-prop-group-title {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9fd4ff;
+}
+
+.ed-prop-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ed-prop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(110, 152, 220, 0.28);
+  border-radius: 6px;
+  background: rgba(16, 26, 42, 0.92);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ed-prop-card img {
+  width: 100%;
+  height: 62px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.ed-prop-card span {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.ed-prop-card.active {
+  border-color: rgba(84, 222, 245, 0.85);
+  box-shadow: 0 0 0 1px rgba(84, 222, 245, 0.35);
 }
 
 .ed-body {

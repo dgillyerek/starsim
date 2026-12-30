@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ArenaBounds, Faction, OBSTACLE_STRIDE } from '../simBridge';
+import { ArenaBounds, Faction, OBSTACLE_STRIDE, ZONE_STRIDE } from '../simBridge';
 import type {
   AssetLoadTick,
   RenderedBuildingInfo,
@@ -23,6 +23,7 @@ import { UnitManager } from './unitVisuals';
 import { OverlayManager } from './overlays';
 import { HpBarManager } from './hpBars';
 import { ProjectileManager } from './projectiles';
+import { PropVisuals } from './propVisuals';
 
 export class RtsRenderer {
   readonly scene: THREE.Scene;
@@ -42,6 +43,7 @@ export class RtsRenderer {
   private readonly projectiles: ProjectileManager;
   private readonly hpBars: HpBarManager;
   private readonly overlays: OverlayManager;
+  private readonly props: PropVisuals;
 
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
   readonly lastObstacles: RenderedObstacleInfo[] = [];
@@ -123,6 +125,8 @@ export class RtsRenderer {
     );
 
     this.overlays = new OverlayManager(this.scene, this.textures, () => this.teamFactions);
+    this.props = new PropVisuals(this.scene);
+    void this.props.load();
     this.vfx = new VfxSystem(this.scene, this.textures, {
       getFactionForTeam: (team) => this.factionForTeam(team),
       addScreenShake: (amount) => this.cameraCtrl.addScreenShake(amount),
@@ -292,6 +296,7 @@ export class RtsRenderer {
     this.renderer.shadowMap.enabled = unitCount <= 120;
 
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
+    this.buildings.lastUnits = this.units.lastRenderedUnits;
     this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
     this.assets.setArmoryPits(this.buildings.lastBuildings.values());
     this.buildings.updateSingularityForgeRigs(unitData, unitCount, dt);
@@ -314,8 +319,10 @@ export class RtsRenderer {
       elapsedSec,
     );
     this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec, this.camera.quaternion);
+    this.vfx.syncT3Projectiles(projData, projCount, alpha);
 
     this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
+    this.vfx.syncT3Zones(zoneData, zoneCount, ZONE_STRIDE, elapsedSec);
     this.overlays.updateMeshLinkLines(linkData, linkCount);
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);
@@ -323,6 +330,18 @@ export class RtsRenderer {
     this.cameraCtrl.decayScreenShake(dt);
 
     this.composer.render();
+  }
+
+  syncProps(data: Float32Array, count: number, heightAt: (x: number, y: number) => number): void {
+    this.props.sync(data, count, heightAt);
+  }
+
+  setPropGhost(defId: number | null, x: number, y: number, z: number, yaw: number): void {
+    this.props.setGhost(defId, x, y, z, yaw);
+  }
+
+  clearPropGhost(): void {
+    this.props.clearGhost();
   }
 
   setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {

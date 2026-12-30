@@ -2,10 +2,29 @@ export const UNIT_STRIDE = 21;
 export const PROJ_STRIDE = 10;
 export const EVENT_STRIDE = 8;
 export const OBSTACLE_STRIDE = 4;
+export const PROP_STRIDE = 5;
+
+export interface PropCatalogEntry {
+  id: number;
+  slug: string;
+  name: string;
+  biome: 'cryo' | 'rift';
+  model: string;
+  thumb: string;
+}
+
+export const PROP_CATALOG: PropCatalogEntry[] = [
+  { id: 0, slug: 'env_cryo_outpost_bunker', name: 'Outpost Bunker', biome: 'cryo', model: '/assets/models/env_cryo_outpost_bunker.glb', thumb: '/assets/concept/env/env_cryo_outpost_bunker.jpg' },
+  { id: 1, slug: 'env_cryo_dish_ruin', name: 'Dish Ruin', biome: 'cryo', model: '/assets/models/env_cryo_dish_ruin.glb', thumb: '/assets/concept/env/env_cryo_dish_ruin.jpg' },
+  { id: 2, slug: 'env_cryo_bridge_and_cliff', name: 'Bridge and Cliff', biome: 'cryo', model: '/assets/models/env_cryo_bridge_and_cliff.glb', thumb: '/assets/concept/env/env_cryo_bridge_and_cliff.jpg' },
+  { id: 3, slug: 'env_rift_bio_spire', name: 'Bio Spire', biome: 'rift', model: '/assets/models/env_rift_bio_spire.glb', thumb: '/assets/concept/env/env_rift_bio_spire.jpg' },
+  { id: 4, slug: 'env_rift_chasm_bridge', name: 'Chasm Bridge', biome: 'rift', model: '/assets/models/env_rift_chasm_bridge.glb', thumb: '/assets/concept/env/env_rift_chasm_bridge.jpg' },
+  { id: 5, slug: 'env_rift_chitin_arch', name: 'Chitin Arch', biome: 'rift', model: '/assets/models/env_rift_chitin_arch.glb', thumb: '/assets/concept/env/env_rift_chitin_arch.jpg' },
+];
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
 export const RESOURCE_STRIDE = 8;
-export const BUILDING_STRIDE = 26;
+export const BUILDING_STRIDE = 28;
 export const TRAIN_QUEUE_CAP = 6;
 export const ORDER_QUEUE_STRIDE = 6;
 export const ECONOMY_LEN = 20;
@@ -54,7 +73,35 @@ export const BuildingKind = {
   SingularityForge: 6,
   GestationPolyp: 7,
   ChrysalisPit: 8,
+  AxiomSentinel: 9,
+  VanguardBastion: 10,
+  XenovirSpine: 11,
 } as const;
+
+export const TURRET_SHOT_SENTINEL = 209;
+export const TURRET_SHOT_BASTION = 210;
+export const TURRET_SHOT_SPINE = 211;
+
+export function isTurretBuilding(kind: number): boolean {
+  return (
+    kind === BuildingKind.AxiomSentinel ||
+    kind === BuildingKind.VanguardBastion ||
+    kind === BuildingKind.XenovirSpine
+  );
+}
+
+export function turretKindForFaction(faction: number): number {
+  if (faction === Faction.Axiom) return BuildingKind.AxiomSentinel;
+  if (faction === Faction.Xenovir) return BuildingKind.XenovirSpine;
+  return BuildingKind.VanguardBastion;
+}
+
+export function turretTechRequirement(kind: number): number | null {
+  if (kind === BuildingKind.AxiomSentinel) return BuildingKind.ChassisCompiler;
+  if (kind === BuildingKind.VanguardBastion) return BuildingKind.DropArmory;
+  if (kind === BuildingKind.XenovirSpine) return BuildingKind.GestationPolyp;
+  return null;
+}
 
 export function isProductionBuilding(kind: number): boolean {
   return (
@@ -92,26 +139,32 @@ export function isConstructableBuilding(kind: number): boolean {
     kind === BuildingKind.ChassisCompiler ||
     kind === BuildingKind.SingularityForge ||
     kind === BuildingKind.GestationPolyp ||
-    kind === BuildingKind.ChrysalisPit
+    kind === BuildingKind.ChrysalisPit ||
+    kind === BuildingKind.AxiomSentinel ||
+    kind === BuildingKind.VanguardBastion ||
+    kind === BuildingKind.XenovirSpine
   );
 }
 
-export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number }[] {
+export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number; hotkey?: string }[] {
   if (faction === Faction.Vanguard) {
     return [
       { kind: BuildingKind.DropArmory, name: 'Drop Armory', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.StriderGantry, name: 'Strider Gantry', alloy: 200, flux: 80, resonance: 40 },
+      { kind: BuildingKind.VanguardBastion, name: 'Vanguard Bastion', alloy: 150, flux: 40, resonance: 0, hotkey: 'D' },
     ];
   }
   if (faction === Faction.Axiom) {
     return [
       { kind: BuildingKind.ChassisCompiler, name: 'Chassis Compiler', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.SingularityForge, name: 'Singularity Forge', alloy: 200, flux: 80, resonance: 40 },
+      { kind: BuildingKind.AxiomSentinel, name: 'Axiom Sentinel', alloy: 125, flux: 55, resonance: 0, hotkey: 'D' },
     ];
   }
   return [
     { kind: BuildingKind.GestationPolyp, name: 'Gestation Polyp', alloy: 150, flux: 40, resonance: 0 },
     { kind: BuildingKind.ChrysalisPit, name: 'Chrysalis Pit', alloy: 200, flux: 80, resonance: 40 },
+    { kind: BuildingKind.XenovirSpine, name: 'Xenovir Spine', alloy: 110, flux: 35, resonance: 0, hotkey: 'D' },
   ];
 }
 
@@ -129,6 +182,9 @@ export function buildingDisplayName(kind: number, faction: number): string {
   if (kind === BuildingKind.ChrysalisPit) return 'Chrysalis Pit';
   if (kind === BuildingKind.SiphonPylon) return 'Siphon Pylon';
   if (kind === BuildingKind.BloomTendril) return 'Bloom Tendril';
+  if (kind === BuildingKind.AxiomSentinel) return 'Axiom Sentinel';
+  if (kind === BuildingKind.VanguardBastion) return 'Vanguard Bastion';
+  if (kind === BuildingKind.XenovirSpine) return 'Xenovir Spine';
   return 'Building';
 }
 
@@ -286,6 +342,10 @@ interface WasmExports extends WebAssembly.Exports {
   sim_get_events_count: () => number;
   sim_get_obstacles_ptr: () => number;
   sim_get_obstacles_count: () => number;
+  sim_get_props_ptr: () => number;
+  sim_get_props_count: () => number;
+  sim_place_prop: (defId: number, x: number, y: number, yaw: number) => number;
+  sim_remove_prop_at: (x: number, y: number) => number;
   sim_get_zones_ptr: () => number;
   sim_get_zones_count: () => number;
   sim_get_links_ptr: () => number;
@@ -576,6 +636,20 @@ export class SimBridge {
     const count = this.exports.sim_get_obstacles_count();
     const ptr = this.exports.sim_get_obstacles_ptr();
     return { data: new Float32Array(this.exports.memory.buffer, ptr, count * OBSTACLE_STRIDE), count };
+  }
+
+  getPropsView(): { data: Float32Array; count: number } {
+    const count = this.exports.sim_get_props_count();
+    const ptr = this.exports.sim_get_props_ptr();
+    return { data: new Float32Array(this.exports.memory.buffer, ptr, count * PROP_STRIDE), count };
+  }
+
+  placeProp(defId: number, x: number, y: number, yaw: number): boolean {
+    return this.exports.sim_place_prop(defId >>> 0, x, y, yaw) === 1;
+  }
+
+  removePropAt(x: number, y: number): boolean {
+    return this.exports.sim_remove_prop_at(x, y) === 1;
   }
 
   getZonesView(): { data: Float32Array; count: number } {

@@ -91,7 +91,12 @@ export class ProjectileManager {
       const faction = factionForUnitKind(kind);
       const isVesper = kind === UnitKind.VesperSlinger;
       const isBombard = kind === UnitKind.UmbraBombard;
+      const isVulcan = kind === UnitKind.Vulcan;
+      const isObelisk = kind === UnitKind.PrismObelisk;
+      const isWeaver = kind === UnitKind.NaniteWeaver;
+      const isCantor = kind === UnitKind.VeilCantor;
       const isAxiom = faction === Faction.Axiom;
+      if (isObelisk || isVulcan || isBombard) continue;
 
       this.tmpPos.set(px + (x - px) * alpha, pz + (z - pz) * alpha, py + (y - py) * alpha);
       this.tmpDir.set(x - px, z - pz, y - py);
@@ -103,11 +108,19 @@ export class ProjectileManager {
       }
 
       // Core
-      const coreScale = rad * (isBombard ? 1.12 : isVesper ? 0.95 : isAxiom ? 0.82 : 0.78);
-      this.tmpScale.setScalar(coreScale);
+      const coreScale = rad * (isBombard ? 1.55 : isVulcan ? 1.35 : isVesper ? 0.95 : isObelisk ? 0.42 : isWeaver ? 0.7 : isAxiom ? 0.82 : 0.78);
+      if (isVulcan) {
+        this.tmpScale.set(coreScale * 0.55, coreScale * 2.35, coreScale * 0.55);
+      } else if (isBombard) {
+        this.tmpScale.set(coreScale * 1.15, coreScale * 0.92, coreScale * 1.15);
+      } else {
+        this.tmpScale.setScalar(coreScale);
+      }
       this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
-      this.tmpColor.setHex(isVesper || isBombard ? 0xffd6ff : 0xffffff);
-      if (isAxiom) {
+      this.tmpColor.setHex(
+        isVulcan ? 0x9a9488 : isBombard ? 0xff4adf : isVesper ? 0xffd6ff : isCantor ? 0xd8fff8 : 0xffffff,
+      );
+      if (isAxiom && !isVulcan) {
         this.octaCores.setMatrixAt(octaIdx, this.tmpMat);
         this.octaCores.setColorAt(octaIdx, this.tmpColor);
         octaIdx++;
@@ -119,23 +132,27 @@ export class ProjectileManager {
 
       // Additive Halo billboard
       const pulse = 0.9 + Math.sin(elapsedSec * 22 + pid) * 0.14;
-      const haloMul = isBombard ? 6.4 : isVesper ? 5.6 : isAxiom ? 4.6 : 4.8;
+      const haloMul = isBombard ? 4.4 : isVulcan ? 1.15 : isVesper ? 5.6 : isObelisk ? 2.2 : isWeaver ? 4.2 : isCantor ? 5.2 : isAxiom ? 4.6 : 4.8;
       this.tmpScale.setScalar(rad * haloMul * pulse);
       this.tmpMat.compose(this.tmpPos, cameraQuat ?? this.tmpQuat, this.tmpScale);
-      this.tmpColor.setHex(isVesper || isBombard ? 0xd45aff : isAxiom ? 0x52f4ff : 0x2df5c8);
+      this.tmpColor.setHex(
+        isVulcan ? 0xff9a32 : isVesper || isBombard ? 0xd45aff : isCantor ? 0x5ef0dc : isAxiom ? 0x52f4ff : 0x2df5c8,
+      );
       this.halos.setMatrixAt(haloIdx, this.tmpMat);
       this.halos.setColorAt(haloIdx, this.tmpColor);
       haloIdx++;
 
       // Tail Cone
-      const tailW = rad * (isBombard ? 1.35 : isVesper ? 1.15 : isAxiom ? 0.85 : 1.35);
-      const tailLen = rad * (isBombard ? 7.2 : isVesper ? 6.4 : isAxiom ? 6.8 : 4.6);
-      const tailBack = rad * (isBombard ? 3.5 : isVesper ? 3.1 : isAxiom ? 3.3 : 2.2);
+      const tailW = rad * (isBombard ? 2.35 : isVulcan ? 1.15 : isVesper ? 1.15 : isObelisk ? 0.45 : isAxiom ? 0.85 : 1.35);
+      const tailLen = rad * (isBombard ? 11.2 : isVulcan ? 9.4 : isVesper ? 6.4 : isObelisk ? 3.2 : isAxiom ? 6.8 : 4.6);
+      const tailBack = rad * (isBombard ? 4.4 : isVulcan ? 4.0 : isVesper ? 3.1 : isAxiom ? 3.3 : 2.2);
       this.tmpTailOff.set(0, -tailBack, 0).applyQuaternion(this.tmpQuat);
       this.tmpTailPos.copy(this.tmpPos).add(this.tmpTailOff);
       this.tmpScale.set(tailW, tailLen, tailW);
       this.tmpMat.compose(this.tmpTailPos, this.tmpQuat, this.tmpScale);
-      this.tmpColor.setHex(isVesper || isBombard ? 0xc84aff : isAxiom ? 0x3ec8ff : 0x2df5c8);
+      this.tmpColor.setHex(
+        isVulcan ? 0x8a8478 : isVesper || isBombard ? 0xc84aff : isCantor ? 0x3ad8c8 : isAxiom ? 0x3ec8ff : 0x2df5c8,
+      );
       this.tails.setMatrixAt(tailIdx, this.tmpMat);
       this.tails.setColorAt(tailIdx, this.tmpColor);
       tailIdx++;

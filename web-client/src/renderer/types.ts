@@ -35,6 +35,8 @@ export interface RenderedBuildingInfo {
   rallyY: number;
   rallyNodeId: number;
   builderId: number;
+  turretTargetId: number;
+  attackFlashTicks: number;
 }
 
 export interface RenderedUnitInfo {
@@ -401,4 +403,13 @@ export interface BuildingVisual {
   pitHoldProgress?: number;
   stateRig?: BuildingStateRig;
   lastSnapshot?: BuildingStateSnapshot;
+  turretYaw?: THREE.Object3D;
+  turretPitch?: THREE.Object3D;
+  mixer?: THREE.AnimationMixer;
+  idleAction?: THREE.AnimationAction;
+  attackAction?: THREE.AnimationAction;
+  attackPlaying?: boolean;
+  beacon?: THREE.Object3D;
+  cyanSlits: THREE.Mesh[];
+  glowMats: THREE.MeshStandardMaterial[];
 }

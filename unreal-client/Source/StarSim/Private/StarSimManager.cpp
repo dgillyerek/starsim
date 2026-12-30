@@ -27,7 +27,7 @@ static const TCHAR* GUnitMeshPaths[10] = {
 };
 
 /** BuildingKind -> imported production meshes (normalized GLB sources in Content/Models). */
-static const TCHAR* GBuildingMeshPaths[9] = {
+static const TCHAR* GBuildingMeshPaths[12] = {
 	TEXT("/Game/Models/vanguard_hq_ares_lander.vanguard_hq_ares_lander"),
 	nullptr, // SiphonPylon (Axiom extractor)
 	nullptr, // BloomTendril (Xenovir extractor)
@@ -37,6 +37,9 @@ static const TCHAR* GBuildingMeshPaths[9] = {
 	TEXT("/Game/Models/axiom_t3_singularity_forge.axiom_t3_singularity_forge"),
 	TEXT("/Game/Models/xenovir_t12_gestation_polyp.xenovir_t12_gestation_polyp"),
 	TEXT("/Game/Models/xenovir_t3_chrysalis_pit.xenovir_t3_chrysalis_pit"),
+	TEXT("/Game/Models/axiom_turret_sentinel.axiom_turret_sentinel"),
+	TEXT("/Game/Models/vanguard_turret_bastion.vanguard_turret_bastion"),
+	TEXT("/Game/Models/xenovir_turret_spine.xenovir_turret_spine"),
 };
 
 /** ResourceKind -> imported normalized resource node meshes (Content/Models). */
@@ -93,7 +96,7 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			}
 		}
 	}
-	for (int32 k = 0; k < 9; k++)
+	for (int32 k = 0; k < 12; k++)
 	{
 		if (GBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
 		{
@@ -380,19 +383,19 @@ static const float GUnitVisualScale[19] = {
 	0.268f, // VectorDrone   0.78 / 2.908
 	1.071f, // Tessera       1.02 / 0.952
 	1.066f, // NaniteWeaver  1.42 / 1.332
-	0.464f, // RazorMite     0.42 / 0.906
+	0.391f, // RazorMite     0.42 / 1.074
 	0.546f, // NyxLasher     0.74 / 1.355
 	1.359f, // VesperSlinger 1.00 / 0.736
 	0.653f, // MawLeviathan  1.62 / 2.481
 	0.580f, // ScavengerRig  1.17 / 2.018
 	0.823f, // Fabricator    1.14 / 1.386
 	0.728f, // SporeForager  1.17 / 1.607
-	0.702f, // Vulcan        2.05 / 2.920
-	1.134f, // Argus         1.48 / 1.305
+	0.620f, // Vulcan        2.05 / 3.308
+	1.051f, // Argus         1.48 / 1.408
 	1.335f, // PrismObelisk  1.22 / 0.914
-	0.656f, // SanctumWarden 1.82 / 2.773
-	1.125f, // VeilCantor    1.78 / 1.582
-	0.853f, // UmbraBombard  2.22 / 2.602
+	0.569f, // SanctumWarden 1.82 / 3.199
+	0.867f, // VeilCantor    1.78 / 2.054
+	0.439f, // UmbraBombard  2.22 / 5.062
 };
 
 void AStarSimManager::SyncUnits(float Alpha)
