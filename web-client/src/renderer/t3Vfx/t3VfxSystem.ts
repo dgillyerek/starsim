@@ -5,8 +5,10 @@ import {
   createChoirRingMaterial,
   createCrackDecalMaterial,
   createFaradayDomeMaterial,
+  createFireVolumeMaterial,
   createHexDomeMaterial,
   createRingBandMaterial,
+  createSmokeVolumeMaterial,
   createStarburstMaterial,
   createTendrilMaterial,
   createTendrilTubeMaterial,
@@ -164,7 +166,7 @@ export class T3VfxSystem {
     const startY = z + 1.28;
     const endY = tz + 0.18;
     this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.85);
-    this.spawnPlateStarburst(tx, tz, ty, 1.7, 0.55);
+    this.spawnPlateStarburst(tx, tz, ty, 3.15, 0.8);
     for (let i = 0; i < 5; i++) {
       const j = 0.08 + i * 0.03;
       this.spawnLightning(
@@ -247,8 +249,8 @@ export class T3VfxSystem {
     const r = Math.max(4.6, radius * 3.6);
     this.spawnFlash(x, z + 0.85, y, 0xffe8c0, 0.45, 1.8, 0.12);
     this.spawnCrack(x, z, y, r * 0.38, 3.8);
-    this.spawnFireballLayers(x, z + 0.95, y, r);
-    this.spawnSmokeColumn(x, z, y, r);
+    this.spawnFireVolume(x, z + 0.95, y, 2.2, 0.62);
+    this.spawnSmokeVolume(x + 0.08, z + 2.45, y - 0.05, 1.35, 3.05, 2.2);
     this.spawnThinSparks(x, z + 0.55, y, 36);
     this.spawnDebrisBurst(x, z + 0.28, y, 12);
   }
@@ -470,6 +472,11 @@ export class T3VfxSystem {
         const anyMat = mat as THREE.ShaderMaterial & THREE.MeshBasicMaterial & THREE.SpriteMaterial;
         if (anyMat.uniforms?.uTime) anyMat.uniforms.uTime.value = this.elapsed;
         if (anyMat.uniforms?.uOpacity) anyMat.uniforms.uOpacity.value = f.fade === false ? 1 : p;
+        if (anyMat.uniforms?.uAge) anyMat.uniforms.uAge.value = 1 - p;
+        if (anyMat.uniforms?.uGrow) {
+          const age = 1 - p;
+          anyMat.uniforms.uGrow.value = age < 0.28 ? age / 0.28 : age > 0.72 ? (1 - age) / 0.28 : 1;
+        }
         if ('opacity' in anyMat && !anyMat.uniforms) {
           anyMat.opacity = (f.fade === false ? 1 : p) * (anyMat.userData.baseOpacity ?? 1);
         }
@@ -954,85 +961,69 @@ export class T3VfxSystem {
     }
   }
 
-  private spawnFireballLayers(x: number, y: number, z: number, radius: number): void {
-    const colors = [0xfff0c8, 0xff8a28, 0xc43810, 0xff6a18];
-    for (let i = 0; i < 4; i++) {
-      this.spawnFlipbookBurst(
-        x + (Math.random() - 0.5) * 0.28,
-        y + i * 0.18,
-        z + (Math.random() - 0.5) * 0.28,
-        colors[i],
-        1,
-        0.52 + i * 0.06,
-        radius * (0.72 + i * 0.12),
-        true,
-        'fire',
-      );
-      const live = this.particles.find((p) => p.active && p.life === p.maxLife && Math.abs(p.sprite.position.x - x) < 0.4);
-      if (live) {
-        live.hold = 0.72;
-        live.startScale = radius * (0.38 + i * 0.06);
-        live.sprite.scale.setScalar(live.startScale);
-        live.baseOpacity = 0.95;
-        live.rise = 0.55;
-      }
-    }
-    for (let i = 0; i < 5; i++) {
-      const puff = this.spawnParticle(
-        x + (Math.random() - 0.5) * 0.35,
-        y + 0.15 + i * 0.12,
-        z + (Math.random() - 0.5) * 0.35,
-        i === 0 ? 0xfff0c0 : 0xff8a28,
-        radius * 0.32,
-        radius * (0.62 + i * 0.05),
-        0.55,
-        true,
-        this.fireTex,
-        0.25,
-        0.88,
-      );
-      if (puff) puff.hold = 0.7;
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      this.spawnParticle(
-        x + Math.cos(a) * radius * 0.18,
-        y + 0.35,
-        z + Math.sin(a) * radius * 0.18,
-        0x6a645c,
-        radius * 0.16,
-        radius * 0.34,
-        1.4,
-        false,
-        this.smokeTex,
-        0.35,
-        0.62,
-      );
-    }
+  private spawnFireVolume(x: number, y: number, z: number, radius: number, life: number): void {
+    const mat = createFireVolumeMaterial();
+    mat.uniforms.uCenter.value.set(x, y, z);
+    mat.uniforms.uRadius.value = radius;
+    const mesh = new THREE.Mesh(this.sphereGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(radius * 1.15);
+    mesh.renderOrder = 5;
+    this.addFx(mesh, life, [mat]);
   }
 
-  private spawnSmokeColumn(x: number, z: number, y: number, radius: number): void {
-    for (let i = 0; i < 12; i++) {
-      const h = 1.15 + i * 0.16;
-      const puff = this.spawnParticle(
-        x + (Math.random() - 0.5) * (0.55 + i * 0.06),
-        z + h,
-        y + (Math.random() - 0.5) * (0.55 + i * 0.06),
-        i < 4 ? 0xb8b2a8 : 0x8e8880,
-        radius * 0.22,
-        radius * (0.38 + i * 0.025),
-        2.2,
-        false,
-        this.smokeTex,
-        0.42,
-        0.7,
-      );
-      if (puff) {
-        puff.hold = 0.45;
-        puff.sprite.renderOrder = 1 + i;
-        puff.curl = i * 0.8;
+  private spawnSmokeVolume(x: number, y: number, z: number, radius: number, height: number, life: number): void {
+    const mat = createSmokeVolumeMaterial();
+    mat.uniforms.uCenter.value.set(x, y, z);
+    mat.uniforms.uRadius.value = radius;
+    mat.uniforms.uHeight.value = height;
+    const mesh = new THREE.Mesh(this.sphereGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(radius * 1.6, height * 1.15, radius * 1.6);
+    mesh.renderOrder = 4;
+    this.addFx(mesh, life, [mat]);
+  }
+
+  private makeTendrilTube(curve: THREE.CatmullRomCurve3, radius: number): THREE.BufferGeometry {
+    const tubular = 28;
+    const radial = 7;
+    const frames = curve.computeFrenetFrames(tubular, false);
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const centers: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i <= tubular; i++) {
+      const t = i / tubular;
+      const center = curve.getPointAt(t);
+      const nrm = frames.normals[i];
+      const bin = frames.binormals[i];
+      const taper = 1 - t * 0.82;
+      for (let j = 0; j <= radial; j++) {
+        const v = (j / radial) * Math.PI * 2;
+        const nx = Math.cos(v) * nrm.x + Math.sin(v) * bin.x;
+        const ny = Math.cos(v) * nrm.y + Math.sin(v) * bin.y;
+        const nz = Math.cos(v) * nrm.z + Math.sin(v) * bin.z;
+        positions.push(center.x + nx * radius * taper, center.y + ny * radius * taper, center.z + nz * radius * taper);
+        normals.push(nx, ny, nz);
+        uvs.push(j / radial, t);
+        centers.push(center.x, center.y, center.z);
       }
     }
+    for (let i = 0; i < tubular; i++) {
+      for (let j = 0; j < radial; j++) {
+        const a = i * (radial + 1) + j;
+        const b = (i + 1) * (radial + 1) + j;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('aCenter', new THREE.Float32BufferAttribute(centers, 3));
+    geo.setIndex(indices);
+    return geo;
   }
 
   private spawnTrailPuff(x: number, y: number, z: number, width: number, life: number): void {
@@ -1213,24 +1204,42 @@ export class T3VfxSystem {
   private spawnTendrilTubes(x: number, z: number, y: number, radius: number, magenta: boolean, life: number): void {
     const group = new THREE.Group();
     const mats: THREE.Material[] = [];
-    const count = 9;
+    const count = 11;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.2;
+      const lift = 0.18 + (i % 3) * 0.12;
       const pts = [
-        new THREE.Vector3(x, z + 0.06, y),
-        new THREE.Vector3(x + Math.cos(a) * radius * 0.28, z + 0.1, y + Math.sin(a) * radius * 0.28),
+        new THREE.Vector3(x, z + 0.08, y),
+        new THREE.Vector3(x + Math.cos(a) * radius * 0.22, z + lift, y + Math.sin(a) * radius * 0.22),
         new THREE.Vector3(
-          x + Math.cos(a + 0.18) * radius * 0.62,
-          z + 0.08,
-          y + Math.sin(a + 0.18) * radius * 0.62,
+          x + Math.cos(a + 0.28) * radius * 0.52,
+          z + lift * 1.35,
+          y + Math.sin(a + 0.28) * radius * 0.52,
         ),
-        new THREE.Vector3(x + Math.cos(a) * radius * 0.72, z + 0.05, y + Math.sin(a) * radius * 0.72),
+        new THREE.Vector3(
+          x + Math.cos(a + 0.08) * radius * 0.82,
+          z + 0.12 + (i % 2) * 0.16,
+          y + Math.sin(a + 0.08) * radius * 0.82,
+        ),
+        new THREE.Vector3(x + Math.cos(a) * radius * 1.02, z + 0.06, y + Math.sin(a) * radius * 1.02),
       ];
       const curve = new THREE.CatmullRomCurve3(pts);
-      const geo = new THREE.TubeGeometry(curve, 16, 0.09, 6, false);
+      const geo = this.makeTendrilTube(curve, magenta ? 0.14 : 0.1);
       const mat = createTendrilTubeMaterial(magenta);
       mats.push(mat);
       group.add(new THREE.Mesh(geo, mat));
+      if (i % 2 === 0) {
+        const ba = a + 0.45;
+        const branch = new THREE.CatmullRomCurve3([
+          pts[2].clone(),
+          new THREE.Vector3(pts[2].x + Math.cos(ba) * radius * 0.18, pts[2].y + 0.12, pts[2].z + Math.sin(ba) * radius * 0.18),
+          new THREE.Vector3(pts[2].x + Math.cos(ba) * radius * 0.32, pts[2].y + 0.04, pts[2].z + Math.sin(ba) * radius * 0.32),
+        ]);
+        const bgeo = this.makeTendrilTube(branch, 0.055);
+        const bmat = createTendrilTubeMaterial(magenta);
+        mats.push(bmat);
+        group.add(new THREE.Mesh(bgeo, bmat));
+      }
     }
     this.addFx(group, life, mats);
   }
