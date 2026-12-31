@@ -88,10 +88,14 @@ def effect_layer(rgb: np.ndarray, unit_mask: np.ndarray) -> np.ndarray:
     drop |= terrain_mask(rgb) & ~strong_vfx(rgb)
     y = rgb.mean(axis=2)
     sat = rgb.max(axis=2) - rgb.min(axis=2)
-    r, b = rgb[..., 0], rgb[..., 2]
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     # Cool preview floors are dark cyan; keep them out unless a bright effect sits on them.
     floorish = (y < 52.0) & (sat < 58.0) & (b > r + 8.0)
     drop |= floorish & ~strong_vfx(rgb)
+    # Impact bloom paints a soft cyan wash across the floor. Keep saturated beams
+    # and cracks, and drop the low-saturation spill so isolated scores track the effect.
+    wash = (sat < 64.0) & (y < 150.0) & (b > r + 6.0) & (g + 4.0 > r)
+    drop |= wash & ~strong_vfx(rgb)
     drop |= (y < 30.0) & ~keep
     out = rgb.copy()
     out[drop] = 0

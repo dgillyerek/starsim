@@ -199,7 +199,7 @@ def main() -> None:
     save("spine_impact.png", extract_box(tur, (900, 450, 1140, 640), luma_lo=45, luma_hi=170), 384)
 
     save("status_arc.png", key_color(crop(load(st), (70, 300, 280, 560)), channel="cyan", thresh=16, other_max=40), 384)
-    save("status_slow.png", key_color(crop(load(st), (280, 470, 570, 650)), channel="magenta", thresh=12, other_max=35), 384)
+    save("status_slow.png", key_glow(crop(load(st), (300, 470, 680, 700)), luma_lo=32, luma_hi=140, sat_lo=12, sat_hi=48), 384)
     save("status_hex.png", key_color(crop(load(st), (640, 190, 990, 690)), channel="cyan", thresh=14, other_max=38), 512)
     save("status_gold.png", key_color(crop(load(st), (1000, 230, 1300, 570)), channel="gold", thresh=16, other_max=40), 384)
 

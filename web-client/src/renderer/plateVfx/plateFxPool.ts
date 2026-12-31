@@ -60,6 +60,9 @@ export class PlateFxPool {
       slot.active = true;
       slot.mat.map = map;
       slot.mat.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+      slot.mat.color.setRGB(1, 1, 1);
+      slot.mat.opacity = 0.96;
+      slot.mat.userData.baseOpacity = 0.96;
       slot.mat.needsUpdate = true;
       slot.sprite.visible = true;
       slot.sprite.layers.set(0);
@@ -76,6 +79,9 @@ export class PlateFxPool {
       this.decalCursor = (i + 1) % this.decals.length;
       slot.active = true;
       slot.mat.map = map;
+      slot.mat.color.setRGB(1, 1, 1);
+      slot.mat.opacity = 0.94;
+      slot.mat.userData.baseOpacity = 0.94;
       slot.mat.needsUpdate = true;
       slot.mesh.visible = true;
       slot.mesh.rotation.set(0, 0, 0);
