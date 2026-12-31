@@ -437,7 +437,7 @@ static const float GUnitVisualScale[19] = {
 	0.268f, // VectorDrone   0.78 / 2.908
 	1.071f, // Tessera       1.02 / 0.952
 	1.066f, // NaniteWeaver  1.42 / 1.332
-	0.391f, // RazorMite     0.42 / 1.074
+	0.374f, // RazorMite     0.42 / 1.123
 	0.546f, // NyxLasher     0.74 / 1.355
 	1.359f, // VesperSlinger 1.00 / 0.736
 	0.653f, // MawLeviathan  1.62 / 2.481
@@ -446,9 +446,9 @@ static const float GUnitVisualScale[19] = {
 	0.728f, // SporeForager  1.17 / 1.607
 	0.620f, // Vulcan        2.05 / 3.308
 	1.051f, // Argus         1.48 / 1.408
-	1.335f, // PrismObelisk  1.22 / 0.914
+	1.306f, // PrismObelisk  1.22 / 0.934
 	0.569f, // SanctumWarden 1.82 / 3.199
-	0.867f, // VeilCantor    1.78 / 2.054
+	0.842f, // VeilCantor    1.78 / 2.115
 	0.439f, // UmbraBombard  2.22 / 5.062
 };
 
