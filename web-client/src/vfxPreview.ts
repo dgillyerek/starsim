@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { PROJ_STRIDE, UNIT_STRIDE, UnitKind } from './simBridge';
 import { PROJ_KIND_BASTION, PROJ_KIND_SPINE } from './renderer/t12Vfx';
 import { MODEL_PATHS } from './renderer/config';
-import { T12VfxSystem, STATUS_DOT, STATUS_PHALANX, STATUS_SHIELD, STATUS_SLOW } from './renderer/t12Vfx';
+import { T12VfxSystem, STATUS_DOT, STATUS_PHALANX, STATUS_SLOW } from './renderer/t12Vfx';
 
 const PLATE_W = 1344;
 const PLATE_H = 756;
@@ -20,18 +20,44 @@ const BUILDING_PATHS: Record<string, string> = {
 };
 
 const PREVIEW_WIDTH: Record<number, number> = {
-  [UnitKind.Ranger]: 1.55,
-  [UnitKind.Aegis]: 2.15,
-  [UnitKind.Valkyrie]: 2.55,
-  [UnitKind.VectorDrone]: 1.7,
-  [UnitKind.Tessera]: 2.35,
-  [UnitKind.RazorMite]: 0.85,
-  [UnitKind.NyxLasher]: 1.7,
-  [UnitKind.VesperSlinger]: 2.15,
-  [UnitKind.MawLeviathan]: 2.7,
+  [UnitKind.Ranger]: 2.05,
+  [UnitKind.Aegis]: 2.55,
+  [UnitKind.Valkyrie]: 3.05,
+  [UnitKind.VectorDrone]: 2.15,
+  [UnitKind.Tessera]: 2.45,
+  [UnitKind.RazorMite]: 1.05,
+  [UnitKind.NyxLasher]: 2.2,
+  [UnitKind.VesperSlinger]: 2.55,
+  [UnitKind.MawLeviathan]: 3.15,
 };
 
 type PlateId = 'axiom' | 'vanguard' | 'xenovir' | 'turrets' | 'status';
+
+function makeTileFloor(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2a313a';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = '#171c22';
+  ctx.lineWidth = 5;
+  for (let i = 0; i <= 8; i++) {
+    const p = i * 64;
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(512, p);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 const canvas = document.getElementById('viewport') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -39,40 +65,40 @@ renderer.setPixelRatio(1);
 renderer.setSize(PLATE_W, PLATE_H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1018);
-scene.fog = new THREE.FogExp2(0x0b1018, 0.012);
+scene.background = new THREE.Color(0x10161e);
+scene.fog = new THREE.FogExp2(0x10161e, 0.006);
 
-const camera = new THREE.PerspectiveCamera(34, PLATE_W / PLATE_H, 0.1, 80);
-camera.position.set(0.15, 5.4, 8.4);
+const camera = new THREE.PerspectiveCamera(32, PLATE_W / PLATE_H, 0.1, 80);
+camera.position.set(0.1, 5.6, 8.4);
 camera.lookAt(0, 0.7, 0);
 
-scene.add(new THREE.HemisphereLight(0x9eb6d8, 0x1a140e, 0.62));
-const sun = new THREE.DirectionalLight(0xfff1d6, 1.45);
-sun.position.set(4, 10, 6);
+scene.add(new THREE.HemisphereLight(0xc9d8ea, 0x2a241c, 0.82));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.35);
+sun.position.set(4.5, 12, 8);
 sun.castShadow = true;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0x6aa8ff, 0.4);
-fill.position.set(-6, 4, -3);
+const fill = new THREE.DirectionalLight(0x8ec4ff, 0.58);
+fill.position.set(-7, 6, 2);
 scene.add(fill);
+const rim = new THREE.DirectionalLight(0xb7e4ff, 0.38);
+rim.position.set(0, 4, -8);
+scene.add(rim);
 
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(28, 18),
-  new THREE.MeshStandardMaterial({ color: 0x1a1f28, roughness: 0.82, metalness: 0.18 }),
+  new THREE.MeshStandardMaterial({ map: makeTileFloor(), color: 0xb8c0c8, roughness: 0.48, metalness: 0.18 }),
 );
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
-const grid = new THREE.GridHelper(28, 28, 0x2a3344, 0x222a38);
-grid.position.y = 0.01;
-scene.add(grid);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(PLATE_W, PLATE_H), 0.16, 0.22, 0.92);
+const bloom = new UnrealBloomPass(new THREE.Vector2(PLATE_W, PLATE_H), 0.28, 0.26, 0.84);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -172,85 +198,102 @@ function writeProj(i: number, id: number, kind: number, x: number, y: number, z:
 
 function firePlate(plate: PlateId): void {
   if (plate === 'axiom') {
-    vfx.spawnVectorShot(-3.5, 1.15, 0.0, -2.15, -1.55, 0.0);
-    vfx.spawnVectorShot(-2.15, 0.05, 0.0, -0.55, -1.75, 0.0);
-    vfx.spawnTesseraShot(2.55, 0.15, 0.0, 1.15, -1.55, 0.0);
-    vfx.spawnTesseraAura(2.55, 0, 0.15);
+    vfx.spawnVectorShot(-3.35, 0.75, 0.0, -1.95, -1.05, 0.0);
+    vfx.spawnGoldOrbitsPublic(-3.35, 0.82, 0.75, 0.92, 1.1);
+    vfx.spawnVectorShot(-1.35, 0.45, 0.0, 0.05, -1.35, 0.0);
+    vfx.spawnGoldOrbitsPublic(-1.35, 0.82, 0.45, 0.92, 1.1);
+    vfx.spawnTesseraShot(2.45, 0.05, 0.0, 1.05, -1.35, 0.0);
+    vfx.spawnTesseraAura(2.45, 0, 0.05);
   } else if (plate === 'vanguard') {
-    vfx.spawnRangerShot(-3.15, 0.25, 0.0, -0.85, -0.95, 0.0);
-    vfx.spawnDashTrail(-3.85, 0.95, 0.0, -3.15, 0.25, 0.0);
-    vfx.spawnAegisShot(0.05, 0.05, 0.0, 2.35, -0.95, 0.0);
-    vfx.spawnPhalanxPulse(0.05, 0, 0.05, 2.4);
-    vfx.spawnValkyrieShot(3.25, 0.05, 0.0, 6.1, -1.05, 0.0);
+    vfx.spawnRangerShot(-3.05, 0.15, 0.0, -0.75, 0.45, 0.0);
+    vfx.spawnDashTrail(-3.65, -0.35, 0.0, -3.05, 0.15, 0.0);
+    vfx.spawnAegisShot(0.05, 0.0, 0.0, 2.05, 0.45, 0.0);
+    vfx.spawnPhalanxPulse(0.05, 0.0, 0.0, 2.55);
+    vfx.spawnValkyrieShot(3.05, 0.05, 0.0, 5.15, 0.35, 0.0);
   } else if (plate === 'xenovir') {
-    vfx.spawnNyxSlash(-3.15, 0.2, 0.0, -1.35, -1.25, 0.0);
-    vfx.spawnVesperShot(0.0, 0.95, 0.0);
-    vfx.spawnVesperImpact(-0.95, 0, -1.25, 1.15);
-    vfx.spawnVesperImpact(0.25, 0, -1.55, 1.15);
-    vfx.spawnVesperImpact(1.25, 0, -1.05, 1.15);
-    vfx.spawnMawShot(3.25, 0.1, 0.0, 4.7, -1.25, 0.0);
-    writeProj(0, 11, UnitKind.VesperSlinger, -0.55, -0.35, 0.85, -0.25, 0.35, 0.95);
-    writeProj(1, 12, UnitKind.VesperSlinger, 0.15, -0.85, 0.8, 0.05, -0.15, 0.95);
-    writeProj(2, 13, UnitKind.VesperSlinger, 0.85, -0.45, 0.82, 0.45, 0.25, 0.95);
+    vfx.spawnNyxSlash(-3.15, 0.15, 0.0, -1.15, 0.75, 0.0);
+    vfx.spawnVesperShot(0.05, 0.25, 0.0);
+    vfx.spawnVesperImpact(-0.85, 0, 1.05, 1.25);
+    vfx.spawnVesperImpact(0.2, 0, 1.35, 1.25);
+    vfx.spawnVesperImpact(1.25, 0, 0.95, 1.25);
+    vfx.spawnMawShot(3.15, 0.05, 0.0, 4.65, 0.45, 0.0);
+    writeProj(0, 11, UnitKind.VesperSlinger, -0.7, 0.85, 0.95, -0.35, 0.45, 1.15);
+    writeProj(1, 12, UnitKind.VesperSlinger, 0.15, 1.15, 0.9, 0.05, 0.55, 1.2);
+    writeProj(2, 13, UnitKind.VesperSlinger, 0.95, 0.75, 0.92, 0.55, 0.35, 1.15);
     vfx.syncProjectiles(projBuf, 3, 1);
   } else if (plate === 'turrets') {
-    vfx.spawnBastionShot(-3.55, 0.45, 0.0, -1.45, -1.55);
-    vfx.spawnBastionImpact(-1.35, 0, -1.75, 1.45);
-    vfx.spawnSentinelShot(0.0, 0.75, 0.0, 1.35, -1.85, 0.0);
-    vfx.spawnSpineShot(3.55, 0.4, 0.0);
-    vfx.spawnSpineImpact(2.25, 0, -1.45, 0.75);
-    vfx.spawnSpineImpact(3.45, 0, -1.75, 0.75);
-    writeProj(0, 21, PROJ_KIND_BASTION, -2.35, -0.55, 0.95, -2.85, 0.05, 1.05);
-    writeProj(1, 22, PROJ_KIND_BASTION, -2.15, -0.75, 0.92, -2.75, -0.15, 1.05);
-    writeProj(2, 23, PROJ_KIND_SPINE, 2.85, -0.55, 1.15, 3.25, 0.05, 1.35);
-    writeProj(3, 24, PROJ_KIND_SPINE, 3.15, -0.95, 1.05, 3.4, -0.25, 1.3);
+    vfx.spawnBastionShot(-3.35, 0.15, 0.0, -0.75, 2.05);
+    vfx.spawnBastionImpact(-0.75, 0, 2.15, 1.45);
+    vfx.spawnSentinelShot(0.05, 0.35, 0.0, 1.65, 2.35, 0.0);
+    vfx.spawnSpineShot(3.35, 0.15, 0.0);
+    vfx.spawnSpineImpact(2.05, 0, 1.25, 0.85);
+    vfx.spawnSpineImpact(3.25, 0, 1.55, 0.85);
+    writeProj(0, 21, PROJ_KIND_BASTION, -2.35, 0.85, 0.95, -2.85, 0.35, 1.05);
+    writeProj(1, 22, PROJ_KIND_BASTION, -2.05, 1.15, 0.92, -2.65, 0.55, 1.05);
+    writeProj(2, 23, PROJ_KIND_SPINE, 2.75, 0.85, 1.15, 3.15, 0.35, 1.35);
+    writeProj(3, 24, PROJ_KIND_SPINE, 3.15, 1.15, 1.05, 3.4, 0.55, 1.3);
     vfx.syncProjectiles(projBuf, 4, 1);
   } else {
-    writeStatusUnit(statusBuf, 0, 1, UnitKind.Ranger, -3.55, 0.15, 0.32, 0, true, 0);
-    writeStatusUnit(statusBuf, 1, 2, UnitKind.Valkyrie, -1.25, 0.1, 0.5, STATUS_SLOW | STATUS_DOT, false, 0);
-    writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, 1.25, 0.05, 0.48, STATUS_PHALANX, true, 0);
-    writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, 3.45, 0.2, 0.36, STATUS_SHIELD, true, 1);
+    writeStatusUnit(statusBuf, 0, 1, UnitKind.Ranger, -3.45, 0.05, 0.38, 0, true, 0);
+    writeStatusUnit(statusBuf, 1, 2, UnitKind.Valkyrie, -1.15, 0.0, 0.55, STATUS_SLOW | STATUS_DOT, false, 0);
+    writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, 1.2, -0.05, 0.52, STATUS_PHALANX, true, 0);
+    writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, 3.45, 0.1, 0.4, 0, true, 0);
     vfx.syncStatus(statusBuf, 4, 1, performance.now() / 1000);
-    vfx.spawnOverclockPulse(3.45, 0, 0.2);
+    vfx.spawnGoldOrbitsPublic(3.45, 0.82, 0.1, 1.0, 1.0);
   }
 }
 
 async function stage(plate: PlateId): Promise<void> {
   if (plate === 'axiom') {
-    camera.position.set(0.05, 5.2, 8.1);
-    camera.lookAt(0.05, 0.7, 0.05);
-    await placeUnit(UnitKind.VectorDrone, -3.5, 1.15, 0.7);
-    await placeUnit(UnitKind.VectorDrone, -2.15, 0.05, 0.55);
-    await placeUnit(UnitKind.Tessera, 2.55, 0.15, -0.4);
-    await placeUnit(UnitKind.RazorMite, 1.25, -1.15, 0.4);
-    await placeUnit(UnitKind.RazorMite, 3.55, -1.05, -0.6);
-    await placeUnit(UnitKind.RazorMite, 3.75, 1.15, 2.4);
-    await placeUnit(UnitKind.RazorMite, 1.45, 1.25, 1.8);
+    camera.position.set(0.05, 7.2, 11.8);
+    camera.lookAt(0.0, 0.55, 0.0);
+    scene.background = new THREE.Color(0x0e141c);
+    sun.color.setHex(0xe8f2ff);
+    fill.color.setHex(0x7eb8ff);
+    await placeUnit(UnitKind.VectorDrone, -3.35, 0.75, 0.72);
+    await placeUnit(UnitKind.VectorDrone, -1.35, 0.45, 0.62);
+    await placeUnit(UnitKind.Tessera, 2.45, 0.05, 0.22);
+    await placeUnit(UnitKind.RazorMite, 1.25, 1.05, 0.4);
+    await placeUnit(UnitKind.RazorMite, 3.45, 0.95, -0.4);
+    await placeUnit(UnitKind.RazorMite, 3.55, -0.75, 2.2);
+    await placeUnit(UnitKind.RazorMite, 1.35, -0.85, 1.6);
   } else if (plate === 'vanguard') {
-    camera.position.set(0.0, 4.9, 8.0);
-    camera.lookAt(0.0, 0.85, 0.0);
-    await placeUnit(UnitKind.Ranger, -3.35, 0.25, 0.85);
-    await placeUnit(UnitKind.Aegis, -0.15, 0.05, 0.7);
-    await placeUnit(UnitKind.Valkyrie, 3.15, 0.05, 0.75);
+    camera.position.set(0.05, 6.6, 12.2);
+    camera.lookAt(0.2, 0.7, 0.0);
+    scene.background = new THREE.Color(0x121820);
+    sun.color.setHex(0xfff1dc);
+    fill.color.setHex(0x8ec4ff);
+    await placeUnit(UnitKind.Ranger, -3.05, 0.15, 0.42);
+    await placeUnit(UnitKind.Aegis, 0.05, 0.0, 0.32);
+    await placeUnit(UnitKind.Valkyrie, 3.05, 0.05, 0.28);
   } else if (plate === 'xenovir') {
-    camera.position.set(0.0, 5.1, 8.2);
-    camera.lookAt(0.0, 0.8, 0.0);
-    await placeUnit(UnitKind.NyxLasher, -3.45, 0.2, 0.9);
-    await placeUnit(UnitKind.VesperSlinger, 0.0, 0.95, 0.2);
-    await placeUnit(UnitKind.MawLeviathan, 3.25, 0.1, 0.55);
+    camera.position.set(0.0, 6.9, 11.6);
+    camera.lookAt(0.0, 0.7, 0.0);
+    scene.background = new THREE.Color(0x0c1018);
+    sun.color.setHex(0xe4e8f4);
+    fill.color.setHex(0x9a7cff);
+    await placeUnit(UnitKind.NyxLasher, -3.15, 0.15, 0.48);
+    await placeUnit(UnitKind.VesperSlinger, 0.05, 0.25, 0.18);
+    await placeUnit(UnitKind.MawLeviathan, 3.15, 0.05, 0.32);
   } else if (plate === 'turrets') {
-    camera.position.set(0.0, 5.6, 9.0);
-    camera.lookAt(0.0, 0.9, 0.0);
-    await placeBuilding('bastion', -3.55, 0.45, 0.7, 2.55);
-    await placeBuilding('sentinel', 0.0, 0.75, 0.15, 2.35);
-    await placeBuilding('spine', 3.55, 0.4, -0.35, 2.45);
+    camera.position.set(0.0, 6.2, 9.4);
+    camera.lookAt(0.0, 0.68, 0.0);
+    scene.background = new THREE.Color(0x10161e);
+    sun.color.setHex(0xfff1dc);
+    fill.color.setHex(0x8ec4ff);
+    await placeBuilding('bastion', -3.35, 0.15, 0.62, 2.95);
+    await placeBuilding('sentinel', 0.05, 0.35, 0.18, 2.75);
+    await placeBuilding('spine', 3.35, 0.15, -0.12, 2.85);
   } else {
-    camera.position.set(0.0, 4.8, 8.2);
-    camera.lookAt(0.0, 0.85, 0.0);
-    await placeUnit(UnitKind.Ranger, -3.55, 0.15, 0.4);
-    await placeUnit(UnitKind.Valkyrie, -1.25, 0.1, 0.2);
-    await placeUnit(UnitKind.Aegis, 1.25, 0.05, 0.15);
-    await placeUnit(UnitKind.VectorDrone, 3.45, 0.2, -0.3);
+    camera.position.set(0.0, 6.5, 10.8);
+    camera.lookAt(0.0, 0.78, 0.0);
+    scene.background = new THREE.Color(0x10161e);
+    sun.color.setHex(0xf2f6ff);
+    fill.color.setHex(0x8ec4ff);
+    await placeUnit(UnitKind.Ranger, -3.45, 0.05, 0.38);
+    await placeUnit(UnitKind.Valkyrie, -1.15, 0.0, 0.18);
+    await placeUnit(UnitKind.Aegis, 1.2, -0.05, 0.12);
+    await placeUnit(UnitKind.VectorDrone, 3.45, 0.1, -0.12);
   }
   firePlate(plate);
 }
