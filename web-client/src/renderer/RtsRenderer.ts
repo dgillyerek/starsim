@@ -24,6 +24,7 @@ import { OverlayManager } from './overlays';
 import { HpBarManager } from './hpBars';
 import { ProjectileManager } from './projectiles';
 import { PropVisuals } from './propVisuals';
+import { BIOMES, type BiomeId } from '../ui/biomes';
 
 export class RtsRenderer {
   readonly scene: THREE.Scene;
@@ -46,6 +47,8 @@ export class RtsRenderer {
   private readonly props: PropVisuals;
 
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
+  private skyPreview = false;
+  private skyPreviewPlate: THREE.Mesh | null = null;
   readonly lastObstacles: RenderedObstacleInfo[] = [];
 
   get lastRenderedUnits(): Map<number, RenderedUnitInfo> {
@@ -236,6 +239,60 @@ export class RtsRenderer {
     this.teamFactions = [playerFaction, enemyFaction];
   }
 
+  applyBiome(id: BiomeId): Promise<void> {
+    const biome = BIOMES[id] ?? BIOMES.sector09;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(biome.fogColor);
+      this.scene.fog.density = biome.fogDensity;
+    }
+    this.scene.background = new THREE.Color(biome.fogColor);
+    return this.env.applyBiome(biome.id);
+  }
+
+  enterSkyPreview(id: BiomeId): void {
+    const biome = BIOMES[id] ?? BIOMES.mars;
+    this.skyPreview = true;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene.traverse((obj) => {
+      if (obj === this.scene || obj === this.env.skyDome) return;
+      obj.visible = false;
+    });
+    if (this.env.skyDome) this.env.skyDome.visible = true;
+    this.env.setSkyPreview(true, biome);
+    const plate = new THREE.TextureLoader().load(biome.plateUrl);
+    plate.colorSpace = THREE.SRGBColorSpace;
+    if (this.skyPreviewPlate) {
+      this.camera.remove(this.skyPreviewPlate);
+      this.skyPreviewPlate.geometry.dispose();
+      (this.skyPreviewPlate.material as THREE.Material).dispose();
+    }
+    const dist = 1;
+    const vFov = THREE.MathUtils.degToRad(38);
+    const aspect = (this.renderer.domElement.clientWidth || 1344) / (this.renderer.domElement.clientHeight || 756);
+    const height = 2 * Math.tan(vFov * 0.5) * dist;
+    const width = height * aspect;
+    this.skyPreviewPlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({ map: plate, depthTest: false, depthWrite: false, fog: false, toneMapped: false }),
+    );
+    this.skyPreviewPlate.position.set(0, 0, -dist);
+    this.skyPreviewPlate.renderOrder = 999;
+    this.camera.add(this.skyPreviewPlate);
+    if (!this.camera.parent) this.scene.add(this.camera);
+    this.camera.fov = 38;
+    this.camera.aspect = aspect;
+    this.camera.near = 0.1;
+    this.camera.far = 800;
+    this.camera.position.set(0, 0, 0);
+    this.camera.lookAt(0, 0, -1);
+    this.camera.updateProjectionMatrix();
+  }
+
+  isSkyPreview(): boolean {
+    return this.skyPreview;
+  }
+
   panCamera(dx: number, dz: number): void {
     this.cameraCtrl.panCamera(dx, dz);
   }
@@ -294,6 +351,13 @@ export class RtsRenderer {
     queueCount = 0,
   ): void {
     this.renderer.shadowMap.enabled = unitCount <= 120;
+
+    if (this.skyPreview) {
+      this.camera.position.set(0, 0, 0);
+      this.camera.lookAt(0, 0, -1);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
     this.buildings.lastUnits = this.units.lastRenderedUnits;

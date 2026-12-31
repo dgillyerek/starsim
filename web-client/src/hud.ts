@@ -17,6 +17,7 @@ import {
   UnitKind,
 } from './simBridge';
 import { applyHudChrome, initHudChrome } from './ui/hudChrome';
+import { outcomePlate } from './ui/conceptPreview';
 
 export interface HudCallbacks {
   onMatchupChange: (playerFaction: number, enemyFaction: number) => void;
@@ -207,7 +208,41 @@ function buildingIconSrc(kind: number, faction: number): string {
   if (kind === BuildingKind.AxiomSentinel) return '/assets/icons/bldg_axiom_sentinel.png';
   if (kind === BuildingKind.VanguardBastion) return '/assets/icons/bldg_vanguard_bastion.png';
   if (kind === BuildingKind.XenovirSpine) return '/assets/icons/bldg_xenovir_spine.png';
+  if (kind === BuildingKind.SiphonPylon) return '/assets/icons/bldg_axiom_supply_capacitor.png';
+  if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_xenovir_supply_node.png';
+  if (faction === Faction.Axiom) return '/assets/icons/bldg_axiom_supply_capacitor.png';
+  if (faction === Faction.Xenovir) return '/assets/icons/bldg_xenovir_supply_node.png';
   return '/assets/icons/bldg_supply_depot.png';
+}
+
+function supplyIconSrc(faction: number): string {
+  if (faction === Faction.Axiom) return '/assets/icons/bldg_axiom_supply_capacitor.png';
+  if (faction === Faction.Xenovir) return '/assets/icons/bldg_xenovir_supply_node.png';
+  return '/assets/icons/bldg_supply_depot.png';
+}
+
+function supplyBuildingTip(faction: number): string {
+  if (faction === Faction.Axiom) {
+    return 'Axiom Supply Capacitor — crystal capacitor that stores lattice charge and raises supply.';
+  }
+  if (faction === Faction.Xenovir) {
+    return 'Xenovir Supply Node — brood sac cluster that feeds the chorus and raises supply.';
+  }
+  return 'Vanguard Supply Depot — armored stores that raise supply for the coalition.';
+}
+
+function defenseBuildTip(kind: number, name: string, hotkey?: string): string {
+  const key = hotkey ? ` [${hotkey}]` : '';
+  if (kind === BuildingKind.VanguardBastion) {
+    return `Vanguard Bastion${key} — armored splash cannon bunker. Build from a worker or HQ.`;
+  }
+  if (kind === BuildingKind.AxiomSentinel) {
+    return `Axiom Sentinel${key} — gold-and-obsidian beam spire. Build from a worker or HQ.`;
+  }
+  if (kind === BuildingKind.XenovirSpine) {
+    return `Xenovir Spine${key} — bio-plasma turret that slows and burns. Build from a worker or HQ.`;
+  }
+  return `Build ${name}${key}`;
 }
 
 function hudIconImg(src: string | undefined, className: string): string {
@@ -312,7 +347,7 @@ export class HudController {
         <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><span class="res-well"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" /></span><span class="res-track">Flux <b id="res-flux">800</b></span></span>
         <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Resonance <b id="res-res">400</b></span></span>
         <span class="res-meta" id="res-workers">3 Workers</span>
-        <span class="res-meta" id="res-supply" title="Supply used / supply cap">Supply 0/0</span>
+        <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/icons/bldg_supply_depot.png" alt="" />Supply 0/0</span>
         <span class="res-style" id="res-style">Modular Rigs</span>
       </div>
 
@@ -411,10 +446,13 @@ export class HudController {
         </div>
       </div>
 
-      <div id="outcome-banner" class="outcome-banner" style="display:none">
-        <div id="banner-title" class="banner-title">VICTORY</div>
-        <div id="banner-sub" class="banner-sub"></div>
-        <button id="banner-restart" class="hud-btn primary large">Play Again [Space]</button>
+      <div id="outcome-banner" class="outcome-banner plate-outcome" style="display:none">
+        <img id="outcome-art" class="outcome-art" alt="" />
+        <div class="outcome-copy">
+          <div id="banner-title" class="banner-title">VICTORY</div>
+          <div id="banner-sub" class="banner-sub"></div>
+          <button id="banner-restart" class="hud-btn primary large">Play Again [Space]</button>
+        </div>
       </div>
     `;
 
@@ -623,6 +661,13 @@ export class HudController {
       styleEl.textContent = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
     }
     applyHudChrome(this.root, faction);
+    const supplyIcon = this.resStripEl.querySelector('#res-supply-icon') as HTMLImageElement | null;
+    if (supplyIcon) supplyIcon.src = supplyIconSrc(faction);
+    const supplyMeta = this.resStripEl.querySelector('#res-supply') as HTMLElement | null;
+    if (supplyMeta) {
+      supplyMeta.setAttribute('data-tip', supplyBuildingTip(faction));
+      supplyMeta.setAttribute('data-tip-img', supplyIconSrc(faction));
+    }
   }
 
   setMatchupSelectors(playerFaction: number, enemyFaction: number): void {
@@ -719,7 +764,7 @@ export class HudController {
           : `${eco.harvesters} Workers`;
     }
     if (s) {
-      s.textContent = `Supply ${eco.supplyUsed}/${eco.supplyCap}`;
+      s.innerHTML = `<img class="res-supply-icon" id="res-supply-icon" src="${supplyIconSrc(this.currentFaction)}" alt="" />Supply ${eco.supplyUsed}/${eco.supplyCap}`;
       s.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
     }
   }
@@ -763,16 +808,19 @@ export class HudController {
   }
 
   private updateBanner(stats: SimStats): void {
+    const art = this.bannerEl.querySelector('#outcome-art') as HTMLImageElement | null;
     if (stats.scenarioState === ScenarioState.Victory) {
       this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner victory';
+      this.bannerEl.className = 'outcome-banner plate-outcome victory';
       this.bannerTitleEl.textContent = 'SECTOR SECURED';
       this.bannerSubEl.textContent = `Cleared in ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Alive} survivors · ${stats.p0Kills} kills`;
+      if (art) art.src = outcomePlate(this.currentFaction);
     } else if (stats.scenarioState === ScenarioState.Defeat) {
       this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner defeat';
+      this.bannerEl.className = 'outcome-banner plate-outcome defeat';
       this.bannerTitleEl.textContent = 'FORCE WIPED';
       this.bannerSubEl.textContent = `Lasted ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Kills} kills · Try high-ground ramps & abilities!`;
+      if (art) art.src = outcomePlate(this.currentFaction);
     } else {
       this.bannerEl.style.display = 'none';
     }
@@ -1472,7 +1520,7 @@ export class HudController {
         const buildHtml = builds
           .map(
             (b) => `
-              <button class="ctx-tile build-btn" data-build-kind="${b.kind}">
+              <button class="ctx-tile build-btn" data-build-kind="${b.kind}" data-tip="${defenseBuildTip(b.kind, b.name, b.hotkey)}" data-tip-img="${buildingIconSrc(b.kind, this.currentFaction)}">
                 ${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'ctx-tile-icon')}
                 <div class="ctx-tile-copy">
                   <span class="t-name">${shortBuildingName(b.kind, this.currentFaction)}${b.hotkey ? ` [${b.hotkey}]` : ''}</span>
@@ -1590,7 +1638,7 @@ export class HudController {
             ${constructableBuildingsForFaction(this.currentFaction)
               .map(
                 (cb) => `
-                  <button class="ctx-tile build-btn" data-build-kind="${cb.kind}">
+                  <button class="ctx-tile build-btn" data-build-kind="${cb.kind}" data-tip="${defenseBuildTip(cb.kind, cb.name, cb.hotkey)}" data-tip-img="${buildingIconSrc(cb.kind, this.currentFaction)}">
                     ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'ctx-tile-icon')}
                     <div class="ctx-tile-copy">
                       <span class="t-name">${shortBuildingName(cb.kind, this.currentFaction)}${cb.hotkey ? ` [${cb.hotkey}]` : ''}</span>
@@ -1746,7 +1794,10 @@ export class HudController {
       btn.querySelector('.c-r')?.classList.toggle('short', shortRes > 0);
       const reasonEl = btn.querySelector('.btn-reason');
       if (reasonEl) reasonEl.textContent = shortReasons[0] ?? '';
-      btn.title = blocked ? `Cannot build ${meta.name}: ${fullReasons.join(' · ')}` : `Build ${meta.name}`;
+      const readyTip = defenseBuildTip(kind, meta.name, meta.hotkey);
+      btn.title = blocked ? `Cannot build ${meta.name}: ${fullReasons.join(' · ')}` : readyTip;
+      btn.setAttribute('data-tip', btn.title);
+      btn.setAttribute('data-tip-img', buildingIconSrc(kind, this.currentFaction));
     });
   }
 
