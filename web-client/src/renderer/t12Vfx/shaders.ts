@@ -248,14 +248,14 @@ export function createPlasmaGlobMaterial(cyan: boolean): THREE.ShaderMaterial {
         vec3 n = normalize(vNormalW);
         float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 1.55);
         float pulse = 0.84 + 0.16 * sin(uTime * 16.0 + vWorldPos.x * 7.0);
-        vec3 cyanCore = vec3(0.42, 0.92, 1.0);
-        vec3 cyanRim = vec3(0.12, 0.78, 0.92);
+        vec3 cyanCore = vec3(0.08, 0.78, 0.98);
+        vec3 cyanRim = vec3(0.04, 0.52, 0.86);
         vec3 magCore = vec3(1.0, 0.72, 0.95);
         vec3 magRim = vec3(0.95, 0.22, 0.82);
         vec3 core = mix(magCore, cyanCore, uCyan);
         vec3 rim = mix(magRim, cyanRim, uCyan);
-        vec3 col = mix(rim, core, 0.5 + fres * 0.5) * pulse;
-        float alpha = uOpacity * (0.58 + fres * 0.38);
+        vec3 col = mix(rim, core, 0.42 + fres * 0.4) * pulse * 0.88;
+        float alpha = uOpacity * (0.58 + fres * 0.34);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -299,11 +299,11 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
         vec3 hg = hexGrid(uv);
         float edge = smoothstep(0.38, 0.49, hg.z);
         float pulse = 0.88 + 0.12 * sin(uTime * 3.6 + vUv.y * 8.0);
-        vec3 fill = vec3(0.1, 0.48, 0.88);
-        vec3 rim = vec3(0.26, 0.76, 1.0);
-        vec3 col = fill * (0.12 + fres * 0.32) * pulse + rim * edge * 1.05;
-        col += rim * fres * 0.42;
-        float alpha = uOpacity * (0.05 + fres * 0.2 + edge * 0.62);
+        vec3 fill = vec3(0.06, 0.38, 0.78);
+        vec3 rim = vec3(0.28, 0.84, 1.0);
+        vec3 col = fill * (0.08 + fres * 0.28) * pulse + rim * edge * 1.7;
+        col += rim * fres * 0.85;
+        float alpha = uOpacity * (0.04 + fres * 0.34 + edge * 0.88);
         if (vWorldPos.y < 0.02) alpha *= 0.18;
         gl_FragColor = vec4(col, alpha);
       }
@@ -422,8 +422,8 @@ export function createGoldOrbitMaterial(): THREE.ShaderMaterial {
         float band = smoothstep(1.0, 0.08, lat);
         float ticks = 0.78 + 0.22 * sin(vUv.x * 40.0 + uTime * 2.2);
         vec3 col = vec3(1.0, 0.78, 0.28) * band * ticks;
-        col += vec3(1.0, 0.92, 0.55) * band * 0.25;
-        gl_FragColor = vec4(col, uOpacity * band * 0.96);
+        col += vec3(1.0, 0.92, 0.55) * band * 0.16;
+        gl_FragColor = vec4(col, uOpacity * band * 0.72);
       }
     `,
   });
@@ -541,10 +541,10 @@ export function createClawTrailMaterial(): THREE.ShaderMaterial {
         float taper = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.58, vUv.y);
         float core = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 1.15);
         float flicker = 0.88 + 0.12 * sin(uTime * 18.0 + vUv.y * 14.0);
-        vec3 col = mix(vec3(0.06, 0.68, 0.92), vec3(0.28, 0.88, 1.0), core) * flicker;
-        col += vec3(0.22, 0.82, 0.98) * fres * 0.42;
-        col += vec3(0.4, 0.92, 1.0) * core * 0.22;
-        float alpha = uOpacity * taper * (0.42 + core * 0.5 + fres * 0.22);
+        vec3 col = mix(vec3(0.08, 0.78, 0.98), vec3(0.42, 0.95, 1.0), core) * flicker;
+        col += vec3(0.28, 0.9, 1.0) * fres * 0.55;
+        col += vec3(0.55, 0.98, 1.0) * core * 0.35;
+        float alpha = uOpacity * taper * (0.55 + core * 0.42 + fres * 0.22);
         gl_FragColor = vec4(col, alpha);
       }
     `,

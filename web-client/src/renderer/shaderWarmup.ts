@@ -142,5 +142,43 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     group.add(mesh);
   }
 
+  // Plate-cut sprites/decals and untonemapped plasma use MeshBasic/Sprite programs
+  // that would otherwise compile on the first shot. Selective bloom stays on the
+  // existing UnrealBloomPass; these materials only skip ACES on the plasma layer.
+  const plateSpriteAdd = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const plateSpriteNorm = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const plasmaSprite = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const plateDecal = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite]) {
+    const sprite = new THREE.Sprite(mat);
+    sprite.frustumCulled = false;
+    group.add(sprite);
+  }
+  const decalMesh = new THREE.Mesh(geo, plateDecal);
+  decalMesh.frustumCulled = false;
+  group.add(decalMesh);
+
   return group;
 }
