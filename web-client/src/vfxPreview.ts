@@ -4,11 +4,14 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { PROJ_STRIDE, UNIT_STRIDE, UnitKind } from './simBridge';
 import { PROJ_KIND_BASTION, PROJ_KIND_SPINE } from './renderer/t12Vfx';
 import { MODEL_PATHS } from './renderer/config';
 import { T12VfxSystem, STATUS_DOT, STATUS_PHALANX, STATUS_SLOW } from './renderer/t12Vfx';
+import { T3VfxSystem } from './renderer/t3Vfx';
+import { getPlateTextures } from './renderer/plateVfx/plateTextures';
 
 const PLATE_W = 1344;
 const PLATE_H = 756;
@@ -29,9 +32,39 @@ const PREVIEW_WIDTH: Record<number, number> = {
   [UnitKind.NyxLasher]: 2.2,
   [UnitKind.VesperSlinger]: 2.55,
   [UnitKind.MawLeviathan]: 3.15,
+  [UnitKind.Vulcan]: 3.35,
+  [UnitKind.Argus]: 2.85,
+  [UnitKind.PrismObelisk]: 2.15,
+  [UnitKind.SanctumWarden]: 2.55,
+  [UnitKind.NaniteWeaver]: 2.25,
+  [UnitKind.VeilCantor]: 2.85,
+  [UnitKind.UmbraBombard]: 3.15,
 };
 
-type PlateId = 'axiom' | 'vanguard' | 'xenovir' | 'turrets' | 'status';
+type PlateId =
+  | 'axiom'
+  | 'vanguard'
+  | 'xenovir'
+  | 'turrets'
+  | 'status'
+  | 'axiom_t3'
+  | 'vanguard_t3'
+  | 'xenovir_t3';
+
+interface PlateLook {
+  fov: number;
+  cam: [number, number, number];
+  look: [number, number, number];
+  exposure: number;
+  bloom: [number, number, number];
+  bg: number;
+  sun: number;
+  fill: number;
+  sunIntensity: number;
+  fillIntensity: number;
+  hemi: number;
+  grade: [number, number, number, number];
+}
 
 function makeTileFloor(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -65,7 +98,7 @@ renderer.setPixelRatio(1);
 renderer.setSize(PLATE_W, PLATE_H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
@@ -98,11 +131,47 @@ scene.add(floor);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(PLATE_W, PLATE_H), 0.28, 0.26, 0.84);
+const bloom = new UnrealBloomPass(new THREE.Vector2(PLATE_W, PLATE_H), 0.32, 0.3, 0.72);
 composer.addPass(bloom);
+const gradePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uLift: { value: 0.0 },
+    uGain: { value: 1.0 },
+    uSat: { value: 1.0 },
+    uTemp: { value: 0.0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uLift;
+    uniform float uGain;
+    uniform float uSat;
+    uniform float uTemp;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb * uGain + uLift;
+      col.r += uTemp * 0.06;
+      col.b -= uTemp * 0.06;
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSat);
+      gl_FragColor = vec4(col, c.a);
+    }
+  `,
+});
+composer.addPass(gradePass);
 composer.addPass(new OutputPass());
 
 const vfx = new T12VfxSystem(scene);
+const t3 = new T3VfxSystem(scene);
+const plateTextures = getPlateTextures();
 const loader = new GLTFLoader();
 const cache = new Map<string, THREE.Object3D>();
 
@@ -196,6 +265,71 @@ function writeProj(i: number, id: number, kind: number, x: number, y: number, z:
   projBuf[off + 9] = 0.2;
 }
 
+const PLATE_LOOK: Record<PlateId, PlateLook> = {
+  vanguard: {
+    fov: 32, cam: [0.1, 5.2, 10.6], look: [0.1, 0.95, 0.05], exposure: 1.12,
+    bloom: [0.36, 0.3, 0.68], bg: 0x141820, sun: 0xfff1dc, fill: 0x8ec4ff,
+    sunIntensity: 2.45, fillIntensity: 0.55, hemi: 0.78, grade: [0.01, 1.04, 1.08, 0.18],
+  },
+  axiom: {
+    fov: 32, cam: [0.05, 5.4, 10.8], look: [0.0, 0.9, 0.0], exposure: 1.08,
+    bloom: [0.38, 0.32, 0.66], bg: 0x10161e, sun: 0xe8f2ff, fill: 0x7eb8ff,
+    sunIntensity: 2.3, fillIntensity: 0.62, hemi: 0.8, grade: [0.0, 1.02, 1.12, -0.12],
+  },
+  xenovir: {
+    fov: 32, cam: [0.0, 5.3, 10.6], look: [0.0, 0.95, 0.05], exposure: 1.08,
+    bloom: [0.28, 0.24, 0.82], bg: 0x0c1018, sun: 0xe4e8f4, fill: 0x9a7cff,
+    sunIntensity: 2.2, fillIntensity: 0.58, hemi: 0.74, grade: [0.0, 1.03, 1.14, -0.08],
+  },
+  turrets: {
+    fov: 32, cam: [0.0, 5.0, 9.8], look: [0.0, 0.9, 0.1], exposure: 1.1,
+    bloom: [0.36, 0.3, 0.68], bg: 0x121820, sun: 0xfff1dc, fill: 0x8ec4ff,
+    sunIntensity: 2.4, fillIntensity: 0.55, hemi: 0.78, grade: [0.01, 1.03, 1.08, 0.1],
+  },
+  status: {
+    fov: 31, cam: [0.0, 5.2, 10.2], look: [0.0, 1.0, 0.0], exposure: 1.08,
+    bloom: [0.3, 0.26, 0.74], bg: 0x121820, sun: 0xf2f6ff, fill: 0x8ec4ff,
+    sunIntensity: 2.25, fillIntensity: 0.55, hemi: 0.8, grade: [0.0, 1.02, 1.1, -0.06],
+  },
+  axiom_t3: {
+    fov: 32, cam: [0.05, 5.6, 11.2], look: [0.0, 0.85, 0.0], exposure: 1.08,
+    bloom: [0.4, 0.32, 0.64], bg: 0x10161e, sun: 0xe8f2ff, fill: 0x7eb8ff,
+    sunIntensity: 2.3, fillIntensity: 0.62, hemi: 0.8, grade: [0.0, 1.02, 1.12, -0.14],
+  },
+  vanguard_t3: {
+    fov: 32, cam: [0.1, 5.4, 11.0], look: [0.05, 0.85, 0.05], exposure: 1.12,
+    bloom: [0.4, 0.34, 0.62], bg: 0x161410, sun: 0xffe2c0, fill: 0xffc48a,
+    sunIntensity: 2.5, fillIntensity: 0.5, hemi: 0.76, grade: [0.015, 1.05, 1.1, 0.28],
+  },
+  xenovir_t3: {
+    fov: 32, cam: [0.0, 5.6, 11.2], look: [0.0, 0.85, 0.0], exposure: 1.08,
+    bloom: [0.4, 0.32, 0.64], bg: 0x0c1018, sun: 0xe4e8f4, fill: 0xb07cff,
+    sunIntensity: 2.15, fillIntensity: 0.6, hemi: 0.74, grade: [0.0, 1.03, 1.16, -0.04],
+  },
+};
+
+function applyLook(plate: PlateId): void {
+  const look = PLATE_LOOK[plate];
+  camera.fov = look.fov;
+  camera.updateProjectionMatrix();
+  camera.position.set(...look.cam);
+  camera.lookAt(...look.look);
+  renderer.toneMappingExposure = look.exposure;
+  bloom.strength = look.bloom[0];
+  bloom.radius = look.bloom[1];
+  bloom.threshold = look.bloom[2];
+  scene.background = new THREE.Color(look.bg);
+  scene.fog = new THREE.FogExp2(look.bg, 0.005);
+  sun.color.setHex(look.sun);
+  fill.color.setHex(look.fill);
+  sun.intensity = look.sunIntensity;
+  fill.intensity = look.fillIntensity;
+  gradePass.uniforms.uLift.value = look.grade[0];
+  gradePass.uniforms.uGain.value = look.grade[1];
+  gradePass.uniforms.uSat.value = look.grade[2];
+  gradePass.uniforms.uTemp.value = look.grade[3];
+}
+
 function firePlate(plate: PlateId): void {
   if (plate === 'axiom') {
     vfx.spawnVectorShot(-3.35, 0.75, 0.0, -1.95, -1.05, 0.0);
@@ -221,6 +355,9 @@ function firePlate(plate: PlateId): void {
     writeProj(1, 12, UnitKind.VesperSlinger, 0.15, 1.15, 0.9, 0.05, 0.55, 1.2);
     writeProj(2, 13, UnitKind.VesperSlinger, 0.95, 0.75, 0.92, 0.55, 0.35, 1.15);
     vfx.syncProjectiles(projBuf, 3, 1);
+    vfx.spawnPlatePlasmaPublic(-0.7, 0.85, 0.95);
+    vfx.spawnPlatePlasmaPublic(0.15, 1.15, 0.9);
+    vfx.spawnPlatePlasmaPublic(0.95, 0.75, 0.92);
   } else if (plate === 'turrets') {
     vfx.spawnBastionShot(-3.35, 0.15, 0.0, -0.75, 2.05);
     vfx.spawnBastionImpact(-0.75, 0, 2.15, 1.45);
@@ -233,23 +370,37 @@ function firePlate(plate: PlateId): void {
     writeProj(2, 23, PROJ_KIND_SPINE, 2.75, 0.85, 1.15, 3.15, 0.35, 1.35);
     writeProj(3, 24, PROJ_KIND_SPINE, 3.15, 1.15, 1.05, 3.4, 0.55, 1.3);
     vfx.syncProjectiles(projBuf, 4, 1);
-  } else {
+  } else if (plate === 'status') {
     writeStatusUnit(statusBuf, 0, 1, UnitKind.Ranger, -3.45, 0.05, 0.38, 0, true, 0);
     writeStatusUnit(statusBuf, 1, 2, UnitKind.Valkyrie, -1.15, 0.0, 0.55, STATUS_SLOW | STATUS_DOT, false, 0);
     writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, 1.2, -0.05, 0.52, STATUS_PHALANX, true, 0);
     writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, 3.45, 0.1, 0.4, 0, true, 0);
     vfx.syncStatus(statusBuf, 4, 1, performance.now() / 1000);
-    vfx.spawnGoldOrbitsPublic(3.45, 0.82, 0.1, 1.0, 1.0);
+    vfx.spawnGoldOrbitsPublic(3.45, 0.72, 0.1, 0.72, 1.0);
+  } else if (plate === 'axiom_t3') {
+    t3.spawnObeliskShot(-3.35, 0.15, 0.0, -1.55, -1.35, 0.0);
+    t3.spawnWardenSanctuary(0.05, 0, 0.15, 1.85);
+    t3.spawnWeaverShot(3.25, 0.05, 0.0, 4.55, 0.35, 0.0);
+    t3.spawnWeaverEmp(3.25, 0, 0.05, 1.55);
+  } else if (plate === 'vanguard_t3') {
+    t3.spawnVulcanShot(-3.35, 0.15, 0.0, -0.35, 1.55);
+    t3.spawnVulcanImpact(-0.15, 0, 1.35, 1.35);
+    t3.spawnArgusShot(3.15, 0.05, 0.0, 1.55, 0.85, 0.0);
+    t3.spawnArgusFaraday(3.15, 0, 0.05, 1.75);
+  } else if (plate === 'xenovir_t3') {
+    t3.spawnBombardShot(-3.25, 0.15, 0.0);
+    t3.spawnBombardShot(-2.85, 0.35, 0.0);
+    t3.spawnBombardImpact(-1.15, 0, 1.25, 1.15);
+    t3.spawnBombardImpact(-0.15, 0, 1.55, 1.25);
+    t3.spawnCantorShot(3.15, 0.05, 0.0, 1.85, 0.55, 0.0);
+    t3.spawnChoirResonance(3.15, 0, 0.05, 1.85);
   }
 }
 
 async function stage(plate: PlateId): Promise<void> {
+  await plateTextures.load();
+  applyLook(plate);
   if (plate === 'axiom') {
-    camera.position.set(0.05, 7.2, 11.8);
-    camera.lookAt(0.0, 0.55, 0.0);
-    scene.background = new THREE.Color(0x0e141c);
-    sun.color.setHex(0xe8f2ff);
-    fill.color.setHex(0x7eb8ff);
     await placeUnit(UnitKind.VectorDrone, -3.35, 0.75, 0.72);
     await placeUnit(UnitKind.VectorDrone, -1.35, 0.45, 0.62);
     await placeUnit(UnitKind.Tessera, 2.45, 0.05, 0.22);
@@ -258,42 +409,32 @@ async function stage(plate: PlateId): Promise<void> {
     await placeUnit(UnitKind.RazorMite, 3.55, -0.75, 2.2);
     await placeUnit(UnitKind.RazorMite, 1.35, -0.85, 1.6);
   } else if (plate === 'vanguard') {
-    camera.position.set(0.05, 6.6, 12.2);
-    camera.lookAt(0.2, 0.7, 0.0);
-    scene.background = new THREE.Color(0x121820);
-    sun.color.setHex(0xfff1dc);
-    fill.color.setHex(0x8ec4ff);
     await placeUnit(UnitKind.Ranger, -3.05, 0.15, 0.42);
-    await placeUnit(UnitKind.Aegis, 0.05, 0.0, 0.32);
+    await placeUnit(UnitKind.Aegis, 0.05, 0.0, 0.72);
     await placeUnit(UnitKind.Valkyrie, 3.05, 0.05, 0.28);
   } else if (plate === 'xenovir') {
-    camera.position.set(0.0, 6.9, 11.6);
-    camera.lookAt(0.0, 0.7, 0.0);
-    scene.background = new THREE.Color(0x0c1018);
-    sun.color.setHex(0xe4e8f4);
-    fill.color.setHex(0x9a7cff);
     await placeUnit(UnitKind.NyxLasher, -3.15, 0.15, 0.48);
     await placeUnit(UnitKind.VesperSlinger, 0.05, 0.25, 0.18);
     await placeUnit(UnitKind.MawLeviathan, 3.15, 0.05, 0.32);
   } else if (plate === 'turrets') {
-    camera.position.set(0.0, 6.2, 9.4);
-    camera.lookAt(0.0, 0.68, 0.0);
-    scene.background = new THREE.Color(0x10161e);
-    sun.color.setHex(0xfff1dc);
-    fill.color.setHex(0x8ec4ff);
     await placeBuilding('bastion', -3.35, 0.15, 0.62, 2.95);
     await placeBuilding('sentinel', 0.05, 0.35, 0.18, 2.75);
     await placeBuilding('spine', 3.35, 0.15, -0.12, 2.85);
-  } else {
-    camera.position.set(0.0, 6.5, 10.8);
-    camera.lookAt(0.0, 0.78, 0.0);
-    scene.background = new THREE.Color(0x10161e);
-    sun.color.setHex(0xf2f6ff);
-    fill.color.setHex(0x8ec4ff);
+  } else if (plate === 'status') {
     await placeUnit(UnitKind.Ranger, -3.45, 0.05, 0.38);
     await placeUnit(UnitKind.Valkyrie, -1.15, 0.0, 0.18);
     await placeUnit(UnitKind.Aegis, 1.2, -0.05, 0.12);
     await placeUnit(UnitKind.VectorDrone, 3.45, 0.1, -0.12);
+  } else if (plate === 'axiom_t3') {
+    await placeUnit(UnitKind.PrismObelisk, -3.35, 0.15, 0.35);
+    await placeUnit(UnitKind.SanctumWarden, 0.05, 0.15, 0.1);
+    await placeUnit(UnitKind.NaniteWeaver, 3.25, 0.05, 0.25);
+  } else if (plate === 'vanguard_t3') {
+    await placeUnit(UnitKind.Vulcan, -3.35, 0.15, 0.55);
+    await placeUnit(UnitKind.Argus, 3.15, 0.05, 0.2);
+  } else {
+    await placeUnit(UnitKind.UmbraBombard, -3.25, 0.15, 0.45);
+    await placeUnit(UnitKind.VeilCantor, 3.15, 0.05, 0.15);
   }
   firePlate(plate);
 }
@@ -310,9 +451,11 @@ function frame(now: number): void {
   if (retrigger > 1.2) {
     retrigger = 0;
     vfx.clearTransient();
+    t3.clear();
     firePlate(plate);
   }
   vfx.step(dt);
+  t3.step(dt);
   composer.render();
   requestAnimationFrame(frame);
 }

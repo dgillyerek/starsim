@@ -248,8 +248,8 @@ export function createPlasmaGlobMaterial(cyan: boolean): THREE.ShaderMaterial {
         vec3 n = normalize(vNormalW);
         float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 1.55);
         float pulse = 0.84 + 0.16 * sin(uTime * 16.0 + vWorldPos.x * 7.0);
-        vec3 cyanCore = vec3(0.42, 0.92, 1.0);
-        vec3 cyanRim = vec3(0.12, 0.78, 0.92);
+        vec3 cyanCore = vec3(0.22, 0.82, 0.98);
+        vec3 cyanRim = vec3(0.08, 0.62, 0.88);
         vec3 magCore = vec3(1.0, 0.72, 0.95);
         vec3 magRim = vec3(0.95, 0.22, 0.82);
         vec3 core = mix(magCore, cyanCore, uCyan);
@@ -299,11 +299,11 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
         vec3 hg = hexGrid(uv);
         float edge = smoothstep(0.38, 0.49, hg.z);
         float pulse = 0.88 + 0.12 * sin(uTime * 3.6 + vUv.y * 8.0);
-        vec3 fill = vec3(0.1, 0.48, 0.88);
-        vec3 rim = vec3(0.26, 0.76, 1.0);
-        vec3 col = fill * (0.12 + fres * 0.32) * pulse + rim * edge * 1.05;
-        col += rim * fres * 0.42;
-        float alpha = uOpacity * (0.05 + fres * 0.2 + edge * 0.62);
+        vec3 fill = vec3(0.08, 0.42, 0.82);
+        vec3 rim = vec3(0.22, 0.78, 1.0);
+        vec3 col = fill * (0.16 + fres * 0.38) * pulse + rim * edge * 1.35;
+        col += rim * fres * 0.55;
+        float alpha = uOpacity * (0.08 + fres * 0.24 + edge * 0.78);
         if (vWorldPos.y < 0.02) alpha *= 0.18;
         gl_FragColor = vec4(col, alpha);
       }
@@ -422,8 +422,8 @@ export function createGoldOrbitMaterial(): THREE.ShaderMaterial {
         float band = smoothstep(1.0, 0.08, lat);
         float ticks = 0.78 + 0.22 * sin(vUv.x * 40.0 + uTime * 2.2);
         vec3 col = vec3(1.0, 0.78, 0.28) * band * ticks;
-        col += vec3(1.0, 0.92, 0.55) * band * 0.25;
-        gl_FragColor = vec4(col, uOpacity * band * 0.96);
+        col += vec3(1.0, 0.92, 0.55) * band * 0.16;
+        gl_FragColor = vec4(col, uOpacity * band * 0.72);
       }
     `,
   });

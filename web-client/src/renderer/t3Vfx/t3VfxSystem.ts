@@ -20,6 +20,7 @@ import {
   makeSmokeTexture,
   makeSparkTexture,
 } from './textures';
+import { getPlateTextures, type PlateTextureKey } from '../plateVfx/plateTextures';
 
 interface TimedFx {
   root: THREE.Object3D;
@@ -119,6 +120,7 @@ export class T3VfxSystem {
   private smokeAtlas?: THREE.Texture;
   private fireAtlas?: THREE.Texture;
   private plasmaAtlas?: THREE.Texture;
+  private readonly plateTex = getPlateTextures();
   private readonly shellMat: THREE.MeshStandardMaterial;
   private readonly shellRearMat: THREE.MeshBasicMaterial;
   private readonly debrisMat: THREE.MeshStandardMaterial;
@@ -160,6 +162,51 @@ export class T3VfxSystem {
     loader.load('/assets/vfx/smoke_flipbook.png', (t) => { this.smokeAtlas = prep(t); });
     loader.load('/assets/vfx/fire_flipbook.png', (t) => { this.fireAtlas = prep(t); });
     loader.load('/assets/vfx/plasma_flipbook.png', (t) => { this.plasmaAtlas = prep(t); });
+    void this.plateTex.load();
+  }
+
+  private spawnPlateBillboard(
+    key: PlateTextureKey,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    life: number,
+    additive = true,
+  ): void {
+    const map = this.plateTex.get(key);
+    if (!map) return;
+    const mat = new THREE.SpriteMaterial({
+      map,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    mat.userData.baseOpacity = 0.96;
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.setScalar(scale);
+    this.addFx(sprite, life, [mat]);
+  }
+
+  private spawnPlateDecal(key: PlateTextureKey, x: number, z: number, y: number, radius: number, life: number): void {
+    const map = this.plateTex.get(key);
+    if (!map) return;
+    const mat = new THREE.MeshBasicMaterial({
+      map,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    mat.userData.baseOpacity = 0.94;
+    const mesh = new THREE.Mesh(this.planeGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, z + 0.055, y);
+    mesh.scale.setScalar(radius);
+    this.addFx(mesh, life, [mat], { grow: 0.06 });
   }
 
   spawnObeliskShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -167,6 +214,9 @@ export class T3VfxSystem {
     const endY = tz + 0.18;
     this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.85);
     this.spawnPlateStarburst(tx, tz, ty, 3.15, 0.8);
+    this.spawnPlateDecal('obeliskImpact', tx, tz, ty, 2.8, 0.85);
+    this.spawnPlateBillboard('obeliskBeam', (x + tx) * 0.5, (startY + endY) * 0.5, (y + ty) * 0.5, 2.6, 0.7);
+    this.spawnPlateBillboard('starburstCyan', tx, tz + 0.35, ty, 2.4, 0.7);
     for (let i = 0; i < 5; i++) {
       const j = 0.08 + i * 0.03;
       this.spawnLightning(
@@ -187,6 +237,7 @@ export class T3VfxSystem {
 
   spawnWardenSanctuary(x: number, z: number, y: number, radius: number): void {
     this.spawnDome(x, z, y, radius * 1.02, 'sanctuary', 5.0);
+    this.spawnPlateBillboard('sanctuaryDome', x, z + radius * 0.55, y, radius * 2.15, 1.4);
     this.spawnRingBand(x, z, y, radius * 0.78, 0x62f4ff, false, 0.75);
     this.spawnRingBand(x, z, y, radius * 1.02, 0xffd15c, true, 0.7);
     this.spawnFlash(x, z + 0.7, y, 0x7af6ff, 0.22, radius * 0.38, 0.22);
@@ -194,6 +245,7 @@ export class T3VfxSystem {
 
   spawnWeaverShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnBlade(x, z + 0.72, y, tx, tz + 0.45, ty, 0.7);
+    this.spawnPlateBillboard('weaverBlade', (x + tx) * 0.5, z + 0.7, (y + ty) * 0.5, 1.8, 0.55);
     this.spawnFlash(x, z + 0.78, y, 0x9af8ff, 0.2, 0.85, 0.14);
     this.spawnSparks(tx, tz + 0.4, ty, 0x7af6ff, 6, 0.28);
   }
@@ -202,6 +254,7 @@ export class T3VfxSystem {
     this.spawnRingBand(x, z, y, radius * 0.42, 0x62f4ff, false, 0.7);
     this.spawnRingBand(x, z, y, radius * 0.68, 0xffd15c, true, 0.75);
     this.spawnRingBand(x, z, y, radius * 0.96, 0x7af6ff, false, 0.8);
+    this.spawnPlateDecal('weaverRings', x, z, y, radius * 1.05, 0.85);
     this.spawnFlash(x, z + 0.85, y, 0xdffcff, 0.32, radius * 0.55, 0.28);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -231,6 +284,8 @@ export class T3VfxSystem {
     const nx = dx / len;
     const nz = dz / len;
     this.spawnMuzzleCone(x + nx * 0.72, z + 1.18, y + nz * 0.72, nx, nz);
+    this.spawnPlateBillboard('vulcanMuzzle', x + nx * 0.85, z + 1.22, y + nz * 0.85, 1.35, 0.35);
+    this.spawnPlateBillboard('vulcanSmoke', x + nx * 1.6, z + 1.55, y + nz * 1.6, 2.2, 1.1, false);
     this.spawnSmokeRibbon(x + nx * 0.7, z + 1.16, y + nz * 0.7, tx, z + 1.55, ty, 2.0);
     for (let i = 0; i < 22; i++) {
       const t = i / 21;
@@ -250,7 +305,11 @@ export class T3VfxSystem {
     this.spawnFlash(x, z + 0.85, y, 0xffe8c0, 0.45, 1.8, 0.12);
     this.spawnCrack(x, z, y, r * 0.38, 3.8);
     this.spawnFireVolume(x, z + 0.95, y, 2.2, 0.62);
+    this.spawnPlateDecal('vulcanImpact', x, z, y, 3.4, 1.4);
+    this.spawnPlateBillboard('vulcanFire', x, z + 1.05, y, 2.6, 0.7);
+    this.spawnPlateBillboard('fireBurst', x, z + 0.85, y, 2.2, 0.55);
     this.spawnSmokeVolume(x + 0.08, z + 2.45, y - 0.05, 1.35, 3.05, 2.2);
+    this.spawnPlateBillboard('vulcanSmoke', x, z + 2.2, y, 2.4, 1.4, false);
     this.spawnThinSparks(x, z + 0.55, y, 36);
     this.spawnDebrisBurst(x, z + 0.28, y, 12);
   }
@@ -263,23 +322,29 @@ export class T3VfxSystem {
     const pz = (dx / len) * 0.16;
     this.spawnMuzzleCone(x + px, z + 0.72, y + pz, (tx - x) / len, (ty - y) / len);
     this.spawnMuzzleCone(x - px, z + 0.72, y - pz, (tx - x) / len, (ty - y) / len);
+    this.spawnPlateBillboard('argusMuzzle', x + px, z + 0.72, y + pz, 0.85, 0.28);
+    this.spawnPlateBillboard('argusMuzzle', x - px, z + 0.72, y - pz, 0.85, 0.28);
     this.spawnTracer(x + px, z + 0.7, y + pz, tx, tz + 0.45, ty, 0xffd27a, 0.12);
     this.spawnTracer(x - px, z + 0.7, y - pz, tx, tz + 0.45, ty, 0xffc45a, 0.12);
   }
 
   spawnArgusFaraday(x: number, z: number, y: number, radius: number): void {
     this.spawnDome(x, z, y, radius * 1.04, 'faraday', 5.0);
+    this.spawnPlateBillboard('argusDome', x, z + radius * 0.7, y, radius * 2.2, 1.4);
     this.spawnBranchingCage(x, z, y, radius, 5.0);
   }
 
   spawnBombardShot(x: number, y: number, z: number): void {
     this.spawnFlipbookBurst(x, z + 0.95, y, 0xff6ae8, 4, 0.45, 0.9, true, 'plasma');
+    this.spawnPlateBillboard('bombardPlasma', x + 0.35, z + 1.55, y + 0.25, 2.6, 0.6);
+    this.spawnPlateBillboard('bombardPlasma', x - 0.25, z + 1.25, y - 0.15, 2.1, 0.55);
   }
 
   spawnBombardImpact(x: number, z: number, y: number, radius: number): void {
     const r = Math.max(1.35, radius * 1.25);
     this.spawnTendrilSplash(x, z, y, r * 1.2, true, 1.15);
     this.spawnTendrilTubes(x, z, y, r * 1.05, true, 1.05);
+    this.spawnPlateDecal('bombardImpact', x, z, y, r * 1.45, 1.05);
     this.spawnFlash(x, z + 0.4, y, 0xb01488, 0.06, r * 0.16, 0.12);
     this.spawnFlipbookBurst(x, z + 0.38, y, 0xc01898, 5, 0.55, 1.05, true, 'plasma');
     this.spawnFlipbookBurst(x, z + 0.5, y, 0x2eb8b0, 2, 0.45, 0.72, true, 'plasma');
@@ -288,12 +353,14 @@ export class T3VfxSystem {
 
   spawnCantorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnFlash(x, z + 1.15, y, 0x7af6e8, 0.24, 1.05, 0.14);
+    this.spawnPlateBillboard('cantorBeam', (x + tx) * 0.5, z + 0.85, (y + ty) * 0.5, 1.8, 0.4);
     this.spawnTracer(x, z + 1.05, y, tx, tz + 0.45, ty, 0x5ef0dc, 0.16);
     this.spawnRingBand(x, z, y, 0.95, 0xd45aff, false, 0.28);
   }
 
   spawnChoirResonance(x: number, z: number, y: number, radius: number): void {
     this.spawnChoirRings(x, z, y, radius, 5.0);
+    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.15, 1.6);
     this.spawnTendrilSplash(x, z, y, radius * 0.98, false, 5.0);
     this.spawnTendrilTubes(x, z, y, radius * 0.9, false, 5.0);
     this.spawnFlash(x, z + 1.2, y, 0x9af8f0, 0.28, radius * 0.42, 0.32);
