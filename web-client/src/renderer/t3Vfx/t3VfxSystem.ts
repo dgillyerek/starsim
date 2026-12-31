@@ -339,17 +339,17 @@ export class T3VfxSystem {
     const dy = ty - y;
     for (let i = 1; i <= 4; i++) {
       const t = i / 5;
-      const arc = Math.sin(t * Math.PI) * 1.35;
+      const arc = Math.sin(t * Math.PI) * 1.48;
       this.spawnPlateBillboard(
         'bombardPlasma',
         x + dx * t,
         z + 0.85 + arc,
         y + dy * t,
-        2.45 - t * 0.35,
+        2.35 - t * 0.3,
         0.62,
       );
     }
-    this.spawnTendrilArc(x, z, y, tx, ty, 1.35, true, 0.55);
+    this.spawnTendrilArc(x, z, y, tx, ty, 1.52, true, 0.55);
   }
 
   spawnBombardImpact(x: number, z: number, y: number, radius: number): void {
@@ -357,7 +357,7 @@ export class T3VfxSystem {
     this.spawnTendrilSplash(x, z, y, r * 0.85, true, 1.15);
     this.spawnTendrilTubes(x, z, y, r * 0.72, true, 1.05);
     this.spawnPlateDecal('bombardImpact', x, z, y, r * 1.45, 1.05);
-    this.spawnPlateDecal('impactCyan', x, z, y, r * 0.85, 0.8);
+    this.spawnPlateDecal('impactCyanB', x, z, y, r * 0.85, 0.8);
     this.spawnFlash(x, z + 0.4, y, 0xb01488, 0.06, r * 0.16, 0.12);
     this.spawnFlipbookBurst(x, z + 0.38, y, 0xc01898, 5, 0.55, 1.05, true, 'plasma');
     this.spawnFlipbookBurst(x, z + 0.5, y, 0x2eb8b0, 2, 0.45, 0.72, true, 'plasma');
