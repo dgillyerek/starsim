@@ -21,6 +21,11 @@ export class CameraController {
   private getSunLight?: () => THREE.DirectionalLight | undefined;
   private getSkyDome?: () => THREE.Mesh | undefined;
   private getGridTerrainMesh?: () => THREE.Mesh | null;
+  private terrainHeightFn: ((x: number, y: number) => number) | null = null;
+  private readonly _frustum = new THREE.Frustum();
+  private readonly _projScreenMatrix = new THREE.Matrix4();
+  private readonly _cullSphere = new THREE.Sphere();
+  private frustumDirty = true;
 
   // Cached viewport rect & scratch objects (eliminates per-call getBoundingClientRect reflows & allocations)
   private cachedRect: { left: number; top: number; width: number; height: number } = {
@@ -85,6 +90,24 @@ export class CameraController {
 
   setArenaBounds(bounds: ArenaBounds): void {
     this.bounds = bounds;
+  }
+
+  setTerrainHeightFn(fn: (x: number, y: number) => number): void {
+    this.terrainHeightFn = fn;
+  }
+
+  isSphereVisible(x: number, y: number, z: number, radius: number): boolean {
+    if (this.frustumDirty) {
+      this._projScreenMatrix.multiplyMatrices(
+        this.camera.projectionMatrix,
+        this.camera.matrixWorldInverse,
+      );
+      this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+      this.frustumDirty = false;
+    }
+    this._cullSphere.center.set(x, y, z);
+    this._cullSphere.radius = radius;
+    return this._frustum.intersectsSphere(this._cullSphere);
   }
 
   addScreenShake(amount: number): void {
@@ -157,6 +180,7 @@ export class CameraController {
       this.skyDome.position.set(this.camTarget.x, 0, this.camTarget.z);
     }
     this.boundsDirty = true;
+    this.frustumDirty = true;
   }
 
   getViewportGroundBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
@@ -202,13 +226,50 @@ export class CameraController {
     );
     this._raycaster.setFromCamera(this._ndc, this.camera);
 
+    const hFn = this.terrainHeightFn;
+    if (hFn) {
+      const origin = this._raycaster.ray.origin;
+      const dir = this._raycaster.ray.direction;
+      if (Math.abs(dir.y) > 1e-4) {
+        const tStart = Math.max(0, (20 - origin.y) / dir.y);
+        const tEnd = Math.max(tStart, (-10 - origin.y) / dir.y);
+        const steps = 28;
+        const dt = (tEnd - tStart) / steps;
+        let prevT = tStart;
+        let prevDiff = origin.y + dir.y * prevT - hFn(origin.x + dir.x * prevT, origin.z + dir.z * prevT);
+        for (let i = 1; i <= steps; i++) {
+          const t = tStart + dt * i;
+          const px = origin.x + dir.x * t;
+          const pz = origin.z + dir.z * t;
+          const diff = origin.y + dir.y * t - hFn(px, pz);
+          if ((prevDiff >= 0 && diff <= 0) || (prevDiff <= 0 && diff >= 0)) {
+            let lo = prevT;
+            let hi = t;
+            for (let b = 0; b < 6; b++) {
+              const mid = (lo + hi) * 0.5;
+              const md = origin.y + dir.y * mid - hFn(origin.x + dir.x * mid, origin.z + dir.z * mid);
+              if ((prevDiff >= 0 && md <= 0) || (prevDiff <= 0 && md >= 0)) {
+                hi = mid;
+              } else {
+                lo = mid;
+              }
+            }
+            const ft = (lo + hi) * 0.5;
+            return new THREE.Vector2(origin.x + dir.x * ft, origin.z + dir.z * ft);
+          }
+          prevT = t;
+          prevDiff = diff;
+        }
+      }
+    }
+
     const gridMesh = this.gridTerrainMesh;
     if (gridMesh && gridMesh.visible) {
       const hits = this._raycaster.intersectObject(gridMesh, false);
       if (hits.length > 0) {
         return new THREE.Vector2(hits[0].point.x, hits[0].point.z);
       }
-    } else {
+    } else if (!hFn) {
       const meshes = this.getTerrainRaycastMeshes();
       if (meshes.length > 0) {
         const hits = this._raycaster.intersectObjects(meshes, false);

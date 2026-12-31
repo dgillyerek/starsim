@@ -34,6 +34,10 @@ export class PropVisuals {
   }
 
   sync(data: Float32Array, count: number, heightAt: (x: number, y: number) => number): void {
+    if (count > 0 && !this.loadPromise) {
+      void this.load();
+    }
+    if (count === 0 && this.instances.size === 0) return;
     const seen = new Set<string>();
     for (let i = 0; i < count; i++) {
       const off = i * PROP_STRIDE;
@@ -66,6 +70,9 @@ export class PropVisuals {
     if (defId === null) {
       this.clearGhost();
       return;
+    }
+    if (!this.loadPromise) {
+      void this.load();
     }
     if (this.ghostDefId !== defId) {
       this.clearGhost();

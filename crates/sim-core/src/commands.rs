@@ -46,6 +46,8 @@ pub struct CommandLog {
     pub enemy_faction: u8,
 }
 
+const MAX_COMMAND_LOG_LEN: usize = 4096;
+
 impl CommandLog {
     pub fn new(player_faction: u8, enemy_faction: u8, seed: u32) -> Self {
         Self {
@@ -64,6 +66,9 @@ impl CommandLog {
     }
 
     pub fn record(&mut self, tick: u32, team: u8, cmd: SimCommand) {
+        if self.commands.len() >= MAX_COMMAND_LOG_LEN {
+            return;
+        }
         self.commands.push(TickCommand { tick, team, cmd });
     }
 

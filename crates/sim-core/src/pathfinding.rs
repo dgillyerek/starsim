@@ -6,17 +6,19 @@
 //! integration (Eikonal/Dijkstra) cost that penalizes hugging cliffs, plus
 //! per-cell flow vectors sampled with bilinear interpolation.
 
-use std::collections::VecDeque;
-
 use crate::fixed::Fx;
 use crate::map::MapData;
 use crate::terrain::{diag_v, in_diagonal_bridge};
 use crate::types::{ResourceNode, Unit};
 
-const MAX_CACHED_FIELDS: usize = 24;
+const MAX_CACHED_FIELDS: usize = 96;
 const INF_DIST: u32 = u32::MAX / 4;
 const ORTHO_COST: u32 = 10;
 const DIAG_COST: u32 = 14;
+/// Power-of-two ring-buffer bucket count for Dial's Dijkstra.
+/// Must strictly exceed the maximum single-edge cost (14 + 4 * 7 = 42).
+const DIAL_BUCKETS: usize = 64;
+const DIAL_MASK: usize = DIAL_BUCKETS - 1;
 /// Desired clearance in nav cells (~2 world units) so large hulls stay off lips.
 const DESIRED_CLEARANCE: u16 = 4;
 const CLEARANCE_PENALTY: u32 = 7;
@@ -110,6 +112,8 @@ struct NavLayer {
     /// Distance to nearest unwalkable cell, in nav cells (0 = blocked).
     clearance: Vec<u16>,
     density: Vec<u16>,
+    clearance_dist: Vec<u32>,
+    clearance_buckets: Vec<Vec<u32>>,
 }
 
 impl NavLayer {
@@ -121,6 +125,8 @@ impl NavLayer {
             walkable: Vec::new(),
             clearance: Vec::new(),
             density: Vec::new(),
+            clearance_dist: Vec::new(),
+            clearance_buckets: (0..DIAL_BUCKETS).map(|_| Vec::new()).collect(),
         }
     }
 
@@ -178,31 +184,52 @@ impl NavLayer {
 
     fn recompute_clearance(&mut self) {
         let total = self.width * self.height;
-        let mut dist = vec![INF_DIST; total];
-        let mut queue: VecDeque<(i32, i32)> = VecDeque::with_capacity(total / 4 + 8);
-        for ny in 0..self.height as i32 {
-            for nx in 0..self.width as i32 {
-                let i = self.idx(nx as usize, ny as usize);
+        self.clearance_dist.resize(total, INF_DIST);
+        self.clearance_dist.fill(INF_DIST);
+        for b in &mut self.clearance_buckets {
+            b.clear();
+        }
+        let mut remaining = 0usize;
+        let w = self.width;
+        for ny in 0..self.height {
+            let row = ny * w;
+            for nx in 0..w {
+                let i = row + nx;
                 if self.walkable[i] == 0 {
-                    dist[i] = 0;
-                    queue.push_back((nx, ny));
+                    self.clearance_dist[i] = 0;
+                    self.clearance_buckets[0].push(i as u32);
+                    remaining += 1;
                 }
             }
         }
         // Map edges act as walls so paths stay inside the arena.
-        while let Some((cx, cy)) = queue.pop_front() {
-            let cur = dist[self.idx(cx as usize, cy as usize)];
+        let mut cur_d = 0usize;
+        while remaining > 0 {
+            let bi = cur_d & DIAL_MASK;
+            let Some(cell_idx) = self.clearance_buckets[bi].pop() else {
+                cur_d += 1;
+                continue;
+            };
+            remaining -= 1;
+            let ci = cell_idx as usize;
+            let cur = self.clearance_dist[ci];
+            if cur_d as u32 > cur {
+                continue;
+            }
+            let cx = (ci % w) as i32;
+            let cy = (ci / w) as i32;
             for &(dx, dy, cost) in &DIRS_8 {
                 let nx = cx + dx;
                 let ny = cy + dy;
                 if !self.in_bounds(nx, ny) {
                     continue;
                 }
-                let ni = self.idx(nx as usize, ny as usize);
+                let ni = (ny as usize) * w + (nx as usize);
                 let nd = cur.saturating_add(cost);
-                if nd < dist[ni] {
-                    dist[ni] = nd;
-                    queue.push_back((nx, ny));
+                if nd < self.clearance_dist[ni] {
+                    self.clearance_dist[ni] = nd;
+                    self.clearance_buckets[(nd as usize) & DIAL_MASK].push(ni as u32);
+                    remaining += 1;
                 }
             }
         }
@@ -211,7 +238,7 @@ impl NavLayer {
             self.clearance[i] = if self.walkable[i] == 0 {
                 0
             } else {
-                ((dist[i] + 5) / 10).min(u16::MAX as u32) as u16
+                ((self.clearance_dist[i] + 5) / 10).min(u16::MAX as u32) as u16
             };
         }
     }
@@ -388,6 +415,8 @@ pub struct FlowFieldCache {
     nav: NavLayer,
     resource_blocks: Vec<ResourceBlock>,
     resource_sig: u64,
+    scratch_dist: Vec<u32>,
+    scratch_buckets: Vec<Vec<u32>>,
 }
 
 impl Default for FlowFieldCache {
@@ -405,6 +434,8 @@ impl FlowFieldCache {
             nav: NavLayer::new(),
             resource_blocks: Vec::new(),
             resource_sig: 0,
+            scratch_dist: Vec::new(),
+            scratch_buckets: (0..DIAL_BUCKETS).map(|_| Vec::new()).collect(),
         }
     }
 
@@ -522,7 +553,13 @@ impl FlowFieldCache {
             return self.finish_dir(map, ux, uy, tx.sub(ux), ty.sub(uy), unit_id, stuck_ticks);
         }
 
-        let (goal_nx, goal_ny) = find_approach_walkable(&self.nav, tnx, tny, unx, uny);
+        // Quantize distant goals onto a 2x2 nav-cell stride to cut cache churn on moving targets.
+        let (q_tnx, q_tny) = if dist > Fx::from_int(10) {
+            (tnx & !1, tny & !1)
+        } else {
+            (tnx, tny)
+        };
+        let (goal_nx, goal_ny) = find_approach_walkable(&self.nav, q_tnx, q_tny, unx, uny);
         self.clock = self.clock.wrapping_add(1);
         let clock = self.clock;
 
@@ -533,23 +570,49 @@ impl FlowFieldCache {
         let idx = if let Some(i) = found_idx {
             self.fields[i].last_used = clock;
             i
-        } else {
-            let field = compute_flow_field(&self.nav, map, goal_nx, goal_ny, clock);
-            if self.fields.len() >= MAX_CACHED_FIELDS {
-                let mut oldest_i = 0usize;
-                let mut oldest_t = u64::MAX;
-                for (i, f) in self.fields.iter().enumerate() {
-                    if f.last_used < oldest_t {
-                        oldest_t = f.last_used;
-                        oldest_i = i;
-                    }
+        } else if self.fields.len() >= MAX_CACHED_FIELDS {
+            let mut oldest_i = 0usize;
+            let mut oldest_t = u64::MAX;
+            for (i, f) in self.fields.iter().enumerate() {
+                if f.last_used < oldest_t {
+                    oldest_t = f.last_used;
+                    oldest_i = i;
                 }
-                self.fields[oldest_i] = field;
-                oldest_i
-            } else {
-                self.fields.push(field);
-                self.fields.len() - 1
             }
+            let target = &mut self.fields[oldest_i];
+            compute_flow_field_into(
+                &self.nav,
+                map,
+                goal_nx,
+                goal_ny,
+                clock,
+                target,
+                &mut self.scratch_dist,
+                &mut self.scratch_buckets,
+            );
+            oldest_i
+        } else {
+            let total = self.nav.width * self.nav.height;
+            let mut field = FlowField {
+                goal_nx,
+                goal_ny,
+                map_version: map.version,
+                last_used: clock,
+                flow_x: vec![Fx::ZERO; total],
+                flow_y: vec![Fx::ZERO; total],
+            };
+            compute_flow_field_into(
+                &self.nav,
+                map,
+                goal_nx,
+                goal_ny,
+                clock,
+                &mut field,
+                &mut self.scratch_dist,
+                &mut self.scratch_buckets,
+            );
+            self.fields.push(field);
+            self.fields.len() - 1
         };
 
         let (mut dx, mut dy) = sample_flow_bilinear(map, &self.fields[idx], ux, uy);
@@ -750,27 +813,56 @@ fn cell_step_cost(nav: &NavLayer, nx: i32, ny: i32, base: u32) -> u32 {
     base.saturating_add(penalty)
 }
 
-fn compute_flow_field(
+fn compute_flow_field_into(
     nav: &NavLayer,
     map: &MapData,
     goal_nx: i32,
     goal_ny: i32,
     clock: u64,
-) -> FlowField {
+    out: &mut FlowField,
+    dist: &mut Vec<u32>,
+    buckets: &mut [Vec<u32>],
+) {
     let total = nav.width * nav.height;
-    let mut dist = vec![INF_DIST; total];
-    let mut flow_x = vec![Fx::ZERO; total];
-    let mut flow_y = vec![Fx::ZERO; total];
-    let mut queue: VecDeque<(i32, i32)> = VecDeque::with_capacity(512);
+    let w = nav.width;
+    dist.resize(total, INF_DIST);
+    dist.fill(INF_DIST);
+    out.flow_x.resize(total, Fx::ZERO);
+    out.flow_x.fill(Fx::ZERO);
+    out.flow_y.resize(total, Fx::ZERO);
+    out.flow_y.fill(Fx::ZERO);
+    out.goal_nx = goal_nx;
+    out.goal_ny = goal_ny;
+    out.map_version = map.version;
+    out.last_used = clock;
 
+    for b in buckets.iter_mut() {
+        b.clear();
+    }
+
+    let mut remaining = 0usize;
     if nav.is_walkable(goal_nx, goal_ny) {
         let g_idx = nav.idx(goal_nx as usize, goal_ny as usize);
         dist[g_idx] = 0;
-        queue.push_back((goal_nx, goal_ny));
+        buckets[0].push(g_idx as u32);
+        remaining = 1;
     }
 
-    while let Some((cx, cy)) = queue.pop_front() {
-        let cur_d = dist[nav.idx(cx as usize, cy as usize)];
+    let mut cur_d = 0usize;
+    while remaining > 0 {
+        let bi = cur_d & DIAL_MASK;
+        let Some(cell_idx) = buckets[bi].pop() else {
+            cur_d += 1;
+            continue;
+        };
+        remaining -= 1;
+        let ci = cell_idx as usize;
+        let d_here = dist[ci];
+        if cur_d as u32 > d_here {
+            continue;
+        }
+        let cx = (ci % w) as i32;
+        let cy = (ci / w) as i32;
         for &(dx, dy, base) in &DIRS_8 {
             let nx = cx + dx;
             let ny = cy + dy;
@@ -782,11 +874,12 @@ fn compute_flow_field(
                     continue;
                 }
             }
-            let ni = nav.idx(nx as usize, ny as usize);
-            let nd = cur_d.saturating_add(cell_step_cost(nav, nx, ny, base));
+            let ni = (ny as usize) * w + (nx as usize);
+            let nd = d_here.saturating_add(cell_step_cost(nav, nx, ny, base));
             if nd < dist[ni] {
                 dist[ni] = nd;
-                queue.push_back((nx, ny));
+                buckets[(nd as usize) & DIAL_MASK].push(ni as u32);
+                remaining += 1;
             }
         }
     }
@@ -797,20 +890,11 @@ fn compute_flow_field(
             if nav.walkable[ci] == 0 || dist[ci] >= INF_DIST {
                 continue;
             }
-            let (gx, gy) = integration_gradient(nav, &dist, nx, ny);
+            let (gx, gy) = integration_gradient(nav, dist, nx, ny);
             let (fx, fy) = Fx::normalize(gx.neg(), gy.neg());
-            flow_x[ci] = fx;
-            flow_y[ci] = fy;
+            out.flow_x[ci] = fx;
+            out.flow_y[ci] = fy;
         }
-    }
-
-    FlowField {
-        goal_nx,
-        goal_ny,
-        map_version: map.version,
-        last_used: clock,
-        flow_x,
-        flow_y,
     }
 }
 

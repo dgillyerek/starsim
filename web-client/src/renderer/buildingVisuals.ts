@@ -157,10 +157,60 @@ export class BuildingManager {
   }
 
 
+  private parkTrainPreview(vis: {
+    trainPreview?: BuildingTrainPreview;
+    trainPreviewPool?: Map<number, BuildingTrainPreview>;
+  }): void {
+    const preview = vis.trainPreview;
+    if (!preview) return;
+    preview.root.visible = false;
+    vis.trainPreview = undefined;
+    if (!vis.trainPreviewPool) vis.trainPreviewPool = new Map();
+    if (vis.trainPreviewPool.has(preview.kind)) {
+      this.disposeTrainPreview(preview);
+      return;
+    }
+    if (vis.trainPreviewPool.size >= 3) {
+      const oldestKey = vis.trainPreviewPool.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldest = vis.trainPreviewPool.get(oldestKey);
+        if (oldest) this.disposeTrainPreview(oldest);
+        vis.trainPreviewPool.delete(oldestKey);
+      }
+    }
+    vis.trainPreviewPool.set(preview.kind, preview);
+  }
+
+  private acquireTrainPreview(
+    vis: {
+      root: THREE.Group;
+      trainPreview?: BuildingTrainPreview;
+      trainPreviewPool?: Map<number, BuildingTrainPreview>;
+    },
+    trainKind: number,
+    faction: number,
+    bldgKind: number,
+    team: number,
+    bldgRadius: number,
+  ): BuildingTrainPreview | undefined {
+    const pooled = vis.trainPreviewPool?.get(trainKind);
+    if (pooled) {
+      vis.trainPreviewPool!.delete(trainKind);
+      pooled.root.visible = true;
+      return pooled;
+    }
+    const created = this.createTrainPreview(trainKind, faction, bldgKind, team, bldgRadius);
+    if (created) {
+      vis.root.add(created.root);
+    }
+    return created ?? undefined;
+  }
+
   private syncBuildingTrainPreview(
     vis: {
       root: THREE.Group;
       trainPreview?: BuildingTrainPreview;
+      trainPreviewPool?: Map<number, BuildingTrainPreview>;
       gantryRig?: VanguardGantryBuildingRig;
       forgeRig?: AxiomForgeRig;
       pitBlend?: number;
@@ -187,15 +237,8 @@ export class BuildingManager {
       let targetLiftLocal = 0;
       if (isActivelyTraining) {
         if (!vis.trainPreview || vis.trainPreview.kind !== trainKind) {
-          if (vis.trainPreview) {
-            this.disposeTrainPreview(vis.trainPreview);
-            vis.trainPreview = undefined;
-          }
-          const created = this.createTrainPreview(trainKind, faction, bldgKind, team, bldgRadius);
-          if (created) {
-            vis.trainPreview = created;
-            vis.root.add(created.root);
-          }
+          this.parkTrainPreview(vis);
+          vis.trainPreview = this.acquireTrainPreview(vis, trainKind, faction, bldgKind, team, bldgRadius);
         }
         if (vis.trainPreview) {
           targetLiftLocal = computeGantryTargetLiftLocal(vis.trainPreview.modelHeight, bldgRadius);
@@ -213,10 +256,7 @@ export class BuildingManager {
       );
 
       if (!isActivelyTraining) {
-        if (vis.trainPreview) {
-          this.disposeTrainPreview(vis.trainPreview);
-          vis.trainPreview = undefined;
-        }
+        this.parkTrainPreview(vis);
         return;
       }
 
@@ -276,10 +316,7 @@ export class BuildingManager {
 
     const pitFading = isPit && (vis.pitBlend ?? 0) > 0.002;
     if (!isActivelyTraining && !pitFading) {
-      if (vis.trainPreview) {
-        this.disposeTrainPreview(vis.trainPreview);
-        vis.trainPreview = undefined;
-      }
+      this.parkTrainPreview(vis);
       if (isPit) {
         vis.pitHoldKind = undefined;
         vis.pitHoldProgress = undefined;
@@ -290,23 +327,16 @@ export class BuildingManager {
     const previewKind = isActivelyTraining ? trainKind : (vis.pitHoldKind ?? trainKind);
     const previewProgress = isActivelyTraining ? trainProgress : (vis.pitHoldProgress ?? trainProgress);
     if (previewKind < 0) {
-      if (vis.trainPreview) {
-        this.disposeTrainPreview(vis.trainPreview);
-        vis.trainPreview = undefined;
-      }
+      this.parkTrainPreview(vis);
       return;
     }
 
     const bay = this.getTrainBayConfig(faction, bldgKind);
     if (!vis.trainPreview || vis.trainPreview.kind !== previewKind) {
-      if (vis.trainPreview) {
-        this.disposeTrainPreview(vis.trainPreview);
-        vis.trainPreview = undefined;
-      }
-      const created = this.createTrainPreview(previewKind, faction, bldgKind, team, bldgRadius);
+      this.parkTrainPreview(vis);
+      const created = this.acquireTrainPreview(vis, previewKind, faction, bldgKind, team, bldgRadius);
       if (!created) return;
       vis.trainPreview = created;
-      vis.root.add(created.root);
     }
 
     if (vis.forgeRig) {
@@ -388,6 +418,7 @@ export class BuildingManager {
   private disposeBuildingVisual(vis: {
     root: THREE.Group;
     trainPreview?: BuildingTrainPreview;
+    trainPreviewPool?: Map<number, BuildingTrainPreview>;
     gantryRig?: VanguardGantryBuildingRig;
     forgeRig?: AxiomForgeRig;
     damageSmoke?: THREE.Sprite;
@@ -406,6 +437,12 @@ export class BuildingManager {
     if (vis.trainPreview) {
       this.disposeTrainPreview(vis.trainPreview);
       vis.trainPreview = undefined;
+    }
+    if (vis.trainPreviewPool) {
+      for (const pooled of vis.trainPreviewPool.values()) {
+        this.disposeTrainPreview(pooled);
+      }
+      vis.trainPreviewPool.clear();
     }
     if (vis.forgeRig) {
       for (const entry of vis.forgeRig.lightningMaterials) {

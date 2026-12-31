@@ -163,10 +163,6 @@ export function buildVanguardKit(kind: number, radius: number): FactionKit {
     lamp.visible = true;
     lamp.material.opacity = 0.95;
     group.add(lamp);
-    const pl = new THREE.PointLight(0xffb24a, 0.85, radius * 2.6, 2);
-    pl.position.copy(lamp.position);
-    group.add(pl);
-    workLights.push(pl);
   }
 
   const beamY = radius * 0.09 + frameH;
@@ -280,11 +276,6 @@ export function buildAxiomKit(kind: number, radius: number): FactionKit {
     sparks.push(spark);
   }
 
-  const well = new THREE.PointLight(0x4ce8ff, 1.05, radius * 3.4, 2);
-  well.position.set(0, radius * 0.5, 0);
-  group.add(well);
-  workLights.push(well);
-
   const boltMat = new THREE.LineBasicMaterial({ color: 0x8ef6ff, transparent: true, opacity: 0.9 });
   const pts = [];
   for (let i = 0; i < 7; i++) {
@@ -383,11 +374,6 @@ export function buildXenovirKit(kind: number, radius: number): FactionKit {
     group.add(spore);
     sparks.push(spore);
   }
-
-  const bio = new THREE.PointLight(0x3cf0d8, 0.95, radius * 3.0, 2);
-  bio.position.set(0, radius * 0.42, 0);
-  group.add(bio);
-  workLights.push(bio);
 
   return { group, weldArms: [], nanites: [], sparks, workLights, extras };
 }

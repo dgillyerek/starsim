@@ -10,7 +10,8 @@ import { LoadingScreen } from './loadingScreen';
 import { TacticalMinimap } from './minimap';
 import { RtsRenderer } from './renderer/RtsRenderer';
 import type { AssetLoadTick } from './renderer/types';
-import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
+import { EVENT_STRIDE, Faction, SimEventKind, type SimBridge } from './simBridge';
+import { SimWorkerBridge } from './simWorkerBridge';
 import { MainMenu } from './ui/mainMenu';
 import { parseBiomeId, type BiomeId } from './ui/biomes';
 import { mountConceptPreview, parseConceptPreview } from './ui/conceptPreview';
@@ -42,7 +43,7 @@ async function bootstrap(): Promise<void> {
   let biome: BiomeId = parseBiomeId(bootQuery.get('biome'));
   const conceptPreview = parseConceptPreview(bootQuery);
 
-  const wasmPromise = SimBridge.load('/sim_core.wasm', (loaded, total) => {
+  const wasmPromise = SimWorkerBridge.load('/sim_core.wasm', (loaded, total) => {
     const ratio = total > 0 ? loaded / total : 0;
     loadingScreen.setProgress(0.05 + ratio * 0.11, 'Initializing simulation WASM');
   });
@@ -65,6 +66,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const sim = await wasmPromise;
+  const simAsBridge = sim as unknown as SimBridge;
   void sim.getCatalogJson();
   void sim.getMapMeta();
   loadingScreen.setProgress(0.18, 'Loading map & catalog');
@@ -75,7 +77,6 @@ async function bootstrap(): Promise<void> {
   let matchStarted = false;
   let simSpeed = 1.0;
   let alwaysShowHp = false;
-  let accumulator = 0;
   let lastSimMs = 0;
   let fpsCounter = 0;
   let fpsDisplay = 60;
@@ -116,7 +117,7 @@ async function bootstrap(): Promise<void> {
       if (token !== matchupLoadToken) return;
     }
 
-    sim.initMatchup(pf, ef, 1337);
+    await sim.initMatchupAsync(pf, ef, 1337);
     renderer.setMatchupFactions(pf, ef);
     const obs = sim.getObstaclesView();
     renderer.setObstacles(obs.data, obs.count);
@@ -127,7 +128,6 @@ async function bootstrap(): Promise<void> {
     input.selectedBuildingId = null;
     input.cancelPlacement();
     renderer.centerCamera(-46, 0);
-    accumulator = 0;
 
     const units = sim.getUnitsView();
     const projs = sim.getProjectilesView();
@@ -187,6 +187,7 @@ async function bootstrap(): Promise<void> {
     renderer.frameBiomeHorizon(biome);
     matchStarted = true;
     paused = false;
+    sim.setPaused(false);
     hud.setPaused(false);
     hudRoot.classList.remove('is-prematch');
     menu.hide();
@@ -194,6 +195,7 @@ async function bootstrap(): Promise<void> {
 
   const togglePause = () => {
     paused = !paused;
+    sim.setPaused(paused);
     hud.setPaused(paused);
   };
 
@@ -206,7 +208,7 @@ async function bootstrap(): Promise<void> {
   const input = new RtsInput(
     canvas,
     selBox,
-    sim,
+    simAsBridge,
     renderer,
     audio,
     () => {
@@ -226,6 +228,7 @@ async function bootstrap(): Promise<void> {
     onTogglePause: togglePause,
     onSpeedChange: (spd) => {
       simSpeed = spd;
+      sim.setSimSpeed(spd);
     },
     onToggleMute: () => {
       audio.setMuted(!audio.isMuted());
@@ -318,7 +321,7 @@ async function bootstrap(): Promise<void> {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
   };
 
-  const editor = new MapModEditor(hudRoot, sim, {
+  const editor = new MapModEditor(hudRoot, simAsBridge, {
     onMapEdited: () => {
       renderer.updateProceduralGrid(sim.getMapMeta(), sim.getMapCellsView());
       const placed = sim.getPropsView();
@@ -343,6 +346,7 @@ async function bootstrap(): Promise<void> {
     },
     onTestPlay: () => {
       paused = false;
+      sim.setPaused(false);
       hud.setPaused(false);
     },
     onToast: showToast,
@@ -478,14 +482,13 @@ async function bootstrap(): Promise<void> {
   } else {
     menu.show();
   }
-  void renderer.warmUnusedFactions([playerFaction, enemyFaction]).catch((err) => {
-    console.warn('Background faction asset warmup failed', err);
-  });
-
   let prevTime = performance.now();
   let minimapAccum = 1;
   let wasFogOn = false;
+  let lastPropsVersion = -1;
+  let lastFogVersion = -1;
   const getTerrainZ = (x: number, y: number) => sim.getTerrainHeight(x, y);
+  renderer.setTerrainHeightFn(getTerrainZ);
   const loop = (now: number) => {
     requestAnimationFrame(loop);
     const frameDt = Math.min((now - prevTime) / 1000, 0.1);
@@ -520,35 +523,29 @@ async function bootstrap(): Promise<void> {
 
     input.updateCameraPan(frameDt);
 
-    if (!paused) {
-      accumulator = Math.min(accumulator + frameDt * simSpeed, TICK_SEC * 4);
-      let steps = 0;
-      const t0 = performance.now();
-      while (accumulator >= TICK_SEC && steps < 4) {
-        sim.step();
-        const ev = sim.getEventsView();
-        renderer.ingestSimEvents(ev.data, ev.count, getTerrainZ);
-        for (let i = 0; i < ev.count; i++) {
-          const off = i * EVENT_STRIDE;
-          const evKind = Math.round(ev.data[off]);
-          audio.playSimEvent(evKind, ev.data[off + 6]);
-          if (
-            evKind === SimEventKind.SplashExplosion ||
-            evKind === SimEventKind.EmpPulse ||
-            evKind === SimEventKind.BioNova
-          ) {
-            minimap.addPing(ev.data[off + 2], ev.data[off + 3], '#ffae38');
-          }
+    // Drain events produced asynchronously by the simulation worker
+    const eventBatches = sim.drainEvents();
+    for (const ev of eventBatches) {
+      renderer.ingestSimEvents(ev.data, ev.count, getTerrainZ);
+      for (let i = 0; i < ev.count; i++) {
+        const off = i * EVENT_STRIDE;
+        const evKind = Math.round(ev.data[off]);
+        audio.playSimEvent(evKind, ev.data[off + 6]);
+        if (
+          evKind === SimEventKind.SplashExplosion ||
+          evKind === SimEventKind.EmpPulse ||
+          evKind === SimEventKind.BioNova
+        ) {
+          minimap.addPing(ev.data[off + 2], ev.data[off + 3], '#ffae38');
         }
-        accumulator -= TICK_SEC;
-        steps++;
-      }
-      if (steps > 0) {
-        lastSimMs = performance.now() - t0;
       }
     }
+    lastSimMs = sim.getLastSimMs();
 
-    const alpha = paused ? 1.0 : Math.min(1.0, accumulator / TICK_SEC);
+    const tickMs = (TICK_SEC * 1000) / Math.max(0.25, simSpeed);
+    const alpha = paused
+      ? 1.0
+      : Math.min(1.0, Math.max(0, (now - sim.getLastSnapshotTime()) / tickMs));
     const units = sim.getUnitsView();
     const projs = sim.getProjectilesView();
     const zones = sim.getZonesView();
@@ -556,12 +553,20 @@ async function bootstrap(): Promise<void> {
     const resources = sim.getResourcesView();
     const buildings = sim.getBuildingsView();
     const orders = sim.getOrderQueueView();
-    const placedProps = sim.getPropsView();
-    renderer.syncProps(placedProps.data, placedProps.count, getTerrainZ);
+    const propsVer = sim.getPropsVersion();
+    if (propsVer !== lastPropsVersion) {
+      lastPropsVersion = propsVer;
+      const placedProps = sim.getPropsView();
+      renderer.syncProps(placedProps.data, placedProps.count, getTerrainZ);
+    }
 
     if (fogEnabled) {
-      renderer.updateFogOverlay(true, sim.getMapMeta(), sim.getFogView());
-      wasFogOn = true;
+      const fogVer = sim.getFogVersion();
+      if (fogVer !== lastFogVersion || !wasFogOn) {
+        lastFogVersion = fogVer;
+        renderer.updateFogOverlay(true, sim.getMapMeta(), sim.getFogView());
+        wasFogOn = true;
+      }
     } else if (wasFogOn) {
       renderer.updateFogOverlay(false, sim.getMapMeta(), sim.getFogView());
       wasFogOn = false;

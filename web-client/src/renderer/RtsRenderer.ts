@@ -49,6 +49,7 @@ export class RtsRenderer {
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
   private skyPreview = false;
   private skyPreviewPlate: THREE.Mesh | null = null;
+  private shadowFrameCounter = 0;
   readonly lastObstacles: RenderedObstacleInfo[] = [];
 
   get lastRenderedUnits(): Map<number, RenderedUnitInfo> {
@@ -103,6 +104,7 @@ export class RtsRenderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.localClippingEnabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -129,7 +131,6 @@ export class RtsRenderer {
 
     this.overlays = new OverlayManager(this.scene, this.textures, () => this.teamFactions);
     this.props = new PropVisuals(this.scene);
-    void this.props.load();
     this.vfx = new VfxSystem(this.scene, this.textures, {
       getFactionForTeam: (team) => this.factionForTeam(team),
       addScreenShake: (amount) => this.cameraCtrl.addScreenShake(amount),
@@ -205,6 +206,7 @@ export class RtsRenderer {
 
   compileScene(): void {
     this.assets.compileScene();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   setObstacles(data: Float32Array, count: number): void {
@@ -366,7 +368,10 @@ export class RtsRenderer {
     queueData: Float32Array | null = null,
     queueCount = 0,
   ): void {
-    this.renderer.shadowMap.enabled = unitCount <= 120;
+    const shadowStride = unitCount <= 80 ? 1 : unitCount <= 140 ? 2 : 3;
+    if ((this.shadowFrameCounter++ % shadowStride) === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     if (this.skyPreview) {
       this.camera.position.set(0, 0, 0);
@@ -407,10 +412,18 @@ export class RtsRenderer {
     this.overlays.updateMeshLinkLines(linkData, linkCount);
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);
-    this.vfx.stepVfx(dt);
+    this.vfx.stepVfx(dt, this.camera.quaternion);
     this.cameraCtrl.decayScreenShake(dt);
 
     this.composer.render();
+  }
+
+  setTerrainHeightFn(fn: (x: number, y: number) => number): void {
+    this.cameraCtrl.setTerrainHeightFn(fn);
+  }
+
+  isSphereVisible(x: number, y: number, z: number, radius: number): boolean {
+    return this.cameraCtrl.isSphereVisible(x, y, z, radius);
   }
 
   syncProps(data: Float32Array, count: number, heightAt: (x: number, y: number) => number): void {
@@ -441,6 +454,7 @@ export class RtsRenderer {
     this.buildings.clear();
     this.overlays.clear();
     this.vfx.clear();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   updateProceduralGrid(
