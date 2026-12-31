@@ -1002,8 +1002,14 @@ export class AssetLoader {
       gltf.scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          const translucent = mats.some((mat) => mat.transparent || mat.opacity < 0.999);
+          // Cyan hologram shells should not stamp opaque shadows or receive them.
+          m.castShadow = !translucent;
+          m.receiveShadow = !translucent;
+          for (const mat of mats) {
+            this.calibrateLoadedPbrMaterial(mat, 1.38);
+          }
         }
       });
       return gltf.scene;

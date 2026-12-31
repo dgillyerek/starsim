@@ -94,6 +94,34 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   propGhost.opacity = 0.55;
   propGhost.depthWrite = false;
 
+  // T12 construction/ruin stages add unmapped double-sided PBR: translucent cyan
+  // holograms (BLEND, depthWrite off) and opaque emissive embers/sparks/beacons.
+  const stageHologram = new THREE.MeshStandardMaterial({
+    color: 0x083d5c,
+    emissive: 0x0a6aa6,
+    emissiveIntensity: 0.65,
+    metalness: 0.05,
+    roughness: 0.2,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const stageHologramMapped = stageHologram.clone();
+  stageHologramMapped.map = propTex;
+  stageHologramMapped.emissiveMap = propTex;
+  const stageEmber = new THREE.MeshStandardMaterial({
+    color: 0xff6110,
+    emissive: 0xff6b0d,
+    emissiveIntensity: 8.5,
+    metalness: 0,
+    roughness: 0.15,
+    side: THREE.DoubleSide,
+  });
+  const stageEmberMapped = stageEmber.clone();
+  stageEmberMapped.map = propTex;
+  stageEmberMapped.emissiveMap = propTex;
+
   const materials: THREE.Material[] = [
     createPlateSkyMaterial(plateTex),
     // buildingStates
@@ -158,6 +186,10 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     createThrusterMaterial(),
     propStandard,
     propGhost,
+    stageHologram,
+    stageHologramMapped,
+    stageEmber,
+    stageEmberMapped,
   ];
 
   for (const mat of materials) {
