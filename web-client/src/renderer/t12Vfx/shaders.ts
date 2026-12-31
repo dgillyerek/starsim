@@ -63,7 +63,7 @@ export function createLightningBeamMaterial(core: boolean): THREE.ShaderMaterial
         float core = pow(1.0 - lat, uCore > 0.5 ? 1.15 : 2.4);
         float flicker = 0.82 + 0.18 * sin(uTime * 52.0 + vUv.y * 28.0 + uSeed);
         float branch = smoothstep(0.92, 1.0, sin(vUv.y * 17.0 + uSeed * 3.1)) * (1.0 - uCore);
-        vec3 col = mix(uColor, vec3(0.86, 0.98, 1.0), core * 0.7) * flicker;
+        vec3 col = mix(uColor, vec3(0.92, 0.99, 1.0), core * 0.82) * flicker;
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.35);
         col += uColor * (fres * 0.45 + branch * 0.8);
         float alpha = uOpacity * body * (uCore > 0.5 ? 0.98 : 0.7);
@@ -116,7 +116,7 @@ export function createCyanStarburstMaterial(): THREE.ShaderMaterial {
           rays += ray;
           fringe += smoothstep(width * 2.4, 0.0, abs(dAng - 0.018)) * ray;
         }
-        float core = exp(-r * r * 68.0);
+        float core = exp(-r * r * 22.0);
         float cracks = 0.0;
         for (int i = 0; i < 14; i++) {
           float ca = float(i) * 0.448 + 0.13;
@@ -129,8 +129,8 @@ export function createCyanStarburstMaterial(): THREE.ShaderMaterial {
         }
         float pulse = 0.92 + 0.08 * sin(uTime * 18.0);
         vec3 prism = vec3(0.55 + fringe * 0.55, 0.94, 1.0);
-        vec3 col = uColor * (core * 0.55 + rays * 1.05 + cracks * 0.95 * uCrack) * pulse + prism * fringe * 0.35;
-        float alpha = uOpacity * clamp(core * 0.32 + rays * 0.82 + cracks * 0.8 * uCrack + fringe * 0.22, 0.0, 0.88);
+        vec3 col = uColor * (core * 1.25 + rays * 1.15 + cracks * 1.05 * uCrack) * pulse + prism * fringe * 0.4;
+        float alpha = uOpacity * clamp(core * 0.72 + rays * 0.88 + cracks * 0.85 * uCrack + fringe * 0.24, 0.0, 0.92);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -164,8 +164,8 @@ export function createLightningRingMaterial(): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float jag = 0.035 * sin(ang * 18.0 + uTime * 9.0) + 0.02 * sin(ang * 41.0 - uTime * 13.0);
-        float ring = exp(-pow((r - 0.78 - jag) * 14.0, 2.0));
-        float glow = exp(-pow((r - 0.78) * 7.5, 2.0));
+        float ring = exp(-pow((r - 0.78 - jag) * 22.0, 2.0));
+        float glow = exp(-pow((r - 0.78) * 11.0, 2.0));
         float bolts = 0.0;
         for (int i = 0; i < 10; i++) {
           float a = float(i) * 0.628 + 0.2 * sin(uTime * 3.0 + float(i));
@@ -309,6 +309,48 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
       }
     `,
   });
+}
+
+/** Brighter hex used only while a phalanx or pulse is active. Passive shields keep the toned material. */
+export function createActiveHexShieldMaterial(): THREE.ShaderMaterial {
+  const mat = createHexShieldMaterial();
+  mat.side = THREE.DoubleSide;
+  mat.fragmentShader = /* glsl */ `
+    uniform float uTime;
+    uniform float uOpacity;
+    varying vec3 vWorldPos;
+    varying vec3 vNormalW;
+    varying vec3 vViewDir;
+    varying vec2 vUv;
+    float hexDist(vec2 p) {
+      p = abs(p);
+      return max(dot(p, normalize(vec2(1.0, 1.7320508))), p.x);
+    }
+    vec3 hexGrid(vec2 uv) {
+      vec2 r = vec2(1.0, 1.7320508);
+      vec2 h = r * 0.5;
+      vec2 a = mod(uv, r) - h;
+      vec2 b = mod(uv - h, r) - h;
+      vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+      return vec3(gv, hexDist(gv));
+    }
+    void main() {
+      vec3 n = normalize(vNormalW);
+      float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 1.55);
+      vec2 uv = vUv * vec2(12.5, 9.4);
+      vec3 hg = hexGrid(uv);
+      float edge = smoothstep(0.42, 0.49, hg.z);
+      float pulse = 0.88 + 0.12 * sin(uTime * 3.6 + vUv.y * 8.0);
+      vec3 fill = vec3(0.06, 0.38, 0.78);
+      vec3 rim = vec3(0.28, 0.84, 1.0);
+      vec3 col = fill * (0.03 + fres * 0.16) * pulse + rim * edge * 1.7;
+      col += rim * fres * 0.82;
+      float alpha = uOpacity * (0.015 + fres * 0.34 + edge * 0.72);
+      if (vWorldPos.y < 0.02) alpha *= 0.18;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+  return mat;
 }
 
 export function createMuzzleFlashMaterial(warm: boolean): THREE.ShaderMaterial {
@@ -468,6 +510,39 @@ export function createMagentaRingMaterial(): THREE.ShaderMaterial {
   });
 }
 
+/** Thick magenta halo used only by the Maw ground ring. Spine impacts keep the thin ring. */
+export function createMawHaloMaterial(): THREE.ShaderMaterial {
+  const mat = createMagentaRingMaterial();
+  mat.fragmentShader = /* glsl */ `
+    uniform float uTime;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      float ang = atan(p.y, p.x);
+      float jag = 0.024 * sin(ang * 16.0 + uTime * 6.0) + 0.012 * sin(ang * 37.0 - uTime * 9.0);
+      float ring = exp(-pow((r - 0.8 - jag) * 10.5, 2.0));
+      float glow = exp(-pow((r - 0.8) * 5.0, 2.0));
+      float ticks = 0.72 + 0.28 * sin(ang * 22.0 - uTime * 4.0);
+      float shards = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 0.5236 + 0.18;
+        vec2 dir = vec2(cos(a), sin(a));
+        float d = abs(dot(p, vec2(-dir.y, dir.x)));
+        float along = dot(p, dir);
+        shards += smoothstep(0.028, 0.0, d) * smoothstep(0.46, 0.6, along) * smoothstep(0.84, 0.68, along);
+      }
+      vec3 col = vec3(0.98, 0.28, 0.92) * (ring * 1.65 + glow * 0.42 + shards * 0.7) * ticks;
+      col += vec3(1.0, 0.7, 0.95) * (ring * 0.38 + shards * 0.2);
+      float alpha = uOpacity * clamp(ring * 0.94 + glow * 0.26 + shards * 0.42, 0.0, 0.96);
+      if (r > 1.0) alpha = 0.0;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+  return mat;
+}
+
 export function createCyanCrackMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -538,13 +613,15 @@ export function createClawTrailMaterial(): THREE.ShaderMaterial {
       varying vec2 vUv;
       void main() {
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.2);
-        float taper = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.58, vUv.y);
-        float core = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 1.15);
+        float lead = smoothstep(0.62, 1.0, vUv.y);
+        float taper = smoothstep(0.0, 0.08, vUv.y) * (0.18 + 0.82 * lead);
+        float lat = abs(vUv.x - 0.5) * 2.0;
+        float core = pow(1.0 - lat, 1.35);
+        float edge = smoothstep(0.35, 0.98, lat);
         float flicker = 0.88 + 0.12 * sin(uTime * 18.0 + vUv.y * 14.0);
-        vec3 col = mix(vec3(0.12, 0.86, 1.0), vec3(0.55, 0.98, 1.0), core) * flicker;
-        col += vec3(0.32, 0.94, 1.0) * fres * 0.62;
-        col += vec3(0.62, 1.0, 1.0) * core * 0.42;
-        float alpha = uOpacity * taper * (0.68 + core * 0.48 + fres * 0.24);
+        vec3 col = mix(vec3(0.06, 0.72, 0.98), vec3(0.28, 0.92, 1.0), core) * flicker;
+        col += vec3(0.16, 0.86, 1.0) * (fres * 0.4 + edge * 0.85 + lead * 0.35);
+        float alpha = uOpacity * taper * (0.28 + core * 0.22 + edge * 0.72 + lead * 0.28);
         gl_FragColor = vec4(col, alpha);
       }
     `,

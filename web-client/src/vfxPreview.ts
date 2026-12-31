@@ -488,12 +488,12 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
     sunIntensity: 2.2, fillIntensity: 0.52, hemi: 0.8, grade: [0.01, 1.03, 1.05, 0.08],
   },
   status: {
-    fov: 32, cam: [0.0, 11.2, 16.2], look: [0.0, 0.16, 0.1], exposure: 1.08,
+    fov: 32, cam: [0.0, 11.2, 16.2], look: [0.0, 0.16, 0.1], exposure: 1.03,
     bloom: [0.3, 0.24, 0.74], bg: 0x14181e, sun: 0xf2f6ff, fill: 0x8ec4ff,
     sunIntensity: 2.15, fillIntensity: 0.52, hemi: 0.82, grade: [0.01, 1.02, 1.05, -0.02],
   },
   axiom_t3: {
-    fov: 33, cam: [0.0, 11.8, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.08,
+    fov: 33, cam: [0.0, 11.8, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.02,
     bloom: [0.34, 0.28, 0.68], bg: 0x12161c, sun: 0xe8f2ff, fill: 0x7eb8ff,
     sunIntensity: 2.2, fillIntensity: 0.55, hemi: 0.82, grade: [0.01, 1.02, 1.05, -0.06],
   },
@@ -503,7 +503,7 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
     sunIntensity: 2.3, fillIntensity: 0.5, hemi: 0.76, grade: [0.012, 1.04, 1.07, 0.16],
   },
   xenovir_t3: {
-    fov: 34, cam: [0.0, 11.6, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.08,
+    fov: 34, cam: [0.0, 11.6, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.04,
     bloom: [0.34, 0.28, 0.68], bg: 0x10141a, sun: 0xe4e8f4, fill: 0xb07cff,
     sunIntensity: 2.1, fillIntensity: 0.54, hemi: 0.78, grade: [0.01, 1.02, 1.08, 0.0],
   },
@@ -515,7 +515,7 @@ const PLATE_SCALE: Record<PlateId, number> = {
   xenovir: 1.22,
   turrets: 1.16,
   status: 1.06,
-  axiom_t3: 1.10,
+  axiom_t3: 1.14,
   vanguard_t3: 1.10,
   xenovir_t3: 1.16,
 };
@@ -599,7 +599,7 @@ const PLATE_STAGE: Record<PlateId, PlateStage> = {
     actors: [
       { key: 'nyx', kind: UnitKind.NyxLasher, sx: 278, sy: 532, yaw: 0.78, pose: 'Attack', poseTime: 0.42 },
       { key: 'vesper', kind: UnitKind.VesperSlinger, sx: 672, sy: 248, yaw: 0.04, pose: 'Attack', poseTime: 0.34, air: true, lift: 1.55 },
-      { key: 'maw', kind: UnitKind.MawLeviathan, sx: 1096, sy: 542, yaw: -0.48, pose: 'Attack', poseTime: 0.36 },
+      { key: 'maw', kind: UnitKind.MawLeviathan, sx: 1048, sy: 542, yaw: -0.48, pose: 'Attack', poseTime: 0.36 },
     ],
     targets: {
       claw: [248, 638],
@@ -645,21 +645,21 @@ const PLATE_STAGE: Record<PlateId, PlateStage> = {
       { key: 'warden', kind: UnitKind.SanctumWarden, sx: 672, sy: 512, yaw: 0.02, pose: 'Idle', poseTime: 0.2 },
       { key: 'weaver', kind: UnitKind.NaniteWeaver, sx: 1104, sy: 548, yaw: 0.22, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { oT: [325, 620], wT: [969, 442] },
+    targets: { oT: [348, 655], wT: [969, 442] },
   },
   vanguard_t3: {
     actors: [
       { key: 'vulcan', kind: UnitKind.Vulcan, sx: 278, sy: 568, yaw: 0.98, pose: 'Attack', poseTime: 0.34 },
       { key: 'argus', kind: UnitKind.Argus, sx: 1082, sy: 568, yaw: -0.55, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { vT: [652, 496], aT: [1031, 383] },
+    targets: { vT: [640, 530], aT: [1031, 383] },
   },
   xenovir_t3: {
     actors: [
       { key: 'bombard', kind: UnitKind.UmbraBombard, sx: 278, sy: 542, yaw: 0.88, pose: 'Attack', poseTime: 0.32 },
-      { key: 'cantor', kind: UnitKind.VeilCantor, sx: 1042, sy: 538, yaw: -0.18, pose: 'Attack', poseTime: 0.3 },
+      { key: 'cantor', kind: UnitKind.VeilCantor, sx: 1068, sy: 560, yaw: -0.18, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { i0: [605, 408], i1: [514, 557], cT: [798, 398] },
+    targets: { i0: [590, 430], i1: [520, 575], cT: [810, 420] },
   },
 };
 
@@ -764,13 +764,13 @@ function firePlate(plate: PlateId): void {
     const o2 = tgtAir('o2', 1.05);
     const o3 = tgtAir('o3', 0.88);
     vfx.spawnNyxSlash(nyx.x, nyx.z, 0.0, claw.x, claw.y, 0.0);
-    vfx.spawnPlateBillboardPublic('clawTrail', (nyx.x + claw.x) * 0.5 - 0.2, 1.05, (nyx.z + claw.y) * 0.5, 4.6, 0.7);
+    vfx.spawnPlateBillboardPublic('clawTrail', (nyx.x + claw.x) * 0.5 - 0.2, 1.05, (nyx.z + claw.y) * 0.5, 4.4, 0.7);
     vfx.spawnVesperShot(vesper.x, vesper.z, vesper.h);
     vfx.spawnVesperImpact(i0.x, 0, i0.y, 1.35);
     vfx.spawnVesperImpact(i1.x, 0, i1.y, 1.25);
     vfx.spawnVesperImpact(i2.x, 0, i2.y, 1.35);
     vfx.spawnMawShot(maw.x, maw.z, 0.0, mawT.x, mawT.y, 0.0);
-    vfx.spawnPlateDecalPublic('mawRing', maw.x, maw.z, 0, 4.35, 1.0);
+    vfx.spawnPlateDecalPublic('mawRing', maw.x - 0.55, maw.z, 0, 3.25, 1.0);
     writeProj(0, 11, UnitKind.VesperSlinger, o0.x, o0.h, o0.y, o0.x - 0.2, o0.h - 0.2, o0.y + 0.15);
     writeProj(1, 12, UnitKind.VesperSlinger, o1.x, o1.h, o1.y, o1.x - 0.15, o1.h - 0.2, o1.y + 0.15);
     writeProj(2, 13, UnitKind.VesperSlinger, o2.x, o2.h, o2.y, o2.x - 0.15, o2.h - 0.2, o2.y + 0.15);
@@ -821,9 +821,9 @@ function firePlate(plate: PlateId): void {
     const oT = tgt('oT');
     const wT = tgt('wT');
     t3.spawnObeliskShot(obelisk.x, obelisk.z, 0.0, oT.x, oT.y, 0.0);
-    t3.spawnWardenSanctuary(warden.x, 0, warden.z, 2.55);
+    t3.spawnWardenSanctuary(warden.x, 0, warden.z, 2.7);
     t3.spawnWeaverShot(weaver.x, weaver.z, 0.0, wT.x, wT.y, 0.0);
-    t3.spawnWeaverEmp(weaver.x, 0, weaver.z, 2.35);
+    t3.spawnWeaverEmp(weaver.x, 0, weaver.z, 2.45);
   } else if (plate === 'vanguard_t3') {
     const vulcan = at('vulcan');
     const argus = at('argus');

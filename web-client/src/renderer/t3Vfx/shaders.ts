@@ -263,7 +263,7 @@ export function createRingBandMaterial(color: THREE.Color, gold: boolean): THREE
   });
 }
 
-export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
+export function createTendrilMaterial(magenta: boolean, veins = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -273,6 +273,7 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 1 },
       uMagenta: { value: magenta ? 1 : 0 },
+      uVeins: { value: veins ? 1 : 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -285,6 +286,7 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uOpacity;
       uniform float uMagenta;
+      uniform float uVeins;
       varying vec2 vUv;
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -313,8 +315,13 @@ export function createTendrilMaterial(magenta: boolean): THREE.ShaderMaterial {
         vec3 cyan = vec3(0.22, 0.86, 0.84);
         vec3 hot = mix(vec3(0.28, 0.82, 0.8), vec3(0.95, 0.22, 0.74), uMagenta);
         vec3 col = hot * core * 0.22 + mag * pool * 0.42;
-        col = min(col, mix(vec3(0.32, 0.82, 0.8), vec3(0.88, 0.22, 0.7), uMagenta));
         float alpha = uOpacity * clamp(core * 0.28 + pool * 0.55, 0.0, 0.72);
+        if (uVeins > 0.5) {
+          vec3 veinCol = mix(cyan, mag, 0.5 + 0.5 * sin(ang * 2.0));
+          col = hot * core * 0.18 + veinCol * min(veins, 1.35) * 0.95 + mix(cyan, mag, 0.45) * pool * 0.16;
+          alpha = uOpacity * clamp(core * 0.16 + pool * 0.2 + min(veins, 1.25) * 0.62, 0.0, 0.86);
+        }
+        col = min(col, mix(vec3(0.32, 0.82, 0.8), vec3(0.88, 0.22, 0.7), uMagenta));
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -350,12 +357,22 @@ export function createChoirRingMaterial(inner: boolean): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float wave = 0.5 + 0.5 * sin(ang * 9.0 - uTime * 3.4);
-        float band = smoothstep(0.038, 0.0, abs(r - 0.86));
-        float glow = exp(-pow((r - 0.86) * 16.0, 2.0));
+        float wobble = 0.018 * sin(ang * 7.0 + uTime * 2.2);
+        float gap = 0.28 + 0.72 * smoothstep(0.05, 0.55, abs(sin(ang * 2.0 + uInner * 0.8)));
+        float band = smoothstep(0.058, 0.008, abs(r - 0.86 - wobble)) * gap;
+        float glow = exp(-pow((r - 0.86) * 12.0, 2.0)) * gap;
+        float tendril = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.785 + 0.15 * sin(uTime * 1.6 + float(i));
+          vec2 dir = vec2(cos(a), sin(a));
+          float d = abs(dot(p, vec2(-dir.y, dir.x)));
+          float along = dot(p, dir);
+          tendril += smoothstep(0.02, 0.0, d) * smoothstep(0.78, 0.86, along) * smoothstep(1.0, 0.9, along);
+        }
         vec3 cyan = vec3(0.35, 0.95, 1.0);
         vec3 mag = vec3(0.95, 0.32, 0.95);
-        vec3 col = mix(mag, cyan, uInner) * (band * 1.65 + glow * 0.42) * (0.7 + wave * 0.4);
-        float alpha = uOpacity * (band * 0.96 + glow * 0.28);
+        vec3 col = mix(mag, cyan, uInner) * (band * 1.55 + glow * 0.35 + tendril * 0.7) * (0.7 + wave * 0.4);
+        float alpha = uOpacity * clamp(band * 0.96 + glow * 0.22 + tendril * 0.4, 0.0, 0.96);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }

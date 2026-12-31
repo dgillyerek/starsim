@@ -207,11 +207,11 @@ export class T3VfxSystem {
     const startY = z + 1.28;
     const endY = tz + 0.18;
     this.spawnJaggedLance(x, startY, y, tx, endY, ty, 0.85);
-    this.spawnPlateStarburst(tx, tz, ty, 3.85, 0.8);
-    this.spawnPlateDecal('obeliskImpact', tx, tz, ty, 3.45, 0.85);
-    this.spawnPlateDecal('starburstCyan', tx, tz, ty, 3.25, 0.75);
-    this.spawnCrack(tx, tz, ty, 2.4, 0.85);
-    for (let i = 0; i < 7; i++) {
+    this.spawnPlateStarburst(tx, tz, ty, 4.05, 0.8);
+    this.spawnPlateDecal('obeliskImpact', tx, tz, ty, 3.65, 0.85);
+    this.spawnPlateDecal('starburstCyan', tx, tz, ty, 3.45, 0.75);
+    this.spawnCrack(tx, tz, ty, 2.55, 0.85);
+    for (let i = 0; i < 9; i++) {
       const j = 0.16 + i * 0.04;
       this.spawnLightning(
         x + (Math.random() - 0.5) * 0.1,
@@ -349,6 +349,7 @@ export class T3VfxSystem {
         0.62,
       );
     }
+    this.spawnTendrilArc(x, z, y, tx, ty, 1.35, true, 0.55);
   }
 
   spawnBombardImpact(x: number, z: number, y: number, radius: number): void {
@@ -912,8 +913,8 @@ export class T3VfxSystem {
       coreMat.userData.baseOpacity = 0.95;
       const outer = new THREE.Mesh(this.cylGeo, outerMat);
       const core = new THREE.Mesh(this.cylGeo, coreMat);
-      outer.scale.set(0.038, len, 0.038);
-      core.scale.set(0.014, len, 0.014);
+      outer.scale.set(0.052, len, 0.052);
+      core.scale.set(0.02, len, 0.02);
       const mid = a.clone().lerp(b, 0.5);
       outer.position.copy(mid);
       core.position.copy(mid);
@@ -1315,6 +1316,29 @@ export class T3VfxSystem {
         mats.push(bmat);
         group.add(new THREE.Mesh(bgeo, bmat));
       }
+    }
+    this.addFx(group, life, mats);
+  }
+
+  private spawnTendrilArc(
+    x: number, z: number, y: number, tx: number, ty: number, height: number, magenta: boolean, life: number,
+  ): void {
+    const group = new THREE.Group();
+    const mats: THREE.Material[] = [];
+    for (let k = 0; k < 3; k++) {
+      const side = (k - 1) * 0.28;
+      const pts = [
+        new THREE.Vector3(x, z + 0.7, y),
+        new THREE.Vector3(x + (tx - x) * 0.28 + side, z + 0.7 + height * 0.72, y + (ty - y) * 0.28),
+        new THREE.Vector3(x + (tx - x) * 0.58 - side * 0.6, z + 0.55 + height, y + (ty - y) * 0.58),
+        new THREE.Vector3(x + (tx - x) * 0.82 + side * 0.4, z + 0.45 + height * 0.35, y + (ty - y) * 0.82),
+        new THREE.Vector3(tx, z + 0.18, ty),
+      ];
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const geo = this.makeTendrilTube(curve, 0.042 + k * 0.008);
+      const mat = createTendrilTubeMaterial(magenta);
+      mats.push(mat);
+      group.add(new THREE.Mesh(geo, mat));
     }
     this.addFx(group, life, mats);
   }
