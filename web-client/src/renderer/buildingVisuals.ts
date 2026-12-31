@@ -1246,7 +1246,10 @@ export class BuildingManager {
         kind === BuildingKind.SingularityForge ||
         kind === BuildingKind.GestationPolyp ||
         kind === BuildingKind.ChrysalisPit ||
-        isTurretBuilding(kind);
+        isTurretBuilding(kind) ||
+        kind === BuildingKind.VanguardSupplyDepot ||
+        kind === BuildingKind.AxiomSupplyCapacitor ||
+        kind === BuildingKind.XenovirSupplyNode;
       this.updateTurretVisual(vis, turretTargetId, attackFlashTicks, constructing, elapsedSec, dt);
       if (showHp) {
         const hOffset = buildingHpOffset(kind, faction, radius);

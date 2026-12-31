@@ -30,6 +30,7 @@ export const BUILDING_STATE_MESH_MANIFEST: Record<string, BuildingStateMeshEntry
   },
   vanguard_gantry: {},
   vanguard_bastion: {},
+  vanguard_depot: {},
   axiom_hq: {},
   axiom_compiler: {
     construct_early: '/assets/models/axiom_t12_chassis_compiler_construct_early.glb',
@@ -40,6 +41,7 @@ export const BUILDING_STATE_MESH_MANIFEST: Record<string, BuildingStateMeshEntry
   axiom_forge: {},
   axiom_pylon: {},
   axiom_sentinel: {},
+  axiom_capacitor: {},
   xenovir_hq: {},
   xenovir_polyp: {
     construct_early: '/assets/models/xenovir_t12_gestation_polyp_construct_early.glb',
@@ -50,6 +52,7 @@ export const BUILDING_STATE_MESH_MANIFEST: Record<string, BuildingStateMeshEntry
   xenovir_pit: {},
   xenovir_tendril: {},
   xenovir_spine: {},
+  xenovir_node: {},
 };
 
 export function defaultStateMeshPath(buildingKey: string, stage: BuildingStateStage): string | null {

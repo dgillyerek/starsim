@@ -264,7 +264,10 @@ export class TacticalMinimap {
         b.kind === BuildingKind.ChrysalisPit ||
         b.kind === BuildingKind.AxiomSentinel ||
         b.kind === BuildingKind.VanguardBastion ||
-        b.kind === BuildingKind.XenovirSpine
+        b.kind === BuildingKind.XenovirSpine ||
+        b.kind === BuildingKind.VanguardSupplyDepot ||
+        b.kind === BuildingKind.AxiomSupplyCapacitor ||
+        b.kind === BuildingKind.XenovirSupplyNode
       ) {
         ctx.fillRect(px - 3.4, py - 3.4, 6.8, 6.8);
         ctx.strokeRect(px - 3.4, py - 3.4, 6.8, 6.8);

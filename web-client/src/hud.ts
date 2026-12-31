@@ -201,13 +201,16 @@ function buildingIconSrc(kind: number, faction: number): string {
   if (kind === BuildingKind.StriderGantry) return '/assets/icons/bldg_strider_gantry.png';
   if (kind === BuildingKind.ChassisCompiler) return '/assets/icons/bldg_chassis_compiler.png';
   if (kind === BuildingKind.SingularityForge) return '/assets/icons/bldg_singularity_forge.png';
-  if (kind === BuildingKind.SiphonPylon) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
+  if (kind === BuildingKind.SiphonPylon) return '/assets/icons/bldg_siphon_pylon.png';
   if (kind === BuildingKind.GestationPolyp) return '/assets/icons/bldg_gestation_polyp.png';
   if (kind === BuildingKind.ChrysalisPit) return '/assets/icons/bldg_chrysalis_pit.png';
-  if (kind === BuildingKind.BloomTendril) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
+  if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_bloom_tendril.png';
   if (kind === BuildingKind.AxiomSentinel) return '/assets/concept/ui/hud/bldg_axiom_sentinel.png';
   if (kind === BuildingKind.VanguardBastion) return '/assets/concept/ui/hud/bldg_vanguard_bastion.png';
   if (kind === BuildingKind.XenovirSpine) return '/assets/concept/ui/hud/bldg_xenovir_spine.png';
+  if (kind === BuildingKind.VanguardSupplyDepot) return '/assets/icons/bldg_supply_depot.png';
+  if (kind === BuildingKind.AxiomSupplyCapacitor) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
+  if (kind === BuildingKind.XenovirSupplyNode) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
   if (faction === Faction.Axiom) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
   if (faction === Faction.Xenovir) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
   return '/assets/concept/ui/hud/vanguard_supply_depot.webp';
@@ -240,6 +243,15 @@ function defenseBuildTip(kind: number, name: string, hotkey?: string): string {
   if (kind === BuildingKind.XenovirSpine) {
     return `Xenovir Spine${key} — bio-plasma turret that slows and burns. Build from a worker or HQ.`;
   }
+  if (kind === BuildingKind.VanguardSupplyDepot) {
+    return `Vanguard Supply Depot${key} — armored stores that raise supply by 8. Build from a worker or HQ.`;
+  }
+  if (kind === BuildingKind.AxiomSupplyCapacitor) {
+    return `Axiom Supply Capacitor${key} — crystal capacitor that stores lattice charge and raises supply by 8. Build from a worker or HQ.`;
+  }
+  if (kind === BuildingKind.XenovirSupplyNode) {
+    return `Xenovir Supply Node${key} — brood sac cluster that feeds the chorus and raises supply by 8. Build from a worker or HQ.`;
+  }
   return `Build ${name}${key}`;
 }
 
@@ -261,6 +273,9 @@ function shortBuildingName(kind: number, faction: number): string {
   if (full === 'Axiom Sentinel') return 'Sentinel';
   if (full === 'Vanguard Bastion') return 'Bastion';
   if (full === 'Xenovir Spine') return 'Spine';
+  if (full === 'Vanguard Supply Depot') return 'Depot';
+  if (full === 'Axiom Supply Capacitor') return 'Capacitor';
+  if (full === 'Xenovir Supply Node') return 'Node';
   return full;
 }
 
@@ -1634,9 +1649,12 @@ export class HudController {
       this.lastCtxKey = structKey;
       const cells: string[] = [];
       const compactLayout = trainable.length > 4;
+      const hqBuilds = isHq ? constructableBuildingsForFaction(this.currentFaction) : [];
+      const compactFour = compactLayout && hqBuilds.length > 3;
+      const trainCap = compactFour ? 5 : 6;
 
       trainable.forEach((opt, i) => {
-        if (i >= 6) return;
+        if (i >= trainCap) return;
         cells[i] = `
           <button type="button" class="cc-slot train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
             ${hudIconImg(unitIconSrc(opt.kind), 'cc-icon')}
@@ -1648,12 +1666,12 @@ export class HudController {
       });
 
       if (isHq) {
-        const builds = constructableBuildingsForFaction(this.currentFaction);
-        const buildStart = compactLayout ? 6 : 4;
+        const builds = hqBuilds;
+        const buildStart = compactLayout ? (compactFour ? 5 : 6) : 4;
         builds.forEach((cb, i) => {
           const hk = cb.hotkey ? `<span class="cc-key">${cb.hotkey}</span>` : '';
           cells[buildStart + i] = `
-            <button type="button" class="cc-slot build-btn" data-build-kind="${cb.kind}" title="Build ${cb.name}">
+            <button type="button" class="cc-slot build-btn" data-build-kind="${cb.kind}" data-tip="${defenseBuildTip(cb.kind, cb.name, cb.hotkey)}" data-tip-img="${buildingIconSrc(cb.kind, this.currentFaction)}" title="${defenseBuildTip(cb.kind, cb.name, cb.hotkey)}">
               ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'cc-icon')}
               ${hk}
               <span class="cc-sub t-cost"><span class="c-a">${cb.alloy}A</span>${cb.flux > 0 ? ` <span class="c-f">${cb.flux}F</span>` : ''}</span>

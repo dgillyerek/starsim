@@ -199,6 +199,9 @@ export const BUILDING_MODEL_PATHS: Record<string, string> = {
   axiom_sentinel: '/assets/models/axiom_turret_sentinel.glb',
   vanguard_bastion: '/assets/models/vanguard_turret_bastion.glb',
   xenovir_spine: '/assets/models/xenovir_turret_spine.glb',
+  vanguard_depot: '/assets/models/vanguard_supply_depot.glb',
+  axiom_capacitor: '/assets/models/axiom_supply_capacitor.glb',
+  xenovir_node: '/assets/models/xenovir_supply_node.glb',
 };
 
 export const BUILDING_RUIN_MODEL_PATHS: Record<string, string> = Object.fromEntries(
@@ -211,18 +214,21 @@ export function buildingModelKey(faction: number, kind: number): string | null {
     if (kind === BuildingKind.DropArmory) return 'vanguard_armory';
     if (kind === BuildingKind.StriderGantry) return 'vanguard_gantry';
     if (kind === BuildingKind.VanguardBastion) return 'vanguard_bastion';
+    if (kind === BuildingKind.VanguardSupplyDepot) return 'vanguard_depot';
   } else if (faction === Faction.Axiom) {
     if (kind === BuildingKind.CommandHQ) return 'axiom_hq';
     if (kind === BuildingKind.ChassisCompiler) return 'axiom_compiler';
     if (kind === BuildingKind.SingularityForge) return 'axiom_forge';
     if (kind === BuildingKind.SiphonPylon) return 'axiom_pylon';
     if (kind === BuildingKind.AxiomSentinel) return 'axiom_sentinel';
+    if (kind === BuildingKind.AxiomSupplyCapacitor) return 'axiom_capacitor';
   } else if (faction === Faction.Xenovir) {
     if (kind === BuildingKind.CommandHQ) return 'xenovir_hq';
     if (kind === BuildingKind.GestationPolyp) return 'xenovir_polyp';
     if (kind === BuildingKind.ChrysalisPit) return 'xenovir_pit';
     if (kind === BuildingKind.BloomTendril) return 'xenovir_tendril';
     if (kind === BuildingKind.XenovirSpine) return 'xenovir_spine';
+    if (kind === BuildingKind.XenovirSupplyNode) return 'xenovir_node';
   }
   return null;
 }
@@ -243,6 +249,9 @@ export const BUILDING_GLB_HEIGHT: Record<string, number> = {
   axiom_sentinel: 2.03,
   vanguard_bastion: 1.38,
   xenovir_spine: 1.97,
+  vanguard_depot: 0.946,
+  axiom_capacitor: 1.514,
+  xenovir_node: 1.425,
 };
 
 export function buildingHpOffset(kind: number, faction: number, radius: number): number {
@@ -298,7 +307,10 @@ export function buildingHpBarWidth(kind: number): number {
   if (
     kind === BuildingKind.AxiomSentinel ||
     kind === BuildingKind.VanguardBastion ||
-    kind === BuildingKind.XenovirSpine
+    kind === BuildingKind.XenovirSpine ||
+    kind === BuildingKind.VanguardSupplyDepot ||
+    kind === BuildingKind.AxiomSupplyCapacitor ||
+    kind === BuildingKind.XenovirSupplyNode
   ) {
     return 36;
   }
@@ -326,9 +338,9 @@ export const FACTION_UNIT_KINDS: Record<number, number[]> = {
 };
 
 export const FACTION_BUILDING_KEYS: Record<number, string[]> = {
-  [Faction.Vanguard]: ['vanguard_hq', 'vanguard_armory', 'vanguard_gantry', 'vanguard_bastion'],
-  [Faction.Axiom]: ['axiom_hq', 'axiom_compiler', 'axiom_forge', 'axiom_pylon', 'axiom_sentinel'],
-  [Faction.Xenovir]: ['xenovir_hq', 'xenovir_polyp', 'xenovir_pit', 'xenovir_tendril', 'xenovir_spine'],
+  [Faction.Vanguard]: ['vanguard_hq', 'vanguard_armory', 'vanguard_gantry', 'vanguard_bastion', 'vanguard_depot'],
+  [Faction.Axiom]: ['axiom_hq', 'axiom_compiler', 'axiom_forge', 'axiom_pylon', 'axiom_sentinel', 'axiom_capacitor'],
+  [Faction.Xenovir]: ['xenovir_hq', 'xenovir_polyp', 'xenovir_pit', 'xenovir_tendril', 'xenovir_spine', 'xenovir_node'],
 };
 
 export const FACTION_HARVEST_KEYS: Record<number, string[]> = {
