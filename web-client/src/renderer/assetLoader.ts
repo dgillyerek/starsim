@@ -13,7 +13,7 @@ import {
   RESOURCE_MODEL_PATHS,
   SKYBOX_URL,
 } from './config';
-import { UnitKind } from '../simBridge';
+import { isHarvesterKind, UnitKind } from '../simBridge';
 import { stateMeshPath } from '../buildingStates/manifest';
 import type { AssetLoadTick, FileProgress, RenderedBuildingInfo } from './types';
 import type { EnvironmentManager } from './environment';
@@ -25,6 +25,7 @@ import {
   DROP_ARMORY_PIT_HALF_W,
 } from '../constructionVfx/dropArmoryStairs';
 import { BuildingKind } from '../simBridge';
+import { createShaderKeepAliveGroup } from './shaderWarmup';
 
 export class AssetLoader {
   private readonly scene: THREE.Scene;
@@ -33,6 +34,7 @@ export class AssetLoader {
   private readonly env: EnvironmentManager;
 
   readonly modelPrefabs = new Map<number, THREE.Group>();
+  readonly modelBounds = new Map<number, { min: THREE.Vector3; size: THREE.Vector3; center: THREE.Vector3 }>();
   readonly modelAnimations = new Map<number, THREE.AnimationClip[]>();
   readonly buildingPrefabs = new Map<string, THREE.Group>();
   readonly ruinPrefabs = new Map<string, THREE.Group>();
@@ -65,6 +67,7 @@ export class AssetLoader {
   private loadFiles = new Map<string, FileProgress>();
   private loadPhase: 'map' | 'models' = 'map';
   private loadListener: ((tick: AssetLoadTick) => void) | null = null;
+  private shaderKeepAliveGroup: THREE.Group | null = null;
 
   constructor(
     scene: THREE.Scene,
@@ -335,7 +338,56 @@ export class AssetLoader {
   }
 
   compileScene(): void {
+    if (!this.shaderKeepAliveGroup) {
+      this.shaderKeepAliveGroup = createShaderKeepAliveGroup();
+      this.scene.add(this.shaderKeepAliveGroup);
+    }
+
+    const seen = new Set<THREE.Texture>();
+    const warmObj = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap, std.aoMap, std.lightMap]) {
+            if (tex && !seen.has(tex)) {
+              seen.add(tex);
+              this.renderer.initTexture(tex);
+            }
+          }
+        }
+      });
+    };
+
+    const tempWarmGroup = new THREE.Group();
+    tempWarmGroup.position.set(0, -500, 0);
+    tempWarmGroup.scale.setScalar(0.0001);
+    const attached = new Set<THREE.Object3D>();
+    const stagePrefab = (obj: THREE.Object3D | undefined) => {
+      if (!obj || obj.parent || attached.has(obj)) return;
+      warmObj(obj);
+      tempWarmGroup.add(obj);
+      attached.add(obj);
+    };
+
+    warmObj(this.levelGroup);
+    for (const p of this.modelPrefabs.values()) stagePrefab(p);
+    for (const p of this.buildingPrefabs.values()) stagePrefab(p);
+    for (const p of this.ruinPrefabs.values()) stagePrefab(p);
+    for (const stages of this.stagePrefabs.values()) {
+      for (const s of Object.values(stages)) stagePrefab(s);
+    }
+    for (const p of this.resourcePrefabs.values()) stagePrefab(p);
+    for (const p of this.harvestPrefabs.values()) stagePrefab(p);
+
+    this.scene.add(tempWarmGroup);
     this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(tempWarmGroup);
+    for (const obj of attached) {
+      tempWarmGroup.remove(obj);
+    }
   }
 
   private hasFactionAssets(faction: number): boolean {
@@ -864,10 +916,11 @@ export class AssetLoader {
     const url = MODEL_PATHS[kind];
     if (!url) throw new Error(`Missing unit model path for kind ${kind}`);
     const gltf = await this.loadGltf(url);
+    const disableShadow = kind === UnitKind.RazorMite || isHarvesterKind(kind);
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.castShadow = m.name === 'Torso' || m.name === 'Chassis' || m.name === 'Cockpit' || m.name === 'Body' || m.name === 'Hull' || m.name === 'Bell';
+        m.castShadow = !disableShadow && (m.name === 'Torso' || m.name === 'Chassis' || m.name === 'Cockpit' || m.name === 'Body' || m.name === 'Hull' || m.name === 'Bell');
         m.receiveShadow = true;
         if (m.material instanceof THREE.MeshStandardMaterial) {
           this.calibrateLoadedPbrMaterial(m.material, 1.32);
@@ -890,6 +943,13 @@ export class AssetLoader {
           }
         }
       }
+    });
+    gltf.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    this.modelBounds.set(kind, {
+      min: box.min.clone(),
+      size: box.getSize(new THREE.Vector3()),
+      center: box.getCenter(new THREE.Vector3()),
     });
     this.modelPrefabs.set(kind, gltf.scene);
     this.modelAnimations.set(kind, gltf.animations || []);

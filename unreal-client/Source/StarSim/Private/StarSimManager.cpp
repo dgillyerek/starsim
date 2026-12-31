@@ -13,7 +13,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 
-static const TCHAR* GUnitMeshPaths[10] = {
+static const TCHAR* GUnitMeshPaths[19] = {
 	TEXT("/Game/Models/vanguard_ranger.vanguard_ranger"),
 	TEXT("/Game/Models/vanguard_aegis.vanguard_aegis"),
 	TEXT("/Game/Models/vanguard_valkyrie.vanguard_valkyrie"),
@@ -24,6 +24,15 @@ static const TCHAR* GUnitMeshPaths[10] = {
 	TEXT("/Game/Models/xenovir_nyx.xenovir_nyx"),
 	TEXT("/Game/Models/xenovir_vesper.xenovir_vesper"),
 	TEXT("/Game/Models/xenovir_maw.xenovir_maw"),
+	TEXT("/Game/Models/vanguard_scavenger.vanguard_scavenger"),
+	TEXT("/Game/Models/axiom_fabricator.axiom_fabricator"),
+	TEXT("/Game/Models/xenovir_spore_forager.xenovir_spore_forager"),
+	TEXT("/Game/Models/vanguard_vulcan.vanguard_vulcan"),
+	TEXT("/Game/Models/vanguard_argus.vanguard_argus"),
+	TEXT("/Game/Models/axiom_prism_obelisk.axiom_prism_obelisk"),
+	TEXT("/Game/Models/axiom_sanctum_warden.axiom_sanctum_warden"),
+	TEXT("/Game/Models/xenovir_veil_cantor.xenovir_veil_cantor"),
+	TEXT("/Game/Models/xenovir_umbra_bombard.xenovir_umbra_bombard"),
 };
 
 /** BuildingKind -> imported production meshes (normalized GLB sources in Content/Models). */
@@ -86,7 +95,7 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 	{
 		VfxEmissiveBaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_VFX_Emissive.M_VFX_Emissive"));
 	}
-	for (int32 k = 0; k < 10; k++)
+	for (int32 k = 0; k < UE_ARRAY_COUNT(GUnitMeshPaths); k++)
 	{
 		if (!UnitStaticMeshes.Contains(k) || !UnitStaticMeshes[k])
 		{
@@ -94,6 +103,18 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			{
 				UnitStaticMeshes.Add(k, Loaded);
 			}
+		}
+	}
+	if (VfxLightPool.Num() == 0)
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			UPointLightComponent* LightComp = NewObject<UPointLightComponent>(this);
+			LightComp->SetIntensity(0.f);
+			LightComp->SetCastShadows(false);
+			LightComp->SetupAttachment(GetRootComponent());
+			LightComp->RegisterComponent();
+			VfxLightPool.Add(LightComp);
 		}
 	}
 	for (int32 k = 0; k < 12; k++)
@@ -130,9 +151,14 @@ void AStarSimManager::ClearAllVfx()
 {
 	for (FTransientVfxEntry& V : TransientVfx)
 	{
-		if (V.Actor) V.Actor->Destroy();
+		V.bActive = false;
+		V.LightPoolIdx = -1;
+		if (V.Mesh) V.Mesh->SetVisibility(false);
 	}
-	TransientVfx.Empty();
+	for (UPointLightComponent* L : VfxLightPool)
+	{
+		if (L) L->SetIntensity(0.f);
+	}
 	HideUnusedPool(ProjectilePool, 0);
 	HideUnusedPool(ZonePool, 0);
 	HideUnusedPool(LinkPool, 0);
@@ -205,15 +231,20 @@ void AStarSimManager::Tick(float DeltaTime)
 
 void AStarSimManager::UpdateTransientVfx(float DeltaTime)
 {
-	for (int32 i = TransientVfx.Num() - 1; i >= 0; --i)
+	for (FTransientVfxEntry& Entry : TransientVfx)
 	{
-		FTransientVfxEntry& Entry = TransientVfx[i];
+		if (!Entry.bActive) continue;
 		Entry.Age += DeltaTime;
 		const float Alpha = FMath::Clamp(Entry.Age / FMath::Max(Entry.Lifetime, 0.001f), 0.f, 1.f);
 		if (Alpha >= 1.f)
 		{
-			if (Entry.Actor) Entry.Actor->Destroy();
-			TransientVfx.RemoveAtSwap(i);
+			Entry.bActive = false;
+			if (Entry.Mesh) Entry.Mesh->SetVisibility(false);
+			if (Entry.LightPoolIdx >= 0 && Entry.LightPoolIdx < VfxLightPool.Num() && VfxLightPool[Entry.LightPoolIdx])
+			{
+				VfxLightPool[Entry.LightPoolIdx]->SetIntensity(0.f);
+			}
+			Entry.LightPoolIdx = -1;
 			continue;
 		}
 
@@ -227,9 +258,9 @@ void AStarSimManager::UpdateTransientVfx(float DeltaTime)
 			Entry.Mat->SetScalarParameterValue(TEXT("Intensity"), Entry.BaseIntensity * Fade * Fade);
 			Entry.Mat->SetScalarParameterValue(TEXT("Opacity"), Fade);
 		}
-		if (Entry.Light)
+		if (Entry.LightPoolIdx >= 0 && Entry.LightPoolIdx < VfxLightPool.Num() && VfxLightPool[Entry.LightPoolIdx])
 		{
-			Entry.Light->SetIntensity(Entry.BaseLightIntensity * Fade);
+			VfxLightPool[Entry.LightPoolIdx]->SetIntensity(Entry.BaseLightIntensity * Fade);
 		}
 	}
 }
@@ -247,53 +278,73 @@ void AStarSimManager::SpawnTransientMeshVfx(
 	float LightIntensity,
 	float LightRadius)
 {
-	UWorld* World = GetWorld();
-	if (!World || !MeshAsset || !VfxEmissiveBaseMat) return;
+	if (!MeshAsset || !VfxEmissiveBaseMat) return;
 
-	AActor* VfxActor = World->SpawnActor<AActor>(AActor::StaticClass(), Location, Rotation);
-	if (!VfxActor) return;
-
-	UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(VfxActor, TEXT("VfxMesh"));
-	MeshComp->SetStaticMesh(MeshAsset);
-	MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	MeshComp->SetCastShadow(false);
-	MeshComp->SetWorldScale3D(StartScale);
-
-	UMaterialInstanceDynamic* DynMat = UMaterialInstanceDynamic::Create(VfxEmissiveBaseMat, MeshComp);
-	if (DynMat)
+	FTransientVfxEntry* Slot = nullptr;
+	for (FTransientVfxEntry& Existing : TransientVfx)
 	{
-		DynMat->SetVectorParameterValue(TEXT("Color"), Color);
-		DynMat->SetScalarParameterValue(TEXT("Intensity"), Intensity);
-		DynMat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
-		MeshComp->SetMaterial(0, DynMat);
+		if (!Existing.bActive)
+		{
+			Slot = &Existing;
+			break;
+		}
+	}
+	if (!Slot)
+	{
+		if (TransientVfx.Num() >= 96) return;
+		UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(this);
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MeshComp->SetCastShadow(false);
+		MeshComp->SetupAttachment(GetRootComponent());
+		MeshComp->RegisterComponent();
+
+		UMaterialInstanceDynamic* DynMat = UMaterialInstanceDynamic::Create(VfxEmissiveBaseMat, MeshComp);
+		if (DynMat)
+		{
+			MeshComp->SetMaterial(0, DynMat);
+		}
+
+		FTransientVfxEntry NewEntry;
+		NewEntry.Mesh = MeshComp;
+		NewEntry.Mat = DynMat;
+		const int32 NewIdx = TransientVfx.Add(NewEntry);
+		Slot = &TransientVfx[NewIdx];
 	}
 
-	VfxActor->SetRootComponent(MeshComp);
-	MeshComp->RegisterComponent();
+	Slot->bActive = true;
+	Slot->Age = 0.f;
+	Slot->Lifetime = Lifetime;
+	Slot->StartScale = StartScale;
+	Slot->EndScale = EndScale;
+	Slot->BaseIntensity = Intensity;
+	Slot->BaseLightIntensity = LightIntensity;
+	Slot->LightPoolIdx = -1;
 
-	UPointLightComponent* LightComp = nullptr;
-	if (LightIntensity > 0.f)
+	if (Slot->Mesh)
 	{
-		LightComp = NewObject<UPointLightComponent>(VfxActor, TEXT("VfxLight"));
-		LightComp->SetLightColor(Color);
-		LightComp->SetIntensity(LightIntensity);
-		LightComp->SetAttenuationRadius(LightRadius);
-		LightComp->SetCastShadows(false);
-		LightComp->SetupAttachment(MeshComp);
-		LightComp->RegisterComponent();
+		Slot->Mesh->SetStaticMesh(MeshAsset);
+		Slot->Mesh->SetWorldLocationAndRotation(Location, Rotation);
+		Slot->Mesh->SetWorldScale3D(StartScale);
+		Slot->Mesh->SetVisibility(true);
 	}
-
-	FTransientVfxEntry Entry;
-	Entry.Actor = VfxActor;
-	Entry.Mesh = MeshComp;
-	Entry.Mat = DynMat;
-	Entry.Light = LightComp;
-	Entry.Lifetime = Lifetime;
-	Entry.StartScale = StartScale;
-	Entry.EndScale = EndScale;
-	Entry.BaseIntensity = Intensity;
-	Entry.BaseLightIntensity = LightIntensity;
-	TransientVfx.Add(Entry);
+	if (Slot->Mat)
+	{
+		Slot->Mat->SetVectorParameterValue(TEXT("Color"), Color);
+		Slot->Mat->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		Slot->Mat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+	}
+	if (LightIntensity > 0.f && VfxLightPool.Num() > 0)
+	{
+		const int32 LIdx = (NextLightPoolIdx++) % VfxLightPool.Num();
+		if (UPointLightComponent* LightComp = VfxLightPool[LIdx])
+		{
+			LightComp->SetWorldLocation(Location);
+			LightComp->SetLightColor(Color);
+			LightComp->SetIntensity(LightIntensity);
+			LightComp->SetAttenuationRadius(LightRadius);
+			Slot->LightPoolIdx = LIdx;
+		}
+	}
 }
 
 void AStarSimManager::SpawnBeamVfx(const FVector& StartW, const FVector& EndW, float ThicknessCm, const FLinearColor& Color, float Intensity, float Lifetime, bool bWithFlashLight)

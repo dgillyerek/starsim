@@ -74,6 +74,12 @@ pub struct Simulation {
     grid: SpatialGrid,
     intents: Vec<MoveIntent>,
     scratch_neighbors: Vec<usize>,
+    chosen_targets: Vec<Option<usize>>,
+    chosen_building_targets: Vec<Option<usize>>,
+    pending_hits: Vec<(usize, Fx, u32)>,
+    pending_building_hits: Vec<(usize, Fx)>,
+    mites_to_spawn: Vec<(u8, Fx, Fx, i32)>,
+    pbd_dirty: Vec<bool>,
 }
 
 impl Simulation {
@@ -117,6 +123,12 @@ impl Simulation {
             grid: SpatialGrid::new(),
             intents: Vec::with_capacity(256),
             scratch_neighbors: Vec::with_capacity(64),
+            chosen_targets: Vec::with_capacity(256),
+            chosen_building_targets: Vec::with_capacity(256),
+            pending_hits: Vec::with_capacity(128),
+            pending_building_hits: Vec::with_capacity(32),
+            mites_to_spawn: Vec::with_capacity(16),
+            pbd_dirty: Vec::with_capacity(256),
         };
         sim.reset_matchup(player_faction, enemy_faction, seed);
         sim
@@ -425,6 +437,11 @@ impl Simulation {
             &mut self.events,
             &mut self.intents,
             &mut self.scratch_neighbors,
+            &mut self.chosen_targets,
+            &mut self.chosen_building_targets,
+            &mut self.pending_hits,
+            &mut self.pending_building_hits,
+            &mut self.mites_to_spawn,
             &mut self.kill_counts,
         );
 
@@ -458,6 +475,7 @@ impl Simulation {
             &self.economies,
             &self.tuning,
             &mut self.scratch_neighbors,
+            &mut self.pbd_dirty,
             &self.map,
             &mut self.pathfinder,
         );

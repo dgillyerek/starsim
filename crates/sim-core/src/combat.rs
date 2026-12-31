@@ -48,6 +48,11 @@ pub fn step_combat_and_orders(
     events: &mut Vec<SimEvent>,
     intents: &mut Vec<MoveIntent>,
     scratch_neighbors: &mut Vec<usize>,
+    chosen_targets: &mut Vec<Option<usize>>,
+    chosen_building_targets: &mut Vec<Option<usize>>,
+    pending_hits: &mut Vec<(usize, Fx, u32)>,
+    pending_building_hits: &mut Vec<(usize, Fx)>,
+    mites_to_spawn: &mut Vec<(u8, Fx, Fx, i32)>,
     kill_counts: &mut [u32],
 ) {
     let n = units.len();
@@ -170,9 +175,11 @@ pub fn step_combat_and_orders(
     }
 
     // 1. Tick unit timers, shield/bloom regen, orders, and target acquisition
-    let mut chosen_targets: Vec<Option<usize>> = vec![None; n];
-    let mut chosen_building_targets: Vec<Option<usize>> = vec![None; n];
-    let mut mites_to_spawn: Vec<(u8, Fx, Fx, i32)> = Vec::new();
+    chosen_targets.resize(n, None);
+    chosen_targets.fill(None);
+    chosen_building_targets.resize(n, None);
+    chosen_building_targets.fill(None);
+    mites_to_spawn.clear();
     let has_buffed_cantor = units
         .iter()
         .any(|c| c.alive && c.kind == UnitKind::VeilCantor && c.buff_ticks > 0);
@@ -393,7 +400,7 @@ pub fn step_combat_and_orders(
                             ti,
                             units,
                             intents,
-                            &mut chosen_targets,
+                            chosen_targets,
                             ux,
                             uy,
                             uz,
@@ -629,8 +636,8 @@ pub fn step_combat_and_orders(
     }
 
     // 2. Step Attack State Machine (Windup -> Damage Point -> Backswing)
-    let mut pending_hits: Vec<(usize, Fx, u32)> = Vec::new();
-    let mut pending_building_hits: Vec<(usize, Fx)> = Vec::new();
+    pending_hits.clear();
+    pending_building_hits.clear();
 
     for i in 0..n {
         if !units[i].alive {
@@ -700,7 +707,9 @@ pub fn step_combat_and_orders(
                         projectiles,
                         next_proj_id,
                         events,
-                        &mut pending_hits,
+                        pending_hits,
+                        grid,
+                        scratch_neighbors,
                     );
                     if units[i].kind == UnitKind::PrismObelisk && units[i].buff_ticks > 0 {
                         units[i].form_mode = units[i].form_mode.saturating_add(1).min(4);
@@ -822,6 +831,8 @@ pub fn step_combat_and_orders(
         next_proj_id,
         events,
         kill_counts,
+        grid,
+        scratch_neighbors,
     );
     tick_spine_status(units);
 
@@ -930,10 +941,10 @@ pub fn step_combat_and_orders(
     projectiles.retain(|p| p.alive);
 
     // 4. Apply Damage (including Armor upgrades & Building damage)
-    for (ti, dmg, attacker_id) in pending_hits {
+    for &(ti, dmg, attacker_id) in pending_hits.iter() {
         apply_damage(ti, dmg, units, economies, events, kill_counts, attacker_id);
     }
-    for (bi, dmg) in pending_building_hits {
+    for &(bi, dmg) in pending_building_hits.iter() {
         if !buildings[bi].alive {
             continue;
         }
@@ -974,7 +985,7 @@ pub fn step_combat_and_orders(
     }
 
     // 5. Spawn fabricated Razor-Mites
-    for (team, wx, wy, facing) in mites_to_spawn {
+    for &(team, wx, wy, facing) in mites_to_spawn.iter() {
         let off_x = wx.add(Fx::from_ratio(if team == 0 { 9 } else { -9 }, 10));
         let gz = terrain_height(off_x, wy);
         let id = *next_unit_id;
@@ -1031,6 +1042,8 @@ fn fire_weapon(
     next_proj_id: &mut u32,
     events: &mut Vec<SimEvent>,
     pending_hits: &mut Vec<(usize, Fx, u32)>,
+    grid: &SpatialGrid,
+    scratch_neighbors: &mut Vec<usize>,
 ) {
     let att = &units[attacker_idx];
     let tgt = &units[target_idx];
@@ -1056,7 +1069,13 @@ fn fire_weapon(
             value: dmg,
         });
 
-        for (ei, e) in units.iter().enumerate() {
+        let mid_x = att.x.add(end_x).mul(Fx::HALF);
+        let mid_y = att.y.add(end_y).mul(Fx::HALF);
+        let query_r = beam_len.mul(Fx::HALF).add(half_width).add(Fx::from_int(2));
+        grid.query_radius(mid_x, mid_y, query_r, scratch_neighbors);
+        scratch_neighbors.sort_unstable();
+        for &ei in scratch_neighbors.iter() {
+            let e = &units[ei];
             if !e.alive || e.team == att.team {
                 continue;
             }
@@ -1480,6 +1499,8 @@ fn step_defense_turrets(
     next_proj_id: &mut u32,
     events: &mut Vec<SimEvent>,
     kill_counts: &mut [u32],
+    grid: &SpatialGrid,
+    scratch_neighbors: &mut Vec<usize>,
 ) {
     let b_len = buildings.len();
     for bi in 0..b_len {
@@ -1513,7 +1534,9 @@ fn step_defense_turrets(
             }
         }
         if best_idx.is_none() {
-            for ti in 0..units.len() {
+            let query_r = stats.range.add(br).add(Fx::from_int(2));
+            grid.query_radius(bx, by, query_r, scratch_neighbors);
+            for &ti in scratch_neighbors.iter() {
                 if !turret_can_engage(units, ti, team, bx, by, bz, br, &stats) {
                     continue;
                 }

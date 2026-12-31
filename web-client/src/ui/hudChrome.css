@@ -92,7 +92,7 @@ img.chrome-frame {
   border: 1px solid var(--fac-border);
   border-radius: 6px;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
   padding: 5px 10px;
 }
 
@@ -362,7 +362,7 @@ img.chrome-frame {
   background: var(--fac-glass);
   border: 1px solid var(--fac-border);
   border-radius: 5px;
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
   pointer-events: auto;
 }
 #hud[data-faction] .saved-groups-bar .cg-slot {

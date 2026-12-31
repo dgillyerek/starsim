@@ -116,6 +116,9 @@ const MAX_LIVE_PROJ = 48;
 
 export class T12VfxSystem {
   private readonly scene: THREE.Scene;
+  private readonly particleGroup = new THREE.Group();
+  private readonly debrisGroup = new THREE.Group();
+  private readonly trailGroup = new THREE.Group();
   private readonly fx: TimedFx[] = [];
   private readonly particles: Particle[] = [];
   private readonly debris: Debris[] = [];
@@ -135,6 +138,7 @@ export class T12VfxSystem {
   private readonly planeGeo = new THREE.PlaneGeometry(2, 2);
   private readonly torusGeo = new THREE.TorusGeometry(1, 0.048, 8, 64);
   private readonly debrisGeo = new THREE.TetrahedronGeometry(0.08, 0);
+  private readonly bastionShellGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.26, 8);
   private readonly glowTex: THREE.CanvasTexture;
   private readonly smokeTex: THREE.CanvasTexture;
   private readonly plasmaTex: THREE.CanvasTexture;
@@ -154,11 +158,17 @@ export class T12VfxSystem {
     this.sparkTex = makeSparkTexture();
     this.debrisMat = new THREE.MeshStandardMaterial({ color: 0x6a6258, roughness: 0.86, metalness: 0.12 });
     this.shellMat = new THREE.MeshStandardMaterial({ color: 0xb7b1a4, metalness: 0.82, roughness: 0.28 });
+    this.particleGroup.name = 't12ParticlePool';
+    this.particleGroup.visible = false;
+    this.debrisGroup.name = 't12DebrisPool';
+    this.debrisGroup.visible = false;
+    this.trailGroup.name = 't12TrailPool';
+    this.trailGroup.visible = false;
+    this.scene.add(this.particleGroup, this.debrisGroup, this.trailGroup);
     for (let i = 0; i < MAX_FX; i++) this.fx.push(this.makeFxSlot());
     for (let i = 0; i < MAX_PARTICLES; i++) this.particles.push(this.makeParticle());
     for (let i = 0; i < MAX_DEBRIS; i++) this.debris.push(this.makeDebris());
     for (let i = 0; i < MAX_LIVE_PROJ; i++) this.liveProjPool.push(this.makeLiveProjShell());
-    for (let i = 0; i < MAX_STATUS; i++) this.statusRigs.push(this.makeStatusRig(i));
   }
 
   spawnVectorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -388,6 +398,7 @@ export class T12VfxSystem {
       this.releaseLiveProj(live);
       this.liveProj.delete(pid);
     }
+    this.trailGroup.visible = this.liveProj.size > 0;
   }
 
   syncStatus(unitData: Float32Array, unitCount: number, alpha: number, elapsedSec: number): void {
@@ -492,6 +503,7 @@ export class T12VfxSystem {
 
   step(dt: number): void {
     this.elapsed += dt;
+    let activeParticles = 0;
     for (const p of this.particles) {
       if (!p.active) continue;
       p.life -= dt;
@@ -500,6 +512,7 @@ export class T12VfxSystem {
         p.sprite.visible = false;
         continue;
       }
+      activeParticles++;
       p.vy += p.rise * dt;
       p.vx *= 1 - p.drag * dt;
       p.vz *= 1 - p.drag * dt;
@@ -510,6 +523,8 @@ export class T12VfxSystem {
       p.sprite.scale.setScalar(p.startScale + (p.endScale - p.startScale) * t);
       p.sprite.material.opacity = p.baseOpacity * (1 - t);
     }
+    this.particleGroup.visible = activeParticles > 0;
+    let activeDebris = 0;
     for (const d of this.debris) {
       if (!d.active) continue;
       d.life -= dt;
@@ -518,6 +533,7 @@ export class T12VfxSystem {
         d.mesh.visible = false;
         continue;
       }
+      activeDebris++;
       d.vy -= 11 * dt;
       d.mesh.position.x += d.vx * dt;
       d.mesh.position.y = Math.max(0.04, d.mesh.position.y + d.vy * dt);
@@ -526,6 +542,7 @@ export class T12VfxSystem {
       d.mesh.rotation.y += d.ry * dt;
       d.mesh.rotation.z += d.rz * dt;
     }
+    this.debrisGroup.visible = activeDebris > 0;
     for (const f of this.fx) {
       if (!f.active) continue;
       f.life -= dt;
@@ -571,6 +588,9 @@ export class T12VfxSystem {
       d.active = false;
       d.mesh.visible = false;
     }
+    this.particleGroup.visible = false;
+    this.debrisGroup.visible = false;
+    this.trailGroup.visible = false;
     for (const live of this.liveProj.values()) this.releaseLiveProj(live);
     this.liveProj.clear();
     for (const rig of this.statusById.values()) this.releaseStatusRig(rig);
@@ -614,6 +634,24 @@ export class T12VfxSystem {
   private releaseFx(f: TimedFx): void {
     f.active = false;
     f.root.visible = false;
+    f.root.traverse((obj) => {
+      const geo = (obj as THREE.Mesh).geometry;
+      if (
+        geo &&
+        geo !== this.sphereGeo &&
+        geo !== this.cylGeo &&
+        geo !== this.coneGeo &&
+        geo !== this.planeGeo &&
+        geo !== this.torusGeo &&
+        geo !== this.debrisGeo &&
+        geo !== this.bastionShellGeo
+      ) {
+        geo.dispose();
+      }
+    });
+    for (const m of f.mats) {
+      if (m !== this.debrisMat && m !== this.shellMat) m.dispose();
+    }
     while (f.root.children.length) f.root.remove(f.root.children[0]);
     f.mats.length = 0;
   }
@@ -933,6 +971,7 @@ export class T12VfxSystem {
     slot.vy = 0.3 + ((this.particleCursor * 7) % 10) / 18;
     slot.vz = ((this.particleCursor * 11) % 10) / 10 - 0.5;
     slot.sprite.visible = true;
+    this.particleGroup.visible = true;
     slot.sprite.position.set(x, y, z);
     slot.sprite.scale.setScalar(start);
     slot.sprite.material.map = additive ? this.sparkTex : this.smokeTex;
@@ -950,6 +989,7 @@ export class T12VfxSystem {
       d.active = true;
       d.life = 0.9 + (spawned % 3) * 0.12;
       d.mesh.visible = true;
+      this.debrisGroup.visible = true;
       d.mesh.position.set(x, y, z);
       d.mesh.scale.setScalar(0.7 + (spawned % 4) * 0.18);
       const ang = spawned * 0.9;
@@ -984,7 +1024,7 @@ export class T12VfxSystem {
     });
     const sprite = new THREE.Sprite(mat);
     sprite.visible = false;
-    this.scene.add(sprite);
+    this.particleGroup.add(sprite);
     return {
       sprite, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, startScale: 0.2, endScale: 0.5,
       rise: 0, drag: 0.4, baseOpacity: 0.7, active: false,
@@ -994,7 +1034,7 @@ export class T12VfxSystem {
   private makeDebris(): Debris {
     const mesh = new THREE.Mesh(this.debrisGeo, this.debrisMat);
     mesh.visible = false;
-    this.scene.add(mesh);
+    this.debrisGroup.add(mesh);
     return { mesh, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, life: 0, active: false };
   }
 
@@ -1012,7 +1052,7 @@ export class T12VfxSystem {
         blending: THREE.AdditiveBlending,
       }));
       sprite.visible = false;
-      this.scene.add(sprite);
+      this.trailGroup.add(sprite);
       trail.push(sprite);
     }
     return { root, kind: 0, trail, trailIdx: 0 };
@@ -1033,7 +1073,7 @@ export class T12VfxSystem {
   private buildProjVisual(live: LiveProj): void {
     const kind = live.kind;
     if (kind === PROJ_KIND_BASTION) {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.26, 8), this.shellMat);
+      const body = new THREE.Mesh(this.bastionShellGeo, this.shellMat);
       live.root.add(body);
       const haze = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.glowTex, color: 0xff9a32, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -1062,6 +1102,25 @@ export class T12VfxSystem {
   private releaseLiveProj(live: LiveProj): void {
     live.root.visible = false;
     live.kind = 0;
+    live.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      const mat = mesh.material as THREE.Material | undefined;
+      if (mat && mat !== this.shellMat && mat !== this.debrisMat) mat.dispose();
+      const geo = mesh.geometry;
+      if (
+        geo &&
+        geo !== this.sphereGeo &&
+        geo !== this.cylGeo &&
+        geo !== this.coneGeo &&
+        geo !== this.planeGeo &&
+        geo !== this.torusGeo &&
+        geo !== this.debrisGeo &&
+        geo !== this.bastionShellGeo
+      ) {
+        geo.dispose();
+      }
+    });
+    while (live.root.children.length) live.root.remove(live.root.children[0]);
     for (const sprite of live.trail) {
       sprite.visible = false;
       sprite.material.opacity = 0;
@@ -1163,6 +1222,12 @@ export class T12VfxSystem {
     for (const rig of this.statusRigs) {
       if (rig.active) continue;
       rig.active = true;
+      return rig;
+    }
+    if (this.statusRigs.length < MAX_STATUS) {
+      const rig = this.makeStatusRig(this.statusRigs.length);
+      rig.active = true;
+      this.statusRigs.push(rig);
       return rig;
     }
     return undefined;

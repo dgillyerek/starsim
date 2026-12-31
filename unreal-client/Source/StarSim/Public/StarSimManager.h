@@ -74,6 +74,8 @@ struct FTransientVfxEntry
 	FVector EndScale = FVector::OneVector;
 	float BaseIntensity = 6.f;
 	float BaseLightIntensity = 0.f;
+	bool bActive = false;
+	int32 LightPoolIdx = -1;
 };
 
 /**
@@ -219,6 +221,11 @@ private:
 
 	UPROPERTY()
 	TArray<FTransientVfxEntry> TransientVfx;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPointLightComponent>> VfxLightPool;
+
+	int32 NextLightPoolIdx = 0;
 
 	TSet<int32> SelectedIds;
 	int32 SelectedBuildingId = -1;

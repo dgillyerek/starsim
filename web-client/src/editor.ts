@@ -444,8 +444,9 @@ export class MapModEditor {
       </div>
       <input type="file" id="ed-file" accept=".ssmap,.ssmod,.zip" style="display:none" />
     `;
-    body.querySelector('#ed-export-ssmap')!.addEventListener('click', () => {
-      const mapJson = this.sim.exportMapJson();
+    body.querySelector('#ed-export-ssmap')!.addEventListener('click', async () => {
+      const simAny = this.sim as unknown as { exportMapJsonAsync?: () => Promise<string>; exportMapJson: () => string };
+      const mapJson = simAny.exportMapJsonAsync ? await simAny.exportMapJsonAsync() : simAny.exportMapJson();
       const manifest = JSON.stringify({ format: 'starsim-map-v1', created: new Date().toISOString() }, null, 2);
       const zip = createZipBundle([
         { name: 'manifest.json', content: manifest },
@@ -485,8 +486,9 @@ export class MapModEditor {
       this.toggle(false);
       this.cb.onTestPlay();
     });
-    body.querySelector('#ed-export-replay')!.addEventListener('click', () => {
-      const json = this.sim.getReplayJson();
+    body.querySelector('#ed-export-replay')!.addEventListener('click', async () => {
+      const simAny = this.sim as unknown as { getReplayJsonAsync?: () => Promise<string>; getReplayJson: () => string };
+      const json = simAny.getReplayJsonAsync ? await simAny.getReplayJsonAsync() : simAny.getReplayJson();
       const bytes = new TextEncoder().encode(json);
       downloadBytes('starsim_replay.json', bytes, 'application/json');
       this.setStatus(`Exported replay (${bytes.length} bytes)`);

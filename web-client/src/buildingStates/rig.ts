@@ -6,7 +6,11 @@ import { applyBuildingBurnShader, createBuildingHologramShader } from './shaders
 import { buildDamageFx, buildFactionKit } from './kits';
 import { smoothstep } from './shared';
 
-function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
+const _charImpact0 = new THREE.Vector3();
+const _charImpact1 = new THREE.Vector3();
+const _charImpact2 = new THREE.Vector3();
+
+function cloneOwnedMaterials(root: THREE.Object3D, clipPlane: THREE.Plane): ClonedMatRecord[] {
   const records: ClonedMatRecord[] = [];
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -14,6 +18,8 @@ function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
     const src = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const cloned = src.map((m) => {
       const cm = m.clone();
+      cm.clippingPlanes = [clipPlane];
+      cm.clipShadows = false;
       const rec: ClonedMatRecord = { mat: cm };
       const std = cm as THREE.MeshStandardMaterial;
       if (std.color) rec.color = std.color.clone();
@@ -31,25 +37,17 @@ function cloneOwnedMaterials(root: THREE.Object3D): ClonedMatRecord[] {
   return records;
 }
 
-function applyClip(records: ClonedMatRecord[], plane: THREE.Plane | null): void {
-  for (const rec of records) {
-    rec.mat.clippingPlanes = plane ? [plane] : [];
-    rec.mat.clipShadows = Boolean(plane);
-    rec.mat.needsUpdate = true;
-  }
-}
-
 function applyChar(
   records: ClonedMatRecord[],
   amount: number,
-  worldPos: THREE.Vector3,
+  worldX: number,
+  worldY: number,
+  worldZ: number,
   radius: number,
 ): void {
-  const impacts = [
-    new THREE.Vector3(worldPos.x + radius * 0.42, worldPos.y + radius * 0.38, worldPos.z + radius * 0.12),
-    new THREE.Vector3(worldPos.x - radius * 0.18, worldPos.y + radius * 0.62, worldPos.z - radius * 0.22),
-    new THREE.Vector3(worldPos.x + radius * 0.08, worldPos.y + radius * 0.28, worldPos.z - radius * 0.36),
-  ];
+  _charImpact0.set(worldX + radius * 0.42, worldY + radius * 0.38, worldZ + radius * 0.12);
+  _charImpact1.set(worldX - radius * 0.18, worldY + radius * 0.62, worldZ - radius * 0.22);
+  _charImpact2.set(worldX + radius * 0.08, worldY + radius * 0.28, worldZ - radius * 0.36);
   for (const rec of records) {
     const mat = rec.mat as THREE.MeshStandardMaterial;
     if (rec.color && mat.color) mat.color.copy(rec.color);
@@ -62,9 +60,9 @@ function applyChar(
     }
     if (rec.burn) {
       rec.burn.uBurn.value = amount;
-      rec.burn.uImpact0.value.copy(impacts[0]);
-      rec.burn.uImpact1.value.copy(impacts[1]);
-      rec.burn.uImpact2.value.copy(impacts[2]);
+      rec.burn.uImpact0.value.copy(_charImpact0);
+      rec.burn.uImpact1.value.copy(_charImpact1);
+      rec.burn.uImpact2.value.copy(_charImpact2);
       rec.burn.uImpactRadius.value = radius * (0.34 + amount * 0.16);
     }
   }
@@ -127,9 +125,9 @@ export function attachBuildingStateRig(
   radius: number,
   stagePrefabs?: Partial<Record<'construct_early' | 'construct_mid' | 'damaged', THREE.Object3D>>,
 ): BuildingStateRig {
-  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-  const holoClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const cloned = model ? cloneOwnedMaterials(model) : [];
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+  const holoClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
+  const cloned = model ? cloneOwnedMaterials(model, clipPlane) : [];
   const ownedMats: THREE.Material[] = cloned.map((c) => c.mat);
 
   let holo: THREE.Object3D | null = null;
@@ -204,6 +202,9 @@ export function attachBuildingStateRig(
 function applyBreakage(rig: BuildingStateRig, hpRatio: number, damaged: boolean): void {
   if (!rig.model) return;
   const tier = !damaged ? 0 : hpRatio < 0.33 ? 2 : hpRatio < 0.66 ? 1 : 0;
+  if (rig.lastBreakTier === tier && rig.lastDamaged === damaged) return;
+  rig.lastBreakTier = tier;
+  rig.lastDamaged = damaged;
   rig.model.traverse((obj) => {
     const n = obj.name.toLowerCase();
     const breakable = n.includes('glow') || n.includes('crystal') || n.includes('sac') || n.includes('embryo');
@@ -240,8 +241,11 @@ export function updateBuildingStateRig(
   const height = buildingHeight(rig.faction, rig.kind, rig.radius);
   const reveal = constructing ? constructionReveal(rig.faction, constructProgress) : 1;
   const clipY = worldY + Math.max(0.02, height * reveal);
-  rig.clipPlane.constant = clipY;
-  rig.holoClipPlane.constant = -(worldY + height * Math.max(reveal, 0.12));
+  rig.clipPlane.constant = constructing && reveal < 0.995 ? clipY : 1e6;
+  rig.holoClipPlane.constant =
+    rig.faction === Faction.Axiom && reveal > 0.22
+      ? -(worldY + height * Math.max(0.12, reveal - 0.08))
+      : 1e6;
 
   const stageKey =
     constructing && constructProgress < 0.34
@@ -259,11 +263,15 @@ export function updateBuildingStateRig(
   if (rig.model) {
     const showSolid = (!constructing || reveal > 0.02) && !stageModel;
     rig.model.visible = showSolid;
-    applyClip(rig.cloned, constructing && reveal < 0.995 ? rig.clipPlane : null);
     const charAmt = damaged ? Math.min(1, (1 - smoothstep(0.18, 0.72, hpRatio)) * 1.05) : 0;
-    applyChar(rig.cloned, charAmt, new THREE.Vector3(rig.root.position.x, worldY, rig.root.position.z), rig.radius);
-    for (const rec of rig.cloned) {
-      if (rec.burn) rec.burn.uBurnTime.value = elapsedSec;
+    if (rig.lastCharAmt === undefined || Math.abs(rig.lastCharAmt - charAmt) > 0.005) {
+      rig.lastCharAmt = charAmt;
+      applyChar(rig.cloned, charAmt, rig.root.position.x, worldY, rig.root.position.z, rig.radius);
+    }
+    if (damaged) {
+      for (const rec of rig.cloned) {
+        if (rec.burn) rec.burn.uBurnTime.value = elapsedSec;
+      }
     }
     applyBreakage(rig, hpRatio, damaged);
     if (damaged) {
@@ -290,12 +298,6 @@ export function updateBuildingStateRig(
       mat.uniforms.uReveal.value = 1;
       mat.uniforms.uMinY.value = worldY;
       mat.uniforms.uMaxY.value = worldY + height;
-      if (rig.faction === Faction.Axiom && reveal > 0.22) {
-        rig.holoClipPlane.constant = -(worldY + height * Math.max(0.12, reveal - 0.08));
-        mat.clippingPlanes = [rig.holoClipPlane];
-      } else {
-        mat.clippingPlanes = [];
-      }
     }
   }
 
@@ -419,7 +421,6 @@ export function updateBuildingStateRig(
 }
 
 export function disposeBuildingStateRig(rig: BuildingStateRig): void {
-  applyClip(rig.cloned, null);
   for (const mat of rig.ownedMats) mat.dispose();
   rig.ownedMats.length = 0;
   rig.kit.traverse((obj) => {

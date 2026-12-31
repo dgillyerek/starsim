@@ -94,16 +94,16 @@ export class HpBarManager {
       dom.root.style.transform = tfStr;
       dom.lastTransform = tfStr;
     }
-    const hpStr = `${Math.round(Math.max(0, Math.min(1, hpRatio)) * 100)}%`;
-    if (dom.lastHp !== hpStr) {
-      dom.hpFill.style.width = hpStr;
-      dom.lastHp = hpStr;
+    const hpScale = Math.max(0, Math.min(1, hpRatio)).toFixed(3);
+    if (dom.lastHp !== hpScale) {
+      dom.hpFill.style.transform = `scaleX(${hpScale})`;
+      dom.lastHp = hpScale;
     }
     if (hasShield) {
-      const shStr = `${Math.round(Math.max(0, Math.min(1, shieldRatio)) * 100)}%`;
-      if (dom.lastShield !== shStr) {
-        dom.shieldFill.style.width = shStr;
-        dom.lastShield = shStr;
+      const shScale = Math.max(0, Math.min(1, shieldRatio)).toFixed(3);
+      if (dom.lastShield !== shScale) {
+        dom.shieldFill.style.transform = `scaleX(${shScale})`;
+        dom.lastShield = shScale;
       }
     }
   }
