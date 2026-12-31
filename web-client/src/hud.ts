@@ -285,6 +285,7 @@ export class HudController {
   private resStripEl!: HTMLDivElement;
 
   private controlGroupsEl!: HTMLDivElement;
+  private consolePortraitEl!: HTMLDivElement;
   private consoleTitleEl!: HTMLSpanElement;
   private consoleMetaEl!: HTMLSpanElement;
   private consoleBodyEl!: HTMLDivElement;
@@ -345,10 +346,12 @@ export class HudController {
       <div id="resource-strip" class="resource-strip">
         <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><span class="res-well"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" /></span><span class="res-track">Alloy <b id="res-alloy">2000</b></span></span>
         <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><span class="res-well"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" /></span><span class="res-track">Flux <b id="res-flux">800</b></span></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Resonance <b id="res-res">400</b></span></span>
-        <span class="res-meta" id="res-workers">3 Workers</span>
-        <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/icons/bldg_supply_depot.png" alt="" />Supply 0/0</span>
-        <span class="res-style" id="res-style">Modular Rigs</span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Res <b id="res-res">400</b></span></span>
+        <div class="res-meta-bar">
+          <span class="res-meta" id="res-workers">3 Workers</span>
+          <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/icons/bldg_supply_depot.png" alt="" />Supply 0/0</span>
+          <span class="res-style" id="res-style">Modular Rigs</span>
+        </div>
       </div>
 
       <aside id="feel-drawer" class="feel-drawer">
@@ -425,12 +428,15 @@ export class HudController {
           </div>
 
           <div id="selection-console" class="selection-console">
-            <div class="console-header">
-              <span id="console-title" class="squad-title">BASE STRUCTURES</span>
-              <span id="mode-badge" class="mode-badge" style="display:none"></span>
-              <span id="console-meta" class="console-meta"></span>
+            <div id="console-portrait-slot" class="console-portrait-slot"></div>
+            <div id="console-main-slot" class="console-main-slot">
+              <div class="console-header">
+                <span id="console-title" class="squad-title">BASE STRUCTURES</span>
+                <span id="mode-badge" class="mode-badge" style="display:none"></span>
+                <span id="console-meta" class="console-meta"></span>
+              </div>
+              <div id="console-body" class="console-body"></div>
             </div>
-            <div id="console-body" class="console-body"></div>
           </div>
         </div>
 
@@ -471,6 +477,7 @@ export class HudController {
     this.resStripEl = this.root.querySelector('#resource-strip')!;
 
     this.controlGroupsEl = this.root.querySelector('#control-groups')!;
+    this.consolePortraitEl = this.root.querySelector('#console-portrait-slot')!;
     this.consoleTitleEl = this.root.querySelector('#console-title')!;
     this.consoleMetaEl = this.root.querySelector('#console-meta')!;
     this.consoleBodyEl = this.root.querySelector('#console-body')!;
@@ -1011,14 +1018,24 @@ export class HudController {
     }
   }
 
+  private factionEmblemSrc(faction: number): string {
+    if (faction === Faction.Axiom) return '/assets/concept/ui/emblem_axiom.png';
+    if (faction === Faction.Xenovir) return '/assets/concept/ui/emblem_xenovir.png';
+    return '/assets/concept/ui/emblem_vanguard.png';
+  }
+
   private renderIdleConsole(playerBuildings: RenderedBuildingInfo[]): void {
     this.consoleTitleEl.textContent = 'BASE STRUCTURES';
     this.consoleMetaEl.textContent =
-      playerBuildings.length > 0 ? `${playerBuildings.length} structures · Click to inspect` : 'No production structures';
+      playerBuildings.length > 0 ? `${playerBuildings.length} structures` : 'None';
 
-    const structKey = `idle:${playerBuildings.map((b) => `${b.id}:${b.kind}:${b.constructProgress < 0.999 ? 'c' : b.queueLen > 0 ? `t${b.activeTrainKind}` : 'i'}`).join(',')}`;
+    const structKey = `idle:${this.currentFaction}:${playerBuildings.map((b) => `${b.id}:${b.kind}:${b.constructProgress < 0.999 ? 'c' : b.queueLen > 0 ? `t${b.activeTrainKind}` : 'i'}`).join(',')}`;
     if (structKey !== this.lastConsoleKey) {
       this.lastConsoleKey = structKey;
+      this.consolePortraitEl.innerHTML = `
+        <img class="portrait-emblem" src="${this.factionEmblemSrc(this.currentFaction)}" alt="" />
+        <span class="portrait-count">${playerBuildings.length} BLDG</span>
+      `;
       if (playerBuildings.length === 0) {
         this.consoleBodyEl.innerHTML = `<div class="console-empty">All production structures destroyed.</div>`;
         return;
@@ -1141,26 +1158,26 @@ export class HudController {
         `;
       }
 
+      this.consolePortraitEl.innerHTML = `
+        <img class="entity-portrait" src="${buildingIconSrc(b.kind, b.faction)}" alt="" />
+        <div class="entity-bars">
+          <div class="tile-hp-track"><div class="tile-hp-fill" data-sb-hp style="width:${hpPct}%"></div></div>
+          ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-sb-sh style="width:${shPct}%"></div></div>` : ''}
+        </div>
+        <span class="entity-hp-text" data-sb-hp-txt>${hpPct}% HP</span>
+      `;
       this.consoleBodyEl.innerHTML = `
         <div class="single-entity-layout">
-          <div class="entity-portrait-card">
-            <img class="entity-portrait" src="${buildingIconSrc(b.kind, b.faction)}" alt="" />
-            <div class="entity-bars">
-              <div class="tile-hp-track"><div class="tile-hp-fill" data-sb-hp style="width:${hpPct}%"></div></div>
-              ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-sb-sh style="width:${shPct}%"></div></div>` : ''}
-            </div>
-            <span class="entity-hp-text" data-sb-hp-txt>${hpPct}% HP</span>
-          </div>
           ${rightContent}
         </div>
       `;
     } else {
       const hpPct = Math.round(b.hpRatio * 100);
-      const hpEl = this.consoleBodyEl.querySelector('[data-sb-hp]') as HTMLDivElement | null;
+      const hpEl = this.consolePortraitEl.querySelector('[data-sb-hp]') as HTMLDivElement | null;
       if (hpEl) hpEl.style.width = `${hpPct}%`;
-      const hpTxt = this.consoleBodyEl.querySelector('[data-sb-hp-txt]');
+      const hpTxt = this.consolePortraitEl.querySelector('[data-sb-hp-txt]');
       if (hpTxt) hpTxt.textContent = `${hpPct}% HP`;
-      const shEl = this.consoleBodyEl.querySelector('[data-sb-sh]') as HTMLDivElement | null;
+      const shEl = this.consolePortraitEl.querySelector('[data-sb-sh]') as HTMLDivElement | null;
       if (shEl) shEl.style.width = `${Math.round(b.shieldRatio * 100)}%`;
       const barEl = this.consoleBodyEl.querySelector('[data-sb-bar]') as HTMLDivElement | null;
       if (barEl) {
@@ -1229,6 +1246,17 @@ export class HudController {
         })
         .join('');
 
+      const leadBldg = selectedBuildings.find((b) => b.kind === activeKind) ?? selectedBuildings[0];
+      const avgBgHp = Math.round(
+        (selectedBuildings.reduce((s, b) => s + b.hpRatio, 0) / selectedBuildings.length) * 100,
+      );
+      this.consolePortraitEl.innerHTML = `
+        <img class="entity-portrait" src="${buildingIconSrc(leadBldg.kind, leadBldg.faction)}" alt="" />
+        <div class="entity-bars">
+          <div class="tile-hp-track"><div class="tile-hp-fill" data-bg-avg-hp style="width:${avgBgHp}%"></div></div>
+        </div>
+        <span class="portrait-count">×${selectedBuildings.length}</span>
+      `;
       this.consoleBodyEl.innerHTML = `
         <div class="group-console-layout">
           <div class="bldg-group-grid">${tilesHtml}</div>
@@ -1236,6 +1264,11 @@ export class HudController {
         </div>
       `;
     } else {
+      const avgBgHp = Math.round(
+        (selectedBuildings.reduce((s, b) => s + b.hpRatio, 0) / selectedBuildings.length) * 100,
+      );
+      const avgHpEl = this.consolePortraitEl.querySelector('[data-bg-avg-hp]') as HTMLDivElement | null;
+      if (avgHpEl) avgHpEl.style.width = `${avgBgHp}%`;
       for (const b of selectedBuildings) {
         const hpEl = this.consoleBodyEl.querySelector(`[data-bg-hp="${b.id}"]`) as HTMLDivElement | null;
         if (hpEl) hpEl.style.width = `${Math.round(b.hpRatio * 100)}%`;
@@ -1365,16 +1398,16 @@ export class HudController {
         const u = selectedUnits[0];
         const hpPct = Math.round(u.hpRatio * 100);
         const shPct = Math.round(u.shieldRatio * 100);
+        this.consolePortraitEl.innerHTML = `
+          ${hudIconImg(unitIconSrc(u.kind), 'entity-portrait')}
+          <div class="entity-bars">
+            <div class="tile-hp-track"><div class="tile-hp-fill" data-su-hp style="width:${hpPct}%"></div></div>
+            ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-su-sh style="width:${shPct}%"></div></div>` : ''}
+          </div>
+          <span class="entity-hp-text" data-su-hp-txt>${hpPct}% HP</span>
+        `;
         this.consoleBodyEl.innerHTML = `
           <div class="single-entity-layout">
-            <div class="entity-portrait-card">
-              ${hudIconImg(unitIconSrc(u.kind), 'entity-portrait')}
-              <div class="entity-bars">
-                <div class="tile-hp-track"><div class="tile-hp-fill" data-su-hp style="width:${hpPct}%"></div></div>
-                ${shPct > 0 ? `<div class="tile-sh-track"><div class="tile-sh-fill" data-su-sh style="width:${shPct}%"></div></div>` : ''}
-              </div>
-              <span class="entity-hp-text" data-su-hp-txt>${hpPct}% HP</span>
-            </div>
             <div class="single-unit-details">
               <div class="su-name">${UNIT_NAMES[u.kind] ?? 'Unit'}</div>
               <div class="su-tags">
@@ -1387,6 +1420,14 @@ export class HudController {
           </div>
         `;
       } else {
+        const leadUnit = selectedUnits.find((u) => u.kind === activeKind) ?? selectedUnits[0];
+        this.consolePortraitEl.innerHTML = `
+          ${hudIconImg(unitIconSrc(leadUnit.kind), 'entity-portrait')}
+          <div class="entity-bars">
+            <div class="tile-hp-track"><div class="tile-hp-fill" data-grp-hp-p style="width:${Math.round(avgHp * 100)}%"></div></div>
+          </div>
+          <span class="portrait-count">×${selectedUnits.length}</span>
+        `;
         const cardsHtml = unitGroups
           .map((g) => {
             const gAvgHp = Math.round((g.units.reduce((s, u) => s + u.hpRatio, 0) / g.units.length) * 100);
@@ -1419,13 +1460,15 @@ export class HudController {
       if (selectedUnits.length === 1) {
         const u = selectedUnits[0];
         const hpPct = Math.round(u.hpRatio * 100);
-        const hpEl = this.consoleBodyEl.querySelector('[data-su-hp]') as HTMLDivElement | null;
+        const hpEl = this.consolePortraitEl.querySelector('[data-su-hp]') as HTMLDivElement | null;
         if (hpEl) hpEl.style.width = `${hpPct}%`;
-        const hpTxt = this.consoleBodyEl.querySelector('[data-su-hp-txt]');
+        const hpTxt = this.consolePortraitEl.querySelector('[data-su-hp-txt]');
         if (hpTxt) hpTxt.textContent = `${hpPct}% HP`;
-        const shEl = this.consoleBodyEl.querySelector('[data-su-sh]') as HTMLDivElement | null;
+        const shEl = this.consolePortraitEl.querySelector('[data-su-sh]') as HTMLDivElement | null;
         if (shEl) shEl.style.width = `${Math.round(u.shieldRatio * 100)}%`;
       } else {
+        const hpP = this.consolePortraitEl.querySelector('[data-grp-hp-p]') as HTMLDivElement | null;
+        if (hpP) hpP.style.width = `${Math.round(avgHp * 100)}%`;
         for (const g of unitGroups) {
           const gAvgHp = Math.round((g.units.reduce((s, u) => s + u.hpRatio, 0) / g.units.length) * 100);
           const hpEl = this.consoleBodyEl.querySelector(`[data-sg-hp="${g.kind}"]`) as HTMLDivElement | null;
@@ -1444,6 +1487,28 @@ export class HudController {
     }
   }
 
+  private emptyCommandSlot(idx: number): string {
+    return `<button type="button" class="cc-slot is-empty" disabled aria-label="Empty command slot ${idx + 1}"></button>`;
+  }
+
+  private renderGrid12(cells: string[]): string {
+    const out: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      out.push(cells[i] || this.emptyCommandSlot(i));
+    }
+    return `<div class="ctx-cmd-grid">${out.join('')}</div>`;
+  }
+
+  private commandCell(cmd: string, icon: string, label: string, key: string, title: string): string {
+    return `
+      <button type="button" class="cc-slot cmd-btn" data-cmd="${cmd}" title="${title}">
+        <img class="cc-icon" src="${icon}" alt="" />
+        <span class="cc-key">${key}</span>
+        <span class="cc-sub">${label}</span>
+      </button>
+    `;
+  }
+
   private renderIdleContextMenu(): void {
     this.ctxPortraitEl.hidden = true;
     this.ctxTitleEl.textContent = 'COMMANDS & TECH';
@@ -1452,11 +1517,7 @@ export class HudController {
     const structKey = 'ctx:idle';
     if (structKey !== this.lastCtxKey) {
       this.lastCtxKey = structKey;
-      this.ctxBodyEl.innerHTML = `
-        <div class="ctx-cmd-grid" title="Select a unit or building to issue commands">
-          ${Array.from({ length: 12 }, (_, i) => `<button type="button" class="ctx-cmd-slot" disabled aria-label="Empty command slot ${i + 1}"></button>`).join('')}
-        </div>
-      `;
+      this.ctxBodyEl.innerHTML = this.renderGrid12([]);
     }
   }
 
@@ -1489,79 +1550,41 @@ export class HudController {
     const structKey = `ctx:u:${this.currentFaction}:${activeKind}:${isHarv ? 'h' : 'c'}`;
     if (structKey !== this.lastCtxKey) {
       this.lastCtxKey = structKey;
-
-      const cmdsHtml = `
-        <div class="ctx-cmd-row">
-          <button class="cmd-btn" data-cmd="attack" title="Attack-Move [A]">
-            <img class="cmd-icon" src="/assets/icons/cmd_attack.png" alt="" />
-            <span class="cmd-name">Attack</span>
-            <span class="cmd-key">A</span>
-          </button>
-          <button class="cmd-btn" data-cmd="stop" title="Stop [S]">
-            <img class="cmd-icon" src="/assets/icons/cmd_stop.png" alt="" />
-            <span class="cmd-name">Stop</span>
-            <span class="cmd-key">S</span>
-          </button>
-          <button class="cmd-btn" data-cmd="hold" title="Hold Position [H]">
-            <img class="cmd-icon" src="/assets/icons/upg_armor.png" alt="" />
-            <span class="cmd-name">Hold</span>
-            <span class="cmd-key">H</span>
-          </button>
-          <button class="cmd-btn" data-cmd="patrol" title="Patrol [P]">
-            <img class="cmd-icon" src="/assets/icons/cmd_patrol.png" alt="" />
-            <span class="cmd-name">Patrol</span>
-            <span class="cmd-key">P</span>
-          </button>
-        </div>
-      `;
+      const cells: string[] = [
+        this.commandCell('attack', '/assets/icons/cmd_attack.png', 'Attack', 'A', 'Attack-Move [A]'),
+        this.commandCell('stop', '/assets/icons/cmd_stop.png', 'Stop', 'S', 'Stop [S]'),
+        this.commandCell('hold', '/assets/icons/upg_armor.png', 'Hold', 'H', 'Hold Position [H]'),
+        this.commandCell('patrol', '/assets/icons/cmd_patrol.png', 'Patrol', 'P', 'Patrol [P]'),
+      ];
 
       if (isHarv) {
         const builds = constructableBuildingsForFaction(this.currentFaction);
-        const buildHtml = builds
-          .map(
-            (b) => `
-              <button class="ctx-tile build-btn" data-build-kind="${b.kind}" data-tip="${defenseBuildTip(b.kind, b.name, b.hotkey)}" data-tip-img="${buildingIconSrc(b.kind, this.currentFaction)}">
-                ${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'ctx-tile-icon')}
-                <div class="ctx-tile-copy">
-                  <span class="t-name">${shortBuildingName(b.kind, this.currentFaction)}${b.hotkey ? ` [${b.hotkey}]` : ''}</span>
-                  <span class="t-cost">
-                    <span class="c-a">${b.alloy}A</span>
-                    ${b.flux > 0 ? ` <span class="c-f">${b.flux}F</span>` : ''}
-                    ${b.resonance > 0 ? ` <span class="c-r">${b.resonance}R</span>` : ''}
-                  </span>
-                  <span class="btn-reason"></span>
-                </div>
-              </button>
-            `,
-          )
-          .join('');
-
-        this.ctxBodyEl.innerHTML = `
-          ${cmdsHtml}
-          <div class="ctx-section-label">BUILD STRUCTURE</div>
-          <div class="ctx-grid-2">${buildHtml}</div>
-        `;
-      } else {
+        builds.forEach((b, i) => {
+          const shortName = shortBuildingName(b.kind, this.currentFaction);
+          const hk = b.hotkey ? `<span class="cc-key">${b.hotkey}</span>` : '';
+          cells[4 + i] = `
+            <button type="button" class="cc-slot build-btn" data-build-kind="${b.kind}" data-tip="${defenseBuildTip(b.kind, b.name, b.hotkey)}" data-tip-img="${buildingIconSrc(b.kind, this.currentFaction)}">
+              ${hudIconImg(buildingIconSrc(b.kind, this.currentFaction), 'cc-icon')}
+              ${hk}
+              <span class="cc-sub t-cost"><span class="c-a">${b.alloy}A</span>${b.flux > 0 ? ` <span class="c-f">${b.flux}F</span>` : ''}${b.resonance > 0 ? ` <span class="c-r">${b.resonance}R</span>` : ''}</span>
+              <span class="btn-reason" aria-label="${shortName}"></span>
+            </button>
+          `;
+        });
+      } else if (abilityLabel) {
         const abIcon = ABILITY_ICON_BY_KIND[activeKind] ?? '/assets/icons/ab_ranger.png';
         const abTip = ABILITY_TOOLTIP_BY_KIND[activeKind] ?? 'Trigger Race Ability [E]';
-        this.ctxBodyEl.innerHTML = `
-          ${cmdsHtml}
-          ${
-            abilityLabel
-              ? `
-            <button class="cmd-btn ability wide" data-cmd="ability" title="${abTip}">
-              <img class="cmd-icon" src="${abIcon}" alt="" />
-              <div class="ab-copy">
-                <span class="cmd-name">${abilityLabel}</span>
-                <div class="mini-fill-track"><div class="mini-fill-bar cooldown" data-ctx-ab-bar style="width:100%"></div></div>
-              </div>
-              <span class="cmd-key">E</span>
-            </button>
-          `
-              : ''
-          }
+        cells[4] = `
+          <button type="button" class="cc-slot cmd-btn ability" data-cmd="ability" title="${abTip}">
+            <img class="cc-icon" src="${abIcon}" alt="" />
+            <span class="cc-key">E</span>
+            <span class="cc-sub">${abilityLabel}</span>
+            <span class="cc-cd-track"><span class="mini-fill-bar cooldown" data-ctx-ab-bar style="display:block;width:100%"></span></span>
+          </button>
         `;
       }
+
+      this.ctxBodyEl.innerHTML = this.renderGrid12(cells);
     }
 
     // Live-update command armed state, ability bar, and build shortfalls
@@ -1573,7 +1596,7 @@ export class HudController {
     const abBtn = this.ctxBodyEl.querySelector('button[data-cmd="ability"]') as HTMLButtonElement | null;
     if (abBtn) {
       abBtn.classList.toggle('active-buff', buffActive || abilityReady);
-      const abBar = abBtn.querySelector('[data-ctx-ab-bar]') as HTMLDivElement | null;
+      const abBar = abBtn.querySelector('[data-ctx-ab-bar]') as HTMLElement | null;
       if (abBar) abBar.style.width = `${Math.round(Math.max(0, Math.min(1, 1 - minCd)) * 100)}%`;
     }
 
@@ -1611,72 +1634,50 @@ export class HudController {
     const structKey = `ctx:b:${this.currentFaction}:${b.kind}:${isHq ? 'hq' : 'p'}:${trainable.map((t) => t.kind).join(',')}`;
     if (structKey !== this.lastCtxKey) {
       this.lastCtxKey = structKey;
+      const cells: string[] = [];
+      const compactLayout = trainable.length > 4;
 
-      const trainHtml = trainable
-        .map(
-          (opt) => `
-            <button class="ctx-tile train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
-              ${hudIconImg(unitIconSrc(opt.kind), 'ctx-tile-icon')}
-              <div class="ctx-tile-copy">
-                <span class="t-name">${SHORT_UNIT_NAMES[opt.kind] ?? opt.name}</span>
-                <span class="t-cost">
-                  <span class="c-a">${opt.alloy}A</span>
-                  ${opt.flux > 0 ? ` <span class="c-f">${opt.flux}F</span>` : ''}
-                  ${opt.resonance > 0 ? ` <span class="c-r">${opt.resonance}R</span>` : ''}
-                </span>
-                <span class="btn-reason"></span>
-              </div>
-            </button>
-          `,
-        )
-        .join('');
-
-      const buildHtml = isHq
-        ? `
-          <div class="ctx-section-label">BUILD</div>
-          <div class="ctx-grid-2">
-            ${constructableBuildingsForFaction(this.currentFaction)
-              .map(
-                (cb) => `
-                  <button class="ctx-tile build-btn" data-build-kind="${cb.kind}" data-tip="${defenseBuildTip(cb.kind, cb.name, cb.hotkey)}" data-tip-img="${buildingIconSrc(cb.kind, this.currentFaction)}">
-                    ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'ctx-tile-icon')}
-                    <div class="ctx-tile-copy">
-                      <span class="t-name">${shortBuildingName(cb.kind, this.currentFaction)}${cb.hotkey ? ` [${cb.hotkey}]` : ''}</span>
-                      <span class="t-cost">
-                        <span class="c-a">${cb.alloy}A</span>
-                        ${cb.flux > 0 ? ` <span class="c-f">${cb.flux}F</span>` : ''}
-                        ${cb.resonance > 0 ? ` <span class="c-r">${cb.resonance}R</span>` : ''}
-                      </span>
-                      <span class="btn-reason"></span>
-                    </div>
-                  </button>
-                `,
-              )
-              .join('')}
-          </div>
-        `
-        : '';
-
-      const upgHtml = UPGRADE_META.map(
-        (u) => `
-          <button class="ctx-tile upg-btn" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
-            <img class="ctx-upg-icon" src="${u.icon}" alt="" />
-            <div class="ctx-tile-copy">
-              <span class="u-name">${u.name} <b class="u-lvl">Lv0</b></span>
-              <span class="u-cost">70A 45F 35R</span>
-              <span class="btn-reason"></span>
-            </div>
+      trainable.forEach((opt, i) => {
+        if (i >= 6) return;
+        cells[i] = `
+          <button type="button" class="cc-slot train-btn" data-train-kind="${opt.kind}" title="Train ${opt.name}">
+            ${hudIconImg(unitIconSrc(opt.kind), 'cc-icon')}
+            <span class="cc-key">${opt.hotkey}</span>
+            <span class="cc-sub t-cost"><span class="c-a">${opt.alloy}A</span>${opt.flux > 0 ? ` <span class="c-f">${opt.flux}F</span>` : ''}</span>
+            <span class="btn-reason"></span>
           </button>
-        `,
-      ).join('');
+        `;
+      });
 
-      this.ctxBodyEl.innerHTML = `
-        <div class="ctx-section-label">TRAIN</div>
-        <div class="ctx-grid-3">${trainHtml}</div>
-        ${buildHtml}
-        <div class="ctx-section-label">TECH UPGRADES</div>
-        <div class="ctx-grid-3">${upgHtml}</div>
-      `;
+      if (isHq) {
+        const builds = constructableBuildingsForFaction(this.currentFaction);
+        const buildStart = compactLayout ? 6 : 4;
+        builds.forEach((cb, i) => {
+          const hk = cb.hotkey ? `<span class="cc-key">${cb.hotkey}</span>` : '';
+          cells[buildStart + i] = `
+            <button type="button" class="cc-slot build-btn" data-build-kind="${cb.kind}" title="Build ${cb.name}">
+              ${hudIconImg(buildingIconSrc(cb.kind, this.currentFaction), 'cc-icon')}
+              ${hk}
+              <span class="cc-sub t-cost"><span class="c-a">${cb.alloy}A</span>${cb.flux > 0 ? ` <span class="c-f">${cb.flux}F</span>` : ''}</span>
+              <span class="btn-reason"></span>
+            </button>
+          `;
+        });
+      }
+
+      const upgStart = compactLayout ? 9 : 8;
+      UPGRADE_META.forEach((u, i) => {
+        cells[upgStart + i] = `
+          <button type="button" class="cc-slot upg-btn" data-upgrade-id="${u.id}" title="${u.name} (${u.bonus})">
+            <img class="cc-icon" src="${u.icon}" alt="" />
+            <b class="u-lvl">Lv0</b>
+            <span class="cc-sub u-cost">70A 45F 35R</span>
+            <span class="btn-reason"></span>
+          </button>
+        `;
+      });
+
+      this.ctxBodyEl.innerHTML = this.renderGrid12(cells);
     }
 
     // Live-update train buttons
