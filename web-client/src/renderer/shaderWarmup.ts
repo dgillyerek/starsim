@@ -75,6 +75,25 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   const plateTex = new THREE.DataTexture(new Uint8Array([8, 12, 20, 255]), 1, 1);
   plateTex.needsUpdate = true;
 
+  // Wave 3 biome props export double-sided PBR maps (albedo/normal/MR/AO/emissive).
+  // Keep that MeshStandard variant alive so the first editor placement does not hitch.
+  const propTex = new THREE.DataTexture(new Uint8Array([180, 180, 180, 255]), 1, 1);
+  propTex.needsUpdate = true;
+  const propStandard = new THREE.MeshStandardMaterial({
+    map: propTex,
+    normalMap: propTex,
+    aoMap: propTex,
+    roughnessMap: propTex,
+    metalnessMap: propTex,
+    emissiveMap: propTex,
+    emissive: new THREE.Color(0xffffff),
+    side: THREE.DoubleSide,
+  });
+  const propGhost = propStandard.clone();
+  propGhost.transparent = true;
+  propGhost.opacity = 0.55;
+  propGhost.depthWrite = false;
+
   const materials: THREE.Material[] = [
     createPlateSkyMaterial(plateTex),
     // buildingStates
@@ -137,6 +156,8 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     createWrapArcMaterial(),
     createScorchDecalMaterial(),
     createThrusterMaterial(),
+    propStandard,
+    propGhost,
   ];
 
   for (const mat of materials) {

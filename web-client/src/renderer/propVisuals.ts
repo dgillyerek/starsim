@@ -6,9 +6,15 @@ export class PropVisuals {
   readonly group = new THREE.Group();
   private readonly prefabs = new Map<number, THREE.Group>();
   private readonly instances = new Map<string, THREE.Object3D>();
+  private readonly loading = new Map<number, Promise<void>>();
   private ghost: THREE.Object3D | null = null;
   private ghostDefId: number | null = null;
-  private loadPromise: Promise<void> | null = null;
+  private ghostPose: { x: number; y: number; z: number; yaw: number } | null = null;
+  private lastSync: {
+    data: Float32Array;
+    count: number;
+    heightAt: (x: number, y: number) => number;
+  } | null = null;
   private readonly loader = new GLTFLoader();
 
   constructor(scene: THREE.Scene) {
@@ -16,27 +22,41 @@ export class PropVisuals {
   }
 
   load(): Promise<void> {
-    if (this.loadPromise) return this.loadPromise;
-    this.loadPromise = Promise.all(
-      PROP_CATALOG.map(async (def) => {
-        const gltf = await this.loader.loadAsync(def.model);
-        const root = gltf.scene;
-        root.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-        });
-        this.prefabs.set(def.id, root);
-      }),
-    ).then(() => undefined);
-    return this.loadPromise;
+    return Promise.all(PROP_CATALOG.map((def) => this.ensurePrefab(def.id))).then(() => undefined);
+  }
+
+  private ensurePrefab(defId: number): Promise<void> {
+    if (this.prefabs.has(defId)) return Promise.resolve();
+    const pending = this.loading.get(defId);
+    if (pending) return pending;
+    const def = PROP_CATALOG.find((p) => p.id === defId);
+    if (!def) return Promise.resolve();
+    const job = this.loader.loadAsync(def.model).then((gltf) => {
+      const root = gltf.scene;
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      });
+      this.prefabs.set(def.id, root);
+      this.loading.delete(defId);
+      if (this.lastSync) {
+        this.sync(this.lastSync.data, this.lastSync.count, this.lastSync.heightAt);
+      }
+      if (this.ghostDefId === defId && this.ghostPose) {
+        this.setGhost(defId, this.ghostPose.x, this.ghostPose.y, this.ghostPose.z, this.ghostPose.yaw);
+      }
+    }).catch((err) => {
+      this.loading.delete(defId);
+      console.error(`Failed to load prop model ${def.slug}`, err);
+    });
+    this.loading.set(defId, job);
+    return job;
   }
 
   sync(data: Float32Array, count: number, heightAt: (x: number, y: number) => number): void {
-    if (count > 0 && !this.loadPromise) {
-      void this.load();
-    }
+    this.lastSync = { data: new Float32Array(data), count, heightAt };
     if (count === 0 && this.instances.size === 0) return;
     const seen = new Set<string>();
     for (let i = 0; i < count; i++) {
@@ -50,7 +70,10 @@ export class PropVisuals {
       let node = this.instances.get(key);
       if (!node) {
         const prefab = this.prefabs.get(defId);
-        if (!prefab) continue;
+        if (!prefab) {
+          void this.ensurePrefab(defId);
+          continue;
+        }
         node = prefab.clone(true);
         this.group.add(node);
         this.instances.set(key, node);
@@ -71,13 +94,16 @@ export class PropVisuals {
       this.clearGhost();
       return;
     }
-    if (!this.loadPromise) {
-      void this.load();
-    }
+    this.ghostPose = { x, y, z, yaw };
     if (this.ghostDefId !== defId) {
       this.clearGhost();
+      this.ghostPose = { x, y, z, yaw };
       const prefab = this.prefabs.get(defId);
-      if (!prefab) return;
+      if (!prefab) {
+        this.ghostDefId = defId;
+        void this.ensurePrefab(defId);
+        return;
+      }
       this.ghost = prefab.clone(true);
       this.ghost.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -104,7 +130,8 @@ export class PropVisuals {
     if (this.ghost) {
       this.group.remove(this.ghost);
       this.ghost = null;
-      this.ghostDefId = null;
     }
+    this.ghostDefId = null;
+    this.ghostPose = null;
   }
 }
