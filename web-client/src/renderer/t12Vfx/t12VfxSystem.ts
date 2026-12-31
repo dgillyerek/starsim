@@ -421,8 +421,8 @@ export class T12VfxSystem {
   }
 
   spawnSpineShot(x: number, y: number, z: number): void {
-    this.spawnMuzzle(x, z + 1.42, y, false, 0.7);
-    this.spawnParticleBurst(x, z + 1.35, y, 0xd45aff, 5, 0.3, 0.48, true);
+    this.spawnMuzzle(x, z + 1.78, y, false, 0.7);
+    this.spawnParticleBurst(x, z + 1.71, y, 0xd45aff, 5, 0.3, 0.48, true);
   }
 
   spawnSpineImpact(x: number, z: number, y: number, radius: number): void {
