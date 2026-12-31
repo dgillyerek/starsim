@@ -13,6 +13,9 @@ use crate::json::write_json_str;
 pub enum PropBiome {
     Cryo = 0,
     Rift = 1,
+    Mars = 2,
+    Preserve = 3,
+    Trench = 4,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -63,7 +66,7 @@ pub enum PropSample {
     Deck,
 }
 
-pub const PROP_COUNT: usize = 6;
+pub const PROP_COUNT: usize = 12;
 
 pub const PROP_DEFS: [PropDef; PROP_COUNT] = [
     PropDef {
@@ -146,6 +149,82 @@ pub const PROP_DEFS: [PropDef; PROP_COUNT] = [
             opening_half_y: Fx::from_ratio(38, 10),
         },
     },
+    PropDef {
+        id: 6,
+        slug: "env_mars_launch_gantry",
+        name: "Mars Launch Gantry",
+        biome: PropBiome::Mars,
+        extent_x: Fx::from_ratio(1404, 100),
+        extent_y: Fx::from_ratio(1472, 100),
+        extent_z: Fx::from_ratio(1450, 100),
+        pathing: PropPathing::SolidAabb {
+            half_x: Fx::from_ratio(66, 10),
+            half_y: Fx::from_ratio(66, 10),
+        },
+    },
+    PropDef {
+        id: 7,
+        slug: "env_mars_airlock_dome",
+        name: "Mars Airlock Dome",
+        biome: PropBiome::Mars,
+        extent_x: Fx::from_ratio(1351, 100),
+        extent_y: Fx::from_ratio(1277, 100),
+        extent_z: Fx::from_ratio(607, 100),
+        pathing: PropPathing::SolidCircle {
+            radius: Fx::from_ratio(62, 10),
+        },
+    },
+    PropDef {
+        id: 8,
+        slug: "env_preserve_axiom_spire",
+        name: "Preserve Axiom Spire",
+        biome: PropBiome::Preserve,
+        extent_x: Fx::from_ratio(990, 100),
+        extent_y: Fx::from_ratio(940, 100),
+        extent_z: Fx::from_ratio(1670, 100),
+        pathing: PropPathing::SolidAabb {
+            half_x: Fx::from_ratio(46, 10),
+            half_y: Fx::from_ratio(46, 10),
+        },
+    },
+    PropDef {
+        id: 9,
+        slug: "env_preserve_dome_and_gate",
+        name: "Preserve Dome and Gate",
+        biome: PropBiome::Preserve,
+        extent_x: Fx::from_int(16),
+        extent_y: Fx::from_int(14),
+        extent_z: Fx::from_ratio(905, 100),
+        pathing: PropPathing::SolidAabb {
+            half_x: Fx::from_ratio(76, 10),
+            half_y: Fx::from_ratio(68, 10),
+        },
+    },
+    PropDef {
+        id: 10,
+        slug: "env_trench_chitin_ribs",
+        name: "Trench Chitin Ribs",
+        biome: PropBiome::Trench,
+        extent_x: Fx::from_ratio(1551, 100),
+        extent_y: Fx::from_ratio(1180, 100),
+        extent_z: Fx::from_ratio(1030, 100),
+        pathing: PropPathing::SolidAabb {
+            half_x: Fx::from_ratio(74, 10),
+            half_y: Fx::from_ratio(56, 10),
+        },
+    },
+    PropDef {
+        id: 11,
+        slug: "env_trench_spore_pillar",
+        name: "Trench Spore Pillar",
+        biome: PropBiome::Trench,
+        extent_x: Fx::from_ratio(948, 100),
+        extent_y: Fx::from_ratio(1005, 100),
+        extent_z: Fx::from_ratio(1213, 100),
+        pathing: PropPathing::SolidCircle {
+            radius: Fx::from_ratio(46, 10),
+        },
+    },
 ];
 
 pub fn prop_def(id: u16) -> Option<&'static PropDef> {
@@ -174,6 +253,9 @@ pub fn prop_catalog_json() -> String {
             match def.biome {
                 PropBiome::Cryo => "cryo",
                 PropBiome::Rift => "rift",
+                PropBiome::Mars => "mars",
+                PropBiome::Preserve => "preserve",
+                PropBiome::Trench => "trench",
             },
         );
         out.push_str(",\"extent_x\":");
