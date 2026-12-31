@@ -1,5 +1,5 @@
 import { Faction } from '../simBridge';
-import { emblemImg, FACTION_LABELS } from './factionAssets';
+import { emblemImg } from './factionAssets';
 import { BIOME_ORDER, BIOMES, biomeForFaction, type BiomeId } from './biomes';
 import { factionSelectPlate } from './conceptPreview';
 import { CODEX_FACTIONS, LOADING_PLATES } from './storyContent';
@@ -39,6 +39,13 @@ export class MainMenu {
     this.root.setAttribute('aria-label', 'StarSim main menu');
     this.render();
     this.bind();
+    this.fitPlate();
+    window.addEventListener('resize', () => this.fitPlate());
+  }
+
+  private fitPlate(): void {
+    const scale = Math.min(window.innerWidth / 1344, window.innerHeight / 756);
+    this.root.style.setProperty('--plate-scale', String(scale));
   }
 
   show(view: MenuView = 'home'): void {
@@ -71,7 +78,7 @@ export class MainMenu {
 
   private render(): void {
     this.root.innerHTML = `
-      <img class="menu-cover" src="/assets/concept/ui/main_menu_concept.webp" alt="" />
+      <img class="menu-cover" src="/assets/concept/ui/main_menu_concept.jpg" alt="" />
       <div class="menu-shell">
         <aside class="menu-rail">
           <div class="menu-title-plate">
@@ -115,21 +122,17 @@ export class MainMenu {
                 <button type="button" class="menu-btn faction-back" data-menu="home">Back</button>
                 <h2>FACTION SELECT</h2>
                 <p class="menu-sub">Choose your faction and the opposing matchup. Existing in-match faction selectors remain available after deploy.</p>
-                <div class="menu-kicker">YOU</div>
-                <div class="faction-hero-row" id="pick-player">
+                <div class="faction-hero-row" id="pick-player" aria-label="Your faction">
                   ${FACTION_ORDER.map((id) => this.factionHeroHtml(id, 'player')).join('')}
                 </div>
-                <div class="menu-kicker">OPPONENT</div>
-                <div class="faction-pick-row" id="pick-enemy">
+                <div class="faction-pick-row" id="pick-enemy" aria-label="Opponent faction">
                   ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'enemy')).join('')}
                 </div>
-                <div class="menu-kicker">BIOME SKY</div>
-                <div class="biome-pick-row" id="pick-biome">
+                <div class="biome-pick-row" id="pick-biome" aria-label="Biome sky">
                   ${BIOME_ORDER.map(
                     (id) => `
                     <button type="button" class="biome-pick" data-biome="${id}">
                       <span>${BIOMES[id].label}</span>
-                      <small>${BIOMES[id].kicker}</small>
                     </button>`,
                   ).join('')}
                 </div>
@@ -189,7 +192,7 @@ export class MainMenu {
     return `
       <button type="button" class="faction-hero faction-pick" data-side="${side}" data-faction="${id}">
         ${emblemImg(id)}
-        <span>${FACTION_LABELS[id]}</span>
+        <span>${id === Faction.Vanguard ? 'Vanguard' : id === Faction.Axiom ? 'Axiom' : 'Xenovir'}</span>
       </button>
     `;
   }
@@ -198,7 +201,7 @@ export class MainMenu {
     return `
       <button type="button" class="faction-pick" data-side="${side}" data-faction="${id}">
         ${emblemImg(id)}
-        <span>${FACTION_LABELS[id]}</span>
+        <span>${id === Faction.Vanguard ? 'Vanguard' : id === Faction.Axiom ? 'Axiom' : 'Xenovir'}</span>
       </button>
     `;
   }
@@ -268,5 +271,7 @@ export class MainMenu {
     });
     const art = this.root.querySelector('#faction-select-art') as HTMLImageElement | null;
     if (art) art.src = factionSelectPlate(this.playerFaction);
+    this.root.dataset.factionPlate =
+      this.playerFaction === Faction.Axiom ? 'axiom' : this.playerFaction === Faction.Xenovir ? 'xenovir' : 'vanguard';
   }
 }

@@ -274,7 +274,7 @@ export class EnvironmentManager {
           if (prev && prev !== tex) prev.dispose();
           if (this.skyDome) {
             this.skyDome.material = this.skyMat;
-            this.skyDome.rotation.y = Math.PI * 0.5;
+            this.skyDome.rotation.y = BIOMES[this.currentBiome].skyYaw;
           }
           resolve();
         },

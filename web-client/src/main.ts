@@ -184,6 +184,7 @@ async function bootstrap(): Promise<void> {
     hud.setMatchupSelectors(pf, ef);
     await renderer.applyBiome(biome);
     await loadMatchup(pf, ef);
+    renderer.frameBiomeHorizon(biome);
     matchStarted = true;
     paused = false;
     hud.setPaused(false);

@@ -246,7 +246,23 @@ export class RtsRenderer {
       this.scene.fog.density = biome.fogDensity;
     }
     this.scene.background = new THREE.Color(biome.fogColor);
+    this.frameBiomeHorizon(biome.id);
     return this.env.applyBiome(biome.id);
+  }
+
+  frameBiomeHorizon(id: BiomeId): void {
+    if (id === 'sector09') {
+      this.cameraCtrl.camPitch = THREE.MathUtils.degToRad(56);
+      this.cameraCtrl.camDist = 28;
+      this.cameraCtrl.camTarget.set(-46, 2.0, 0);
+    } else {
+      // Lower the RTS camera enough that the biome horizon and sky stay in frame.
+      this.cameraCtrl.camPitch = THREE.MathUtils.degToRad(16);
+      this.cameraCtrl.camDist = 36;
+      this.cameraCtrl.camYaw = 0;
+      this.cameraCtrl.camTarget.set(-46, 2.4, 0);
+    }
+    this.cameraCtrl.updateCameraTransform();
   }
 
   enterSkyPreview(id: BiomeId): void {

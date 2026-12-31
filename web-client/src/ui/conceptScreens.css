@@ -32,76 +32,152 @@
 
 .faction-select-art {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  left: 50%;
+  top: 50%;
+  width: 1344px;
+  height: 756px;
+  transform: translate(-50%, -50%) scale(var(--plate-scale, 1));
+  object-fit: fill;
   object-position: center;
 }
 
 .faction-select-stage::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(4, 8, 14, 0.08), rgba(4, 8, 14, 0.18) 55%, rgba(4, 8, 14, 0.72));
-  pointer-events: none;
+  content: none;
 }
 
 .faction-select-ui {
-  position: relative;
+  position: absolute;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  min-height: 100vh;
-  padding: 28px 32px 32px;
-  gap: 14px;
+  left: 50%;
+  top: 50%;
+  width: 1344px;
+  height: 756px;
+  transform: translate(-50%, -50%) scale(var(--plate-scale, 1));
+  display: block;
+  padding: 0;
+  font-family: 'StarSim Plate', Inter, sans-serif;
 }
 
-.faction-select-ui h2 {
-  margin: 0;
-  letter-spacing: 0.18em;
-  font-size: 22px;
-  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.8);
+.faction-select-ui h2,
+.faction-select-ui .menu-sub,
+.faction-select-ui .menu-kicker {
+  display: none;
+}
+
+.faction-back {
+  position: absolute;
+  left: 28px;
+  top: 22px;
+  width: 132px;
+  min-height: 40px;
+  height: 40px;
 }
 
 .faction-hero-row,
-.biome-pick-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+.faction-pick-row,
+.biome-pick-row,
+.setup-actions {
+  position: absolute;
+  display: flex;
+  gap: 8px;
 }
 
-.biome-pick-row {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.faction-hero-row { left: 18px; top: 64px; width: 168px; flex-direction: column; }
+.faction-pick-row { left: 18px; top: 248px; width: 168px; flex-direction: column; margin: 0; }
+.biome-pick-row { left: 18px; bottom: 18px; width: 460px; }
+.setup-actions { right: 24px; bottom: 24px; }
+
+.faction-hero,
+.faction-pick,
+.biome-pick,
+#menu-deploy {
+  appearance: none;
+  cursor: pointer;
+  color: #f3fbff;
+  background: rgba(6, 10, 16, 0.42);
+  border: 1px solid rgba(170, 210, 230, 0.35);
+  font-family: 'StarSim Plate', sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .faction-hero,
-.biome-pick {
-  appearance: none;
-  cursor: pointer;
-  color: inherit;
-  min-height: 84px;
-  padding: 10px;
-  background: rgba(8, 12, 18, 0.55);
-  border: 1px solid rgba(180, 210, 230, 0.28);
+.faction-pick {
+  min-height: 48px;
+  padding: 4px 8px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
-  backdrop-filter: blur(8px);
+  justify-content: flex-start;
+  gap: 8px;
+  background: rgba(6, 10, 16, 0.16);
 }
 
-.faction-hero img {
-  width: 48px;
-  height: 48px;
+.faction-hero span,
+.faction-pick span {
+  font-size: 11px;
+}
+
+.biome-pick {
+  min-height: 36px;
+  padding: 4px 6px;
+  flex: 1;
+  background: rgba(6, 10, 16, 0.16);
+}
+
+.biome-pick span,
+.biome-pick small {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.faction-hero img,
+.faction-pick img {
+  width: 36px;
+  height: 36px;
   object-fit: contain;
 }
 
 .faction-hero.is-selected,
+.faction-pick.is-selected,
 .biome-pick.is-selected {
-  border-color: #7ee7ff;
-  box-shadow: 0 0 18px rgba(90, 220, 255, 0.32);
+  border-color: #9aecff;
+  box-shadow: 0 0 14px rgba(90, 220, 255, 0.35);
+}
+
+#main-menu[data-faction-plate='axiom'] .faction-hero,
+#main-menu[data-faction-plate='axiom'] .faction-pick,
+#main-menu[data-faction-plate='axiom'] .biome-pick,
+#main-menu[data-faction-plate='axiom'] #menu-deploy,
+#main-menu[data-faction-plate='axiom'] .faction-back {
+  border-color: rgba(212, 175, 85, 0.7);
+  background: linear-gradient(180deg, rgba(18, 22, 28, 0.55), rgba(8, 12, 16, 0.62));
+  box-shadow: inset 0 0 12px rgba(70, 220, 255, 0.18);
+}
+
+#main-menu[data-faction-plate='vanguard'] .faction-hero,
+#main-menu[data-faction-plate='vanguard'] .faction-pick,
+#main-menu[data-faction-plate='vanguard'] .biome-pick,
+#main-menu[data-faction-plate='vanguard'] #menu-deploy,
+#main-menu[data-faction-plate='vanguard'] .faction-back {
+  border-color: rgba(210, 220, 230, 0.55);
+  background: linear-gradient(180deg, rgba(48, 54, 62, 0.62), rgba(22, 26, 32, 0.7));
+}
+
+#main-menu[data-faction-plate='xenovir'] .faction-hero,
+#main-menu[data-faction-plate='xenovir'] .faction-pick,
+#main-menu[data-faction-plate='xenovir'] .biome-pick,
+#main-menu[data-faction-plate='xenovir'] #menu-deploy,
+#main-menu[data-faction-plate='xenovir'] .faction-back {
+  border-color: rgba(180, 90, 220, 0.55);
+  background: linear-gradient(180deg, rgba(28, 16, 36, 0.62), rgba(10, 8, 16, 0.72));
+  box-shadow: inset 0 0 14px rgba(80, 230, 210, 0.16);
+}
+
+#menu-deploy {
+  min-width: 168px;
+  min-height: 48px;
+  font-size: 16px;
 }
 
 .outcome-banner.plate-outcome {
