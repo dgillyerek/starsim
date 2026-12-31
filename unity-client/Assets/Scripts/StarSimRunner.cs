@@ -14,11 +14,12 @@ namespace StarSim
         public GameObject[] unitPrefabs = new GameObject[19];
         /// Indexed by BuildingKind: 0=CommandHQ, 1=SiphonPylon, 2=BloomTendril, 3=DropArmory, 4=StriderGantry,
         /// 5=ChassisCompiler, 6=SingularityForge, 7=GestationPolyp, 8=ChrysalisPit,
-        /// 9=AxiomSentinel, 10=VanguardBastion, 11=XenovirSpine.
+        /// 9=AxiomSentinel, 10=VanguardBastion, 11=XenovirSpine,
+        /// 12=VanguardSupplyDepot, 13=AxiomSupplyCapacitor, 14=XenovirSupplyNode.
         /// Vanguard: vanguard_hq_ares_lander, vanguard_t12_drop_armory, vanguard_t3_strider_gantry.
         /// Axiom production: axiom_t12_chassis_compiler, axiom_t3_singularity_forge.
         /// Xenovir production: xenovir_t12_gestation_polyp, xenovir_t3_chrysalis_pit.
-        public GameObject[] buildingPrefabs = new GameObject[12];
+        public GameObject[] buildingPrefabs = new GameObject[15];
         /// Faction Command HQ models (CommandHQ is shared BuildingKind 0).
         public GameObject axiomHqPrefab;
         public GameObject xenovirHqPrefab;

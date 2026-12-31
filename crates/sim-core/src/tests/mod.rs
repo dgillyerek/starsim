@@ -8,6 +8,7 @@ mod defense;
 mod economy;
 mod pathfinding;
 mod production;
+mod supply;
 
     #[test]
     fn test_fixed_point_math() {
@@ -243,7 +244,7 @@ mod production;
     fn test_catalog_export_and_overlay_mod() {
         let mut cat = DataCatalog::default_catalog();
         assert_eq!(cat.units.len(), 19);
-        assert_eq!(cat.buildings.len(), 12);
+        assert_eq!(cat.buildings.len(), 15);
         assert_eq!(cat.abilities.len(), 15);
         let exported = cat.to_json();
         assert!(exported.contains("\"vanguard_ranger\""));

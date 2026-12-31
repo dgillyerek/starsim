@@ -783,6 +783,12 @@ pub enum BuildingKind {
     VanguardBastion = 10,
     /// Xenovir bio-plasma spine that slows and burns.
     XenovirSpine = 11,
+    /// Vanguard supply depot. Raises the team supply cap.
+    VanguardSupplyDepot = 12,
+    /// Axiom supply capacitor. Raises the team supply cap.
+    AxiomSupplyCapacitor = 13,
+    /// Xenovir supply node. Raises the team supply cap.
+    XenovirSupplyNode = 14,
 }
 
 /// Hitscan / projectile identity codes stored on ShotFired.radius for turret VFX.
@@ -829,6 +835,9 @@ impl BuildingKind {
             9 => Some(Self::AxiomSentinel),
             10 => Some(Self::VanguardBastion),
             11 => Some(Self::XenovirSpine),
+            12 => Some(Self::VanguardSupplyDepot),
+            13 => Some(Self::AxiomSupplyCapacitor),
+            14 => Some(Self::XenovirSupplyNode),
             _ => None,
         }
     }
@@ -857,6 +866,22 @@ impl BuildingKind {
         )
     }
 
+    pub const fn is_supply(self) -> bool {
+        matches!(
+            self,
+            Self::VanguardSupplyDepot | Self::AxiomSupplyCapacitor | Self::XenovirSupplyNode
+        )
+    }
+
+    /// Faction supply structure that raises the population cap.
+    pub const fn supply_for(faction: Faction) -> Self {
+        match faction {
+            Faction::Vanguard => Self::VanguardSupplyDepot,
+            Faction::Axiom => Self::AxiomSupplyCapacitor,
+            Faction::Xenovir => Self::XenovirSupplyNode,
+        }
+    }
+
     /// Extra T1/T2 and T3 producers the player can construct. Command HQ is unique.
     pub const fn is_constructable(self) -> bool {
         matches!(
@@ -870,22 +895,28 @@ impl BuildingKind {
                 | Self::AxiomSentinel
                 | Self::VanguardBastion
                 | Self::XenovirSpine
+                | Self::VanguardSupplyDepot
+                | Self::AxiomSupplyCapacitor
+                | Self::XenovirSupplyNode
         )
     }
 
     pub const fn faction(self) -> Option<Faction> {
         match self {
-            Self::DropArmory | Self::StriderGantry | Self::VanguardBastion => {
-                Some(Faction::Vanguard)
-            }
+            Self::DropArmory
+            | Self::StriderGantry
+            | Self::VanguardBastion
+            | Self::VanguardSupplyDepot => Some(Faction::Vanguard),
             Self::ChassisCompiler
             | Self::SingularityForge
             | Self::SiphonPylon
-            | Self::AxiomSentinel => Some(Faction::Axiom),
+            | Self::AxiomSentinel
+            | Self::AxiomSupplyCapacitor => Some(Faction::Axiom),
             Self::GestationPolyp
             | Self::ChrysalisPit
             | Self::BloomTendril
-            | Self::XenovirSpine => Some(Faction::Xenovir),
+            | Self::XenovirSpine
+            | Self::XenovirSupplyNode => Some(Faction::Xenovir),
             Self::CommandHQ => None,
         }
     }
@@ -919,6 +950,9 @@ impl BuildingKind {
             Self::AxiomSentinel => Some((125, 55, 0)),
             Self::VanguardBastion => Some((150, 40, 0)),
             Self::XenovirSpine => Some((110, 35, 0)),
+            Self::VanguardSupplyDepot | Self::AxiomSupplyCapacitor | Self::XenovirSupplyNode => {
+                Some((100, 0, 0))
+            }
             _ => None,
         }
     }
@@ -931,6 +965,7 @@ impl BuildingKind {
             Self::AxiomSentinel => 960,
             Self::VanguardBastion => 1080,
             Self::XenovirSpine => 900,
+            Self::VanguardSupplyDepot | Self::AxiomSupplyCapacitor | Self::XenovirSupplyNode => 720,
             _ => 0,
         }
     }
@@ -943,6 +978,7 @@ impl BuildingKind {
             Self::StriderGantry | Self::SingularityForge | Self::ChrysalisPit => 8,
             Self::SiphonPylon | Self::BloomTendril => 0,
             Self::AxiomSentinel | Self::VanguardBastion | Self::XenovirSpine => 0,
+            Self::VanguardSupplyDepot | Self::AxiomSupplyCapacitor | Self::XenovirSupplyNode => 8,
         }
     }
 
@@ -1077,6 +1113,24 @@ impl BuildingKind {
                 max_hp: Fx::from_int(510),
                 max_shield: Fx::ZERO,
                 armor: Fx::from_int(1),
+            },
+            Self::VanguardSupplyDepot => BuildingStats {
+                radius: Fx::from_ratio(120, 100),
+                max_hp: Fx::from_int(600),
+                max_shield: Fx::ZERO,
+                armor: Fx::from_int(1),
+            },
+            Self::AxiomSupplyCapacitor => BuildingStats {
+                radius: Fx::from_ratio(120, 100),
+                max_hp: Fx::from_int(440),
+                max_shield: Fx::from_int(140),
+                armor: Fx::ZERO,
+            },
+            Self::XenovirSupplyNode => BuildingStats {
+                radius: Fx::from_ratio(120, 100),
+                max_hp: Fx::from_int(520),
+                max_shield: Fx::ZERO,
+                armor: Fx::ZERO,
             },
         }
     }

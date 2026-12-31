@@ -1,0 +1,27 @@
+{
+  "asset": "axiom_supply_capacitor",
+  "source": "axiom_supply_capacitor_generated.glb",
+  "output": "axiom_supply_capacitor.glb",
+  "rotation_y_deg": 0,
+  "horizontal_extent": 2.0,
+  "triangles": 60000,
+  "ao_res": 2048,
+  "ao_samples": 8,
+  "parts": [
+    {
+      "name": "capacitor_base"
+    },
+    {
+      "name": "capacitor_glow",
+      "rule": "((b-r)>0.22)&(g>0.45)&(b>0.5)&(h<0.34)"
+    },
+    {
+      "name": "capacitor_crystal",
+      "rule": "((b-r)>0.16)&(b>0.28)&(g>0.22)&(h>=0.34)&(h<0.78)&(((x-.5)**2+(z-.5)**2)<0.025)"
+    },
+    {
+      "name": "capacitor_pylons",
+      "rule": "h>0.30"
+    }
+  ]
+}

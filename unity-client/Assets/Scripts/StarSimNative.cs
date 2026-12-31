@@ -33,6 +33,9 @@ namespace StarSim
         public const int BuildingAxiomSentinel = 9;
         public const int BuildingVanguardBastion = 10;
         public const int BuildingXenovirSpine = 11;
+        public const int BuildingVanguardSupplyDepot = 12;
+        public const int BuildingAxiomSupplyCapacitor = 13;
+        public const int BuildingXenovirSupplyNode = 14;
 
         /// ResourceKind values mirrored from sim-core.
         public const int ResourceAlloy = 0;      // Ferrite Alloy

@@ -594,6 +594,64 @@ impl Simulation {
         }
     }
 
+    /// Team 1 places a faction supply building when the army is close to the cap.
+    pub(crate) fn try_ai_build_supply(&mut self) {
+        if self.tick % 60 != 35 {
+            return;
+        }
+        let faction = self.enemy_faction;
+        let kind = BuildingKind::supply_for(faction);
+        let supply_count = self
+            .buildings
+            .iter()
+            .filter(|b| b.alive && b.team == 1 && b.kind == kind)
+            .count();
+        if supply_count >= 4 {
+            return;
+        }
+        let used = self.supply_used(1);
+        let cap = self.supply_cap(1);
+        if used + 4 < cap {
+            return;
+        }
+        let Some((ca, cf, cr)) = kind.construct_cost() else {
+            return;
+        };
+        if self.economies[1].alloy < ca + 50
+            || self.economies[1].flux < cf
+            || self.economies[1].resonance < cr
+        {
+            return;
+        }
+        let hq = self
+            .buildings
+            .iter()
+            .find(|b| b.alive && b.team == 1 && b.kind == BuildingKind::CommandHQ);
+        let Some(hq) = hq else {
+            return;
+        };
+        let hx = hq.x;
+        let hy = hq.y;
+        let toward = if hx.0 > 0 { -1 } else { 1 };
+        let offsets = [
+            (-toward * 5, 4),
+            (-toward * 5, -4),
+            (-toward * 7, 0),
+            (-toward * 3, 7),
+            (-toward * 3, -7),
+            (toward * 3, 6),
+        ];
+        let start = (self.tick / 60) as usize % offsets.len();
+        for i in 0..offsets.len() {
+            let (ox, oy) = offsets[(start + i) % offsets.len()];
+            let x = hx.add(Fx::from_int(ox));
+            let y = hy.add(Fx::from_int(oy));
+            if self.cmd_build(1, kind as u8, x, y) {
+                return;
+            }
+        }
+    }
+
     /// Team 1 builds faction turrets near HQ / expansions when threatened or after opening tech.
     pub(crate) fn try_ai_build_turret(&mut self) {
         if self.tick % 60 != 20 {

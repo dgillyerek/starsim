@@ -785,6 +785,13 @@ export class RtsInput {
     if (kind === BuildingKind.VanguardBastion) return 1.32;
     if (kind === BuildingKind.XenovirSpine) return 1.14;
     if (kind === BuildingKind.AxiomSentinel) return 1.08;
+    if (
+      kind === BuildingKind.VanguardSupplyDepot ||
+      kind === BuildingKind.AxiomSupplyCapacitor ||
+      kind === BuildingKind.XenovirSupplyNode
+    ) {
+      return 1.20;
+    }
     return 1.52;
   }
 

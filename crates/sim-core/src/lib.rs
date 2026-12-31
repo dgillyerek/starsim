@@ -416,6 +416,7 @@ impl Simulation {
             self.cmd_ability(1, &ai_ability_ids, tx, ty);
             self.recording_commands = prev;
         }
+        self.try_ai_build_supply();
         self.try_ai_build_turret();
 
         self.grid.rebuild(&self.units);
