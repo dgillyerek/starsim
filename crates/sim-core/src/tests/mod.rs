@@ -8,6 +8,7 @@ mod defense;
 mod economy;
 mod pathfinding;
 mod production;
+mod supply;
 
     #[test]
     fn test_fixed_point_math() {
@@ -243,7 +244,7 @@ mod production;
     fn test_catalog_export_and_overlay_mod() {
         let mut cat = DataCatalog::default_catalog();
         assert_eq!(cat.units.len(), 19);
-        assert_eq!(cat.buildings.len(), 12);
+        assert_eq!(cat.buildings.len(), 15);
         assert_eq!(cat.abilities.len(), 15);
         let exported = cat.to_json();
         assert!(exported.contains("\"vanguard_ranger\""));
@@ -430,5 +431,34 @@ mod production;
         assert!(sim.map.props_block_ground(Fx::from_int(-8), Fx::from_int(0)));
         assert!(sim.remove_prop_at(Fx::from_int(-8), Fx::from_int(0)));
         assert!(sim.map.props.is_empty());
+
+        let mut wave3 = MapData::sector_09();
+        assert!(wave3.place_prop(6, Fx::from_int(18), Fx::from_int(-18), 0));
+        assert!(wave3.place_prop(7, Fx::from_int(18), Fx::from_int(18), 0));
+        assert!(wave3.place_prop(8, Fx::from_int(-18), Fx::from_int(-18), 0));
+        assert!(wave3.place_prop(9, Fx::from_int(-18), Fx::from_int(18), 0));
+        assert!(wave3.place_prop(10, Fx::from_int(28), Fx::from_int(0), 0));
+        assert!(wave3.place_prop(11, Fx::from_int(-28), Fx::from_int(8), 0));
+        assert!(wave3.props_block_ground(Fx::from_int(18), Fx::from_int(-18)));
+        assert!(wave3.props_block_ground(Fx::from_int(18), Fx::from_int(18)));
+        assert!(wave3.props_block_ground(Fx::from_int(-18), Fx::from_int(-18)));
+        assert!(wave3.props_block_ground(Fx::from_int(-18), Fx::from_int(18)));
+        assert!(wave3.props_block_ground(Fx::from_int(28), Fx::from_int(0)));
+        assert!(wave3.props_block_ground(Fx::from_int(-28), Fx::from_int(8)));
+        assert!(!wave3.props_block_ground(Fx::from_int(18), Fx::from_int(-8)));
+        assert!(!wave3.props_block_ground(Fx::from_int(8), Fx::from_int(18)));
+
+        let wave3_json = wave3.to_json();
+        let wave3_loaded = MapData::from_json(&wave3_json).expect("wave3 prop map json");
+        assert_eq!(wave3_loaded.props.len(), 6);
+        assert_eq!(wave3_loaded.props[0].def_id, 6);
+        assert_eq!(wave3_loaded.props[5].def_id, 11);
+        assert!(wave3_loaded.props_block_ground(Fx::from_int(18), Fx::from_int(-18)));
+        assert!(wave3_loaded.props_block_ground(Fx::from_int(-28), Fx::from_int(8)));
+
+        let slug_json = wave3_json.replace("\"def_id\":6,", "");
+        let slug_loaded = MapData::from_json(&slug_json).expect("wave3 slug prop json");
+        assert_eq!(slug_loaded.props[0].def_id, 6);
+        assert!(slug_loaded.props_block_ground(Fx::from_int(18), Fx::from_int(-18)));
     }
 

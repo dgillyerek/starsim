@@ -33,6 +33,9 @@ public:
 	static constexpr int32 BuildingAxiomSentinel = 9;
 	static constexpr int32 BuildingVanguardBastion = 10;
 	static constexpr int32 BuildingXenovirSpine = 11;
+	static constexpr int32 BuildingVanguardSupplyDepot = 12;
+	static constexpr int32 BuildingAxiomSupplyCapacitor = 13;
+	static constexpr int32 BuildingXenovirSupplyNode = 14;
 
 	/** ResourceKind values mirrored from sim-core (`#[repr(u8)]`). */
 	static constexpr int32 ResourceAlloy = 0;      // Ferrite Alloy

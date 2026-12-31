@@ -1,0 +1,31 @@
+{
+  "asset": "xenovir_supply_node",
+  "source": "xenovir_supply_node_generated.glb",
+  "output": "xenovir_supply_node.glb",
+  "rotation_y_deg": 0,
+  "horizontal_extent": 2.0,
+  "triangles": 60000,
+  "ao_res": 2048,
+  "ao_samples": 8,
+  "parts": [
+    {
+      "name": "node_body"
+    },
+    {
+      "name": "node_orbs",
+      "rule": "(h>0.18)&(h<0.62)&((g-r)>0.08)&(g>0.30)"
+    },
+    {
+      "name": "node_crest",
+      "rule": "h>=0.60"
+    },
+    {
+      "name": "node_rocks",
+      "rule": "(h<0.18)&((np.maximum(np.maximum(r,g),b)-np.minimum(np.minimum(r,g),b))<0.07)"
+    },
+    {
+      "name": "node_roots",
+      "rule": "(h<0.10)&(((x-.5)**2+(z-.5)**2)>0.12)"
+    }
+  ]
+}

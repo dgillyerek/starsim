@@ -35,6 +35,9 @@ BUILDING_NAMES = [
     (6, "axiom_t3_singularity_forge"),
     (7, "xenovir_t12_gestation_polyp"),
     (8, "xenovir_t3_chrysalis_pit"),
+    (12, "vanguard_supply_depot"),
+    (13, "axiom_supply_capacitor"),
+    (14, "xenovir_supply_node"),
 ]
 FACTION_HQ_NAMES = [
     ("AxiomHqStaticMesh", "axiom_hq_consensus_spire"),

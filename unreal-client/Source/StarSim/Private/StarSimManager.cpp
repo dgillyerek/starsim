@@ -36,7 +36,7 @@ static const TCHAR* GUnitMeshPaths[19] = {
 };
 
 /** BuildingKind -> imported production meshes (normalized GLB sources in Content/Models). */
-static const TCHAR* GBuildingMeshPaths[12] = {
+static const TCHAR* GBuildingMeshPaths[15] = {
 	TEXT("/Game/Models/vanguard_hq_ares_lander.vanguard_hq_ares_lander"),
 	nullptr, // SiphonPylon (Axiom extractor)
 	nullptr, // BloomTendril (Xenovir extractor)
@@ -49,6 +49,9 @@ static const TCHAR* GBuildingMeshPaths[12] = {
 	TEXT("/Game/Models/axiom_turret_sentinel.axiom_turret_sentinel"),
 	TEXT("/Game/Models/vanguard_turret_bastion.vanguard_turret_bastion"),
 	TEXT("/Game/Models/xenovir_turret_spine.xenovir_turret_spine"),
+	TEXT("/Game/Models/vanguard_supply_depot.vanguard_supply_depot"),
+	TEXT("/Game/Models/axiom_supply_capacitor.axiom_supply_capacitor"),
+	TEXT("/Game/Models/xenovir_supply_node.xenovir_supply_node"),
 };
 
 /** ResourceKind -> imported normalized resource node meshes (Content/Models). */
@@ -117,7 +120,7 @@ void AStarSimManager::EnsureDefaultMeshesLoaded()
 			VfxLightPool.Add(LightComp);
 		}
 	}
-	for (int32 k = 0; k < 12; k++)
+	for (int32 k = 0; k < 15; k++)
 	{
 		if (GBuildingMeshPaths[k] && (!BuildingStaticMeshes.Contains(k) || !BuildingStaticMeshes[k]))
 		{
@@ -434,7 +437,7 @@ static const float GUnitVisualScale[19] = {
 	0.268f, // VectorDrone   0.78 / 2.908
 	1.071f, // Tessera       1.02 / 0.952
 	1.066f, // NaniteWeaver  1.42 / 1.332
-	0.391f, // RazorMite     0.42 / 1.074
+	0.374f, // RazorMite     0.42 / 1.123
 	0.546f, // NyxLasher     0.74 / 1.355
 	1.359f, // VesperSlinger 1.00 / 0.736
 	0.653f, // MawLeviathan  1.62 / 2.481
@@ -443,9 +446,9 @@ static const float GUnitVisualScale[19] = {
 	0.728f, // SporeForager  1.17 / 1.607
 	0.620f, // Vulcan        2.05 / 3.308
 	1.051f, // Argus         1.48 / 1.408
-	1.335f, // PrismObelisk  1.22 / 0.914
+	1.306f, // PrismObelisk  1.22 / 0.934
 	0.569f, // SanctumWarden 1.82 / 3.199
-	0.867f, // VeilCantor    1.78 / 2.054
+	0.842f, // VeilCantor    1.78 / 2.115
 	0.439f, // UmbraBombard  2.22 / 5.062
 };
 

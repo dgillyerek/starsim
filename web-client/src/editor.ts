@@ -294,7 +294,7 @@ export class MapModEditor {
       return;
     }
     if (this.selectedPropId === null) {
-      this.setStatus('Select a Cryo or Rift prop from the palette');
+      this.setStatus('Select a prop');
       return;
     }
     const ok = this.sim.placeProp(this.selectedPropId, wx, wy, this.propYaw);
@@ -304,9 +304,12 @@ export class MapModEditor {
   }
 
   private renderPropsTab(body: HTMLDivElement): void {
-    const biomes: Array<{ id: 'cryo' | 'rift'; label: string }> = [
+    const biomes: Array<{ id: 'cryo' | 'rift' | 'mars' | 'preserve' | 'trench'; label: string }> = [
       { id: 'cryo', label: 'Cryo' },
       { id: 'rift', label: 'Rift' },
+      { id: 'mars', label: 'Mars' },
+      { id: 'preserve', label: 'Preserve' },
+      { id: 'trench', label: 'Trench' },
     ];
     body.innerHTML = `
       <p class="ed-hint">Pick a biome prop, then <b>Left-Click</b> the map to place it. Press <b>R</b> to rotate 90°. Use Remove to delete a placed prop.</p>

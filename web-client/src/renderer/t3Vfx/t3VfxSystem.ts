@@ -233,7 +233,7 @@ export class T3VfxSystem {
     this.spawnDome(x, z, y, radius * 0.96, 'sanctuary', 5.0);
     this.spawnRingBand(x, z, y, radius * 0.72, 0x62f4ff, false, 0.75);
     this.spawnRingBand(x, z, y, radius * 0.98, 0x7af6ff, false, 0.7);
-    this.spawnFlash(x, z + 0.7, y, 0x7af6ff, 0.18, radius * 0.28, 0.22);
+    this.spawnFlash(x, z + 0.40, y, 0x7af6ff, 0.18, radius * 0.28, 0.22);
   }
 
   spawnWeaverShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -277,18 +277,18 @@ export class T3VfxSystem {
     const len = Math.max(0.01, Math.hypot(dx, dz));
     const nx = dx / len;
     const nz = dz / len;
-    this.spawnMuzzleCone(x + nx * 0.72, z + 1.18, y + nz * 0.72, nx, nz);
-    this.spawnPlateBillboard('vulcanMuzzle', x + nx * 0.85, z + 1.22, y + nz * 0.85, 1.35, 0.35);
-    this.spawnPlateBillboard('vulcanSmoke', x + nx * 1.6, z + 1.55, y + nz * 1.6, 2.2, 1.1, false);
-    this.spawnPlateBillboard('fireBurst', x + nx * (len * 0.55), z + 1.35, y + nz * (len * 0.55), 0.55, 0.4);
-    this.spawnSmokeRibbon(x + nx * 0.7, z + 1.16, y + nz * 0.7, tx, z + 1.55, ty, 2.0);
+    this.spawnMuzzleCone(x + nx * 0.87, z + 1.67, y + nz * 0.87, nx, nz);
+    this.spawnPlateBillboard('vulcanMuzzle', x + nx * 0.90, z + 1.67, y + nz * 0.90, 1.35, 0.35);
+    this.spawnPlateBillboard('vulcanSmoke', x + nx * 1.6, z + 1.82, y + nz * 1.6, 2.2, 1.1, false);
+    this.spawnPlateBillboard('fireBurst', x + nx * (len * 0.55), z + 1.70, y + nz * (len * 0.55), 0.55, 0.4);
+    this.spawnSmokeRibbon(x + nx * 0.87, z + 1.65, y + nz * 0.87, tx, z + 1.82, ty, 2.0);
     for (let i = 0; i < 22; i++) {
       const t = i / 21;
       const curl = Math.sin(t * 11.0) * 0.16;
       this.spawnTrailPuff(
-        x + nx * (0.7 + t * Math.max(1.6, len - 0.4)) + curl,
-        z + 1.12 + t * 0.42 + Math.cos(t * 8.0) * 0.1,
-        y + nz * (0.7 + t * Math.max(1.6, len - 0.4)) - curl,
+        x + nx * (0.87 + t * Math.max(1.6, len - 0.4)) + curl,
+        z + 1.62 + t * 0.28 + Math.cos(t * 8.0) * 0.1,
+        y + nz * (0.87 + t * Math.max(1.6, len - 0.4)) - curl,
         0.58 + t * 0.16,
         2.0,
       );
@@ -314,14 +314,17 @@ export class T3VfxSystem {
     const dx = tx - x;
     const dz = ty - y;
     const len = Math.max(0.01, Math.hypot(dx, dz));
-    const px = (-dz / len) * 0.16;
-    const pz = (dx / len) * 0.16;
-    this.spawnMuzzleCone(x + px, z + 0.72, y + pz, (tx - x) / len, (ty - y) / len);
-    this.spawnMuzzleCone(x - px, z + 0.72, y - pz, (tx - x) / len, (ty - y) / len);
-    this.spawnPlateBillboard('argusMuzzle', x + px, z + 0.72, y + pz, 0.85, 0.28);
-    this.spawnPlateBillboard('argusMuzzle', x - px, z + 0.72, y - pz, 0.85, 0.28);
-    this.spawnTracer(x + px, z + 0.7, y + pz, tx, tz + 0.45, ty, 0xffd27a, 0.12);
-    this.spawnTracer(x - px, z + 0.7, y - pz, tx, tz + 0.45, ty, 0xffc45a, 0.12);
+    const nx = dx / len;
+    const nz = dz / len;
+    const px = (-dz / len) * 0.59;
+    const pz = (dx / len) * 0.59;
+    const fx = 0.49;
+    this.spawnMuzzleCone(x + nx * fx + px, z + 1.09, y + nz * fx + pz, nx, nz);
+    this.spawnMuzzleCone(x + nx * fx - px, z + 1.09, y + nz * fx - pz, nx, nz);
+    this.spawnPlateBillboard('argusMuzzle', x + nx * fx + px, z + 1.09, y + nz * fx + pz, 0.85, 0.28);
+    this.spawnPlateBillboard('argusMuzzle', x + nx * fx - px, z + 1.09, y + nz * fx - pz, 0.85, 0.28);
+    this.spawnTracer(x + nx * fx + px, z + 1.07, y + nz * fx + pz, tx, tz + 0.45, ty, 0xffd27a, 0.12);
+    this.spawnTracer(x + nx * fx - px, z + 1.07, y + nz * fx - pz, tx, tz + 0.45, ty, 0xffc45a, 0.12);
   }
 
   spawnArgusFaraday(x: number, z: number, y: number, radius: number): void {

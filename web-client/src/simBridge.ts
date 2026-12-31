@@ -8,7 +8,7 @@ export interface PropCatalogEntry {
   id: number;
   slug: string;
   name: string;
-  biome: 'cryo' | 'rift';
+  biome: 'cryo' | 'rift' | 'mars' | 'preserve' | 'trench';
   model: string;
   thumb: string;
 }
@@ -20,6 +20,12 @@ export const PROP_CATALOG: PropCatalogEntry[] = [
   { id: 3, slug: 'env_rift_bio_spire', name: 'Bio Spire', biome: 'rift', model: '/assets/models/env_rift_bio_spire.glb', thumb: '/assets/concept/env/env_rift_bio_spire.jpg' },
   { id: 4, slug: 'env_rift_chasm_bridge', name: 'Chasm Bridge', biome: 'rift', model: '/assets/models/env_rift_chasm_bridge.glb', thumb: '/assets/concept/env/env_rift_chasm_bridge.jpg' },
   { id: 5, slug: 'env_rift_chitin_arch', name: 'Chitin Arch', biome: 'rift', model: '/assets/models/env_rift_chitin_arch.glb', thumb: '/assets/concept/env/env_rift_chitin_arch.jpg' },
+  { id: 6, slug: 'env_mars_launch_gantry', name: 'Launch Gantry', biome: 'mars', model: '/assets/models/env_mars_launch_gantry.glb', thumb: '/assets/concept/env/env_mars_launch_gantry.jpg' },
+  { id: 7, slug: 'env_mars_airlock_dome', name: 'Airlock Dome', biome: 'mars', model: '/assets/models/env_mars_airlock_dome.glb', thumb: '/assets/concept/env/env_mars_airlock_dome.jpg' },
+  { id: 8, slug: 'env_preserve_axiom_spire', name: 'Axiom Spire', biome: 'preserve', model: '/assets/models/env_preserve_axiom_spire.glb', thumb: '/assets/concept/env/env_preserve_axiom_spire.jpg' },
+  { id: 9, slug: 'env_preserve_dome_and_gate', name: 'Dome and Gate', biome: 'preserve', model: '/assets/models/env_preserve_dome_and_gate.glb', thumb: '/assets/concept/env/env_preserve_dome_and_gate.jpg' },
+  { id: 10, slug: 'env_trench_chitin_ribs', name: 'Chitin Ribs', biome: 'trench', model: '/assets/models/env_trench_chitin_ribs.glb', thumb: '/assets/concept/env/env_trench_chitin_ribs.jpg' },
+  { id: 11, slug: 'env_trench_spore_pillar', name: 'Spore Pillar', biome: 'trench', model: '/assets/models/env_trench_spore_pillar.glb', thumb: '/assets/concept/env/env_trench_spore_pillar.jpg' },
 ];
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
@@ -76,6 +82,9 @@ export const BuildingKind = {
   AxiomSentinel: 9,
   VanguardBastion: 10,
   XenovirSpine: 11,
+  VanguardSupplyDepot: 12,
+  AxiomSupplyCapacitor: 13,
+  XenovirSupplyNode: 14,
 } as const;
 
 export const TURRET_SHOT_SENTINEL = 209;
@@ -142,13 +151,17 @@ export function isConstructableBuilding(kind: number): boolean {
     kind === BuildingKind.ChrysalisPit ||
     kind === BuildingKind.AxiomSentinel ||
     kind === BuildingKind.VanguardBastion ||
-    kind === BuildingKind.XenovirSpine
+    kind === BuildingKind.XenovirSpine ||
+    kind === BuildingKind.VanguardSupplyDepot ||
+    kind === BuildingKind.AxiomSupplyCapacitor ||
+    kind === BuildingKind.XenovirSupplyNode
   );
 }
 
 export function constructableBuildingsForFaction(faction: number): { kind: number; name: string; alloy: number; flux: number; resonance: number; hotkey?: string }[] {
   if (faction === Faction.Vanguard) {
     return [
+      { kind: BuildingKind.VanguardSupplyDepot, name: 'Supply Depot', alloy: 100, flux: 0, resonance: 0 },
       { kind: BuildingKind.DropArmory, name: 'Drop Armory', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.StriderGantry, name: 'Strider Gantry', alloy: 200, flux: 80, resonance: 40 },
       { kind: BuildingKind.VanguardBastion, name: 'Vanguard Bastion', alloy: 150, flux: 40, resonance: 0, hotkey: 'D' },
@@ -156,12 +169,14 @@ export function constructableBuildingsForFaction(faction: number): { kind: numbe
   }
   if (faction === Faction.Axiom) {
     return [
+      { kind: BuildingKind.AxiomSupplyCapacitor, name: 'Supply Capacitor', alloy: 100, flux: 0, resonance: 0 },
       { kind: BuildingKind.ChassisCompiler, name: 'Chassis Compiler', alloy: 150, flux: 40, resonance: 0 },
       { kind: BuildingKind.SingularityForge, name: 'Singularity Forge', alloy: 200, flux: 80, resonance: 40 },
       { kind: BuildingKind.AxiomSentinel, name: 'Axiom Sentinel', alloy: 125, flux: 55, resonance: 0, hotkey: 'D' },
     ];
   }
   return [
+    { kind: BuildingKind.XenovirSupplyNode, name: 'Supply Node', alloy: 100, flux: 0, resonance: 0 },
     { kind: BuildingKind.GestationPolyp, name: 'Gestation Polyp', alloy: 150, flux: 40, resonance: 0 },
     { kind: BuildingKind.ChrysalisPit, name: 'Chrysalis Pit', alloy: 200, flux: 80, resonance: 40 },
     { kind: BuildingKind.XenovirSpine, name: 'Xenovir Spine', alloy: 110, flux: 35, resonance: 0, hotkey: 'D' },
@@ -185,6 +200,9 @@ export function buildingDisplayName(kind: number, faction: number): string {
   if (kind === BuildingKind.AxiomSentinel) return 'Axiom Sentinel';
   if (kind === BuildingKind.VanguardBastion) return 'Vanguard Bastion';
   if (kind === BuildingKind.XenovirSpine) return 'Xenovir Spine';
+  if (kind === BuildingKind.VanguardSupplyDepot) return 'Vanguard Supply Depot';
+  if (kind === BuildingKind.AxiomSupplyCapacitor) return 'Axiom Supply Capacitor';
+  if (kind === BuildingKind.XenovirSupplyNode) return 'Xenovir Supply Node';
   return 'Building';
 }
 
