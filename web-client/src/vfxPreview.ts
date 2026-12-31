@@ -173,14 +173,25 @@ const vfx = new T12VfxSystem(scene);
 const t3 = new T3VfxSystem(scene);
 const plateTextures = getPlateTextures();
 const loader = new GLTFLoader();
-const cache = new Map<string, THREE.Object3D>();
+const cache = new Map<string, { scene: THREE.Object3D; animations: THREE.AnimationClip[] }>();
+const mixers: THREE.AnimationMixer[] = [];
 
-async function loadModel(path: string): Promise<THREE.Object3D> {
+async function loadModel(path: string): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
   const hit = cache.get(path);
-  if (hit) return SkeletonUtils.clone(hit);
+  if (hit) return { root: SkeletonUtils.clone(hit.scene), animations: hit.animations };
   const gltf = await loader.loadAsync(path);
-  cache.set(path, gltf.scene);
-  return SkeletonUtils.clone(gltf.scene);
+  cache.set(path, { scene: gltf.scene, animations: gltf.animations });
+  return { root: SkeletonUtils.clone(gltf.scene), animations: gltf.animations };
+}
+
+function poseUnit(root: THREE.Object3D, animations: THREE.AnimationClip[], clipName: string, time: number): void {
+  const clip = animations.find((a) => a.name === clipName) ?? animations.find((a) => a.name === 'Idle');
+  if (!clip) return;
+  const mixer = new THREE.AnimationMixer(root);
+  const action = mixer.clipAction(clip);
+  action.play();
+  mixer.setTime(Math.min(time, Math.max(0.01, clip.duration * 0.92)));
+  mixers.push(mixer);
 }
 
 function fitWidth(root: THREE.Object3D, width: number): void {
@@ -193,12 +204,14 @@ function fitWidth(root: THREE.Object3D, width: number): void {
   root.position.y -= fitted.min.y;
 }
 
-async function placeUnit(kind: number, x: number, z: number, yaw: number): Promise<void> {
-  const root = await loadModel(MODEL_PATHS[kind]);
+async function placeUnit(kind: number, x: number, z: number, yaw: number, pose: 'Idle' | 'Attack' = 'Attack', poseTime = 0.28, lift = 0): Promise<void> {
+  const loaded = await loadModel(MODEL_PATHS[kind]);
+  const root = loaded.root;
   fitWidth(root, PREVIEW_WIDTH[kind] ?? 1.6);
+  poseUnit(root, loaded.animations, pose, poseTime);
   const wrap = new THREE.Group();
   wrap.add(root);
-  wrap.position.set(x, 0, z);
+  wrap.position.set(x, lift, z);
   wrap.rotation.y = yaw;
   wrap.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -211,7 +224,7 @@ async function placeUnit(kind: number, x: number, z: number, yaw: number): Promi
 }
 
 async function placeBuilding(key: string, x: number, z: number, yaw: number, width: number): Promise<void> {
-  const root = await loadModel(BUILDING_PATHS[key]);
+  const root = (await loadModel(BUILDING_PATHS[key])).root;
   fitWidth(root, width);
   root.position.x = x;
   root.position.z = z;
@@ -278,7 +291,7 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
   },
   xenovir: {
     fov: 32, cam: [0.0, 5.3, 10.6], look: [0.0, 0.95, 0.05], exposure: 1.08,
-    bloom: [0.28, 0.24, 0.82], bg: 0x0c1018, sun: 0xe4e8f4, fill: 0x9a7cff,
+    bloom: [0.3, 0.26, 0.74], bg: 0x0c1018, sun: 0xe4e8f4, fill: 0x9a7cff,
     sunIntensity: 2.2, fillIntensity: 0.58, hemi: 0.74, grade: [0.0, 1.03, 1.14, -0.08],
   },
   turrets: {
@@ -332,10 +345,10 @@ function applyLook(plate: PlateId): void {
 
 function firePlate(plate: PlateId): void {
   if (plate === 'axiom') {
-    vfx.spawnVectorShot(-3.35, 0.75, 0.0, -1.95, -1.05, 0.0);
-    vfx.spawnGoldOrbitsPublic(-3.35, 0.82, 0.75, 0.92, 1.1);
-    vfx.spawnVectorShot(-1.35, 0.45, 0.0, 0.05, -1.35, 0.0);
-    vfx.spawnGoldOrbitsPublic(-1.35, 0.82, 0.45, 0.92, 1.1);
+    vfx.spawnVectorShot(-3.35, 0.75, 0.95, -1.95, -1.05, 0.0);
+    vfx.spawnGoldOrbitsPublic(-3.35, 1.55, 0.75, 1.12, 1.1);
+    vfx.spawnVectorShot(-1.35, 0.45, 0.9, 0.05, -1.35, 0.0);
+    vfx.spawnGoldOrbitsPublic(-1.35, 1.5, 0.45, 1.12, 1.1);
     vfx.spawnTesseraShot(2.45, 0.05, 0.0, 1.05, -1.35, 0.0);
     vfx.spawnTesseraAura(2.45, 0, 0.05);
   } else if (plate === 'vanguard') {
@@ -378,10 +391,10 @@ function firePlate(plate: PlateId): void {
     vfx.syncStatus(statusBuf, 4, 1, performance.now() / 1000);
     vfx.spawnGoldOrbitsPublic(3.45, 0.72, 0.1, 0.72, 1.0);
   } else if (plate === 'axiom_t3') {
-    t3.spawnObeliskShot(-3.35, 0.15, 0.0, -1.55, -1.35, 0.0);
-    t3.spawnWardenSanctuary(0.05, 0, 0.15, 1.85);
+    t3.spawnObeliskShot(-3.35, 0.15, 0.0, -1.35, -1.55, 0.0);
+    t3.spawnWardenSanctuary(0.05, 0, 0.15, 1.95);
     t3.spawnWeaverShot(3.25, 0.05, 0.0, 4.55, 0.35, 0.0);
-    t3.spawnWeaverEmp(3.25, 0, 0.05, 1.55);
+    t3.spawnWeaverEmp(3.25, 0, 0.05, 1.7);
   } else if (plate === 'vanguard_t3') {
     t3.spawnVulcanShot(-3.35, 0.15, 0.0, -0.35, 1.55);
     t3.spawnVulcanImpact(-0.15, 0, 1.35, 1.35);
@@ -401,46 +414,69 @@ async function stage(plate: PlateId): Promise<void> {
   await plateTextures.load();
   applyLook(plate);
   if (plate === 'axiom') {
-    await placeUnit(UnitKind.VectorDrone, -3.35, 0.75, 0.72);
-    await placeUnit(UnitKind.VectorDrone, -1.35, 0.45, 0.62);
-    await placeUnit(UnitKind.Tessera, 2.45, 0.05, 0.22);
-    await placeUnit(UnitKind.RazorMite, 1.25, 1.05, 0.4);
-    await placeUnit(UnitKind.RazorMite, 3.45, 0.95, -0.4);
-    await placeUnit(UnitKind.RazorMite, 3.55, -0.75, 2.2);
-    await placeUnit(UnitKind.RazorMite, 1.35, -0.85, 1.6);
+    await placeUnit(UnitKind.VectorDrone, -3.35, 0.75, 0.42, 'Attack', 0.38, 0.95);
+    await placeUnit(UnitKind.VectorDrone, -1.35, 0.45, 0.38, 'Attack', 0.38, 0.9);
+    await placeUnit(UnitKind.Tessera, 2.45, 0.05, 0.35, 'Attack', 0.34);
+    await placeUnit(UnitKind.RazorMite, 1.25, 1.05, 0.4, 'Idle', 0.1);
+    await placeUnit(UnitKind.RazorMite, 3.45, 0.95, -0.4, 'Idle', 0.1);
+    await placeUnit(UnitKind.RazorMite, 3.55, -0.75, 2.2, 'Idle', 0.1);
+    await placeUnit(UnitKind.RazorMite, 1.35, -0.85, 1.6, 'Idle', 0.1);
   } else if (plate === 'vanguard') {
-    await placeUnit(UnitKind.Ranger, -3.05, 0.15, 0.42);
-    await placeUnit(UnitKind.Aegis, 0.05, 0.0, 0.72);
-    await placeUnit(UnitKind.Valkyrie, 3.05, 0.05, 0.28);
+    await placeUnit(UnitKind.Ranger, -3.05, 0.15, 0.92, 'Attack', 0.42);
+    await placeUnit(UnitKind.Aegis, 0.05, 0.0, 0.72, 'Attack', 0.36);
+    await placeUnit(UnitKind.Valkyrie, 3.05, 0.05, 0.58, 'Attack', 0.38);
   } else if (plate === 'xenovir') {
-    await placeUnit(UnitKind.NyxLasher, -3.15, 0.15, 0.48);
-    await placeUnit(UnitKind.VesperSlinger, 0.05, 0.25, 0.18);
-    await placeUnit(UnitKind.MawLeviathan, 3.15, 0.05, 0.32);
+    await placeUnit(UnitKind.NyxLasher, -3.15, 0.15, 0.78, 'Attack', 0.42);
+    await placeUnit(UnitKind.VesperSlinger, 0.05, 0.25, 0.12, 'Attack', 0.34);
+    await placeUnit(UnitKind.MawLeviathan, 3.15, 0.05, 0.62, 'Attack', 0.36);
   } else if (plate === 'turrets') {
     await placeBuilding('bastion', -3.35, 0.15, 0.62, 2.95);
     await placeBuilding('sentinel', 0.05, 0.35, 0.18, 2.75);
     await placeBuilding('spine', 3.35, 0.15, -0.12, 2.85);
   } else if (plate === 'status') {
-    await placeUnit(UnitKind.Ranger, -3.45, 0.05, 0.38);
-    await placeUnit(UnitKind.Valkyrie, -1.15, 0.0, 0.18);
-    await placeUnit(UnitKind.Aegis, 1.2, -0.05, 0.12);
-    await placeUnit(UnitKind.VectorDrone, 3.45, 0.1, -0.12);
+    await placeUnit(UnitKind.Ranger, -3.45, 0.05, 0.22, 'Idle', 0.18);
+    await placeUnit(UnitKind.Valkyrie, -1.15, 0.0, 0.08, 'Idle', 0.18);
+    await placeUnit(UnitKind.Aegis, 1.2, -0.05, 0.05, 'Idle', 0.18);
+    await placeUnit(UnitKind.VectorDrone, 3.45, 0.1, -0.08, 'Idle', 0.18, 0.55);
   } else if (plate === 'axiom_t3') {
-    await placeUnit(UnitKind.PrismObelisk, -3.35, 0.15, 0.35);
-    await placeUnit(UnitKind.SanctumWarden, 0.05, 0.15, 0.1);
-    await placeUnit(UnitKind.NaniteWeaver, 3.25, 0.05, 0.25);
+    await placeUnit(UnitKind.PrismObelisk, -3.35, 0.15, 0.55, 'Attack', 0.34);
+    await placeUnit(UnitKind.SanctumWarden, 0.05, 0.15, 0.08, 'Idle', 0.2);
+    await placeUnit(UnitKind.NaniteWeaver, 3.25, 0.05, 0.42, 'Attack', 0.3);
   } else if (plate === 'vanguard_t3') {
-    await placeUnit(UnitKind.Vulcan, -3.35, 0.15, 0.55);
-    await placeUnit(UnitKind.Argus, 3.15, 0.05, 0.2);
+    await placeUnit(UnitKind.Vulcan, -3.35, 0.15, 0.72, 'Attack', 0.34);
+    await placeUnit(UnitKind.Argus, 3.15, 0.05, 0.28, 'Attack', 0.3);
   } else {
-    await placeUnit(UnitKind.UmbraBombard, -3.25, 0.15, 0.45);
-    await placeUnit(UnitKind.VeilCantor, 3.15, 0.05, 0.15);
+    await placeUnit(UnitKind.UmbraBombard, -3.25, 0.15, 0.62, 'Attack', 0.32);
+    await placeUnit(UnitKind.VeilCantor, 3.15, 0.05, 0.18, 'Attack', 0.3);
   }
-  firePlate(plate);
+  if (maskOnly) {
+    vfx.clear();
+    t3.clear();
+    applySilhouetteMask();
+  } else {
+    firePlate(plate);
+  }
+}
+
+function applySilhouetteMask(): void {
+  floor.visible = false;
+  scene.background = new THREE.Color(0x000000);
+  scene.fog = null;
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || mesh === floor) return;
+    mesh.material = white;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  });
 }
 
 const params = new URLSearchParams(window.location.search);
 const plate = (params.get('plate') || 'axiom') as PlateId;
+const maskOnly = params.get('mask') === '1';
+camera.layers.enable(0);
+camera.layers.enable(1);
 
 let last = performance.now();
 let retrigger = 0;
@@ -452,11 +488,19 @@ function frame(now: number): void {
     retrigger = 0;
     vfx.clearTransient();
     t3.clear();
-    firePlate(plate);
+    if (!maskOnly) firePlate(plate);
   }
   vfx.step(dt);
   t3.step(dt);
-  composer.render();
+  if (maskOnly) {
+    renderer.render(scene, camera);
+  } else {
+    // Plasma stays on layer 1 with toneMapped=false so ACES does not wash cyan
+    // to white, while claw trails, Maw rings, and impacts keep scene bloom.
+    camera.layers.enable(0);
+    camera.layers.enable(1);
+    composer.render();
+  }
   requestAnimationFrame(frame);
 }
 
