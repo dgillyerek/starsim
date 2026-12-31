@@ -8,7 +8,7 @@ export interface PropCatalogEntry {
   id: number;
   slug: string;
   name: string;
-  biome: 'cryo' | 'rift';
+  biome: 'cryo' | 'rift' | 'mars' | 'preserve' | 'trench';
   model: string;
   thumb: string;
 }
@@ -20,6 +20,12 @@ export const PROP_CATALOG: PropCatalogEntry[] = [
   { id: 3, slug: 'env_rift_bio_spire', name: 'Bio Spire', biome: 'rift', model: '/assets/models/env_rift_bio_spire.glb', thumb: '/assets/concept/env/env_rift_bio_spire.jpg' },
   { id: 4, slug: 'env_rift_chasm_bridge', name: 'Chasm Bridge', biome: 'rift', model: '/assets/models/env_rift_chasm_bridge.glb', thumb: '/assets/concept/env/env_rift_chasm_bridge.jpg' },
   { id: 5, slug: 'env_rift_chitin_arch', name: 'Chitin Arch', biome: 'rift', model: '/assets/models/env_rift_chitin_arch.glb', thumb: '/assets/concept/env/env_rift_chitin_arch.jpg' },
+  { id: 6, slug: 'env_mars_launch_gantry', name: 'Launch Gantry', biome: 'mars', model: '/assets/models/env_mars_launch_gantry.glb', thumb: '/assets/concept/env/env_mars_launch_gantry.jpg' },
+  { id: 7, slug: 'env_mars_airlock_dome', name: 'Airlock Dome', biome: 'mars', model: '/assets/models/env_mars_airlock_dome.glb', thumb: '/assets/concept/env/env_mars_airlock_dome.jpg' },
+  { id: 8, slug: 'env_preserve_axiom_spire', name: 'Axiom Spire', biome: 'preserve', model: '/assets/models/env_preserve_axiom_spire.glb', thumb: '/assets/concept/env/env_preserve_axiom_spire.jpg' },
+  { id: 9, slug: 'env_preserve_dome_and_gate', name: 'Dome and Gate', biome: 'preserve', model: '/assets/models/env_preserve_dome_and_gate.glb', thumb: '/assets/concept/env/env_preserve_dome_and_gate.jpg' },
+  { id: 10, slug: 'env_trench_chitin_ribs', name: 'Chitin Ribs', biome: 'trench', model: '/assets/models/env_trench_chitin_ribs.glb', thumb: '/assets/concept/env/env_trench_chitin_ribs.jpg' },
+  { id: 11, slug: 'env_trench_spore_pillar', name: 'Spore Pillar', biome: 'trench', model: '/assets/models/env_trench_spore_pillar.glb', thumb: '/assets/concept/env/env_trench_spore_pillar.jpg' },
 ];
 export const ZONE_STRIDE = 6;
 export const LINK_STRIDE = 7;
