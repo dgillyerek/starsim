@@ -327,11 +327,22 @@ export class T3VfxSystem {
     this.spawnBranchingCage(x, z, y, radius, 5.0);
   }
 
-  spawnBombardShot(x: number, y: number, z: number): void {
+  spawnBombardShot(x: number, y: number, z: number, tx = x + 2.4, ty = y + 1.1): void {
     this.spawnFlipbookBurst(x, z + 0.95, y, 0xff6ae8, 4, 0.45, 0.9, true, 'plasma');
-    this.spawnPlateBillboard('bombardPlasma', x + 0.55, z + 1.85, y + 0.35, 1.35, 0.6);
-    this.spawnPlateBillboard('bombardPlasma', x + 1.15, z + 1.45, y + 0.55, 1.15, 0.55);
-    this.spawnPlateBillboard('bombardPlasma', x + 1.75, z + 1.05, y + 0.75, 0.95, 0.5);
+    const dx = tx - x;
+    const dy = ty - y;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const arc = Math.sin(t * Math.PI) * 1.35;
+      this.spawnPlateBillboard(
+        'bombardPlasma',
+        x + dx * t,
+        z + 0.85 + arc,
+        y + dy * t,
+        1.45 - t * 0.35,
+        0.62,
+      );
+    }
   }
 
   spawnBombardImpact(x: number, z: number, y: number, radius: number): void {
@@ -348,14 +359,14 @@ export class T3VfxSystem {
 
   spawnCantorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnFlash(x, z + 1.15, y, 0x7af6e8, 0.24, 1.05, 0.14);
-    this.spawnPlateBillboard('cantorBeam', (x + tx) * 0.5, z + 0.85, (y + ty) * 0.5, 1.8, 0.4);
+    this.spawnPlateBillboard('cantorBeam', (x + tx) * 0.5, z + 0.85, (y + ty) * 0.5, 2.45, 0.4);
     this.spawnTracer(x, z + 1.05, y, tx, tz + 0.45, ty, 0x5ef0dc, 0.16);
     this.spawnRingBand(x, z, y, 0.95, 0xd45aff, false, 0.28);
   }
 
   spawnChoirResonance(x: number, z: number, y: number, radius: number): void {
-    this.spawnChoirRings(x, z, y, radius * 1.28, 5.0);
-    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.48, 1.6);
+    this.spawnChoirRings(x, z, y, radius * 1.55, 5.0);
+    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.85, 1.6);
     this.spawnTendrilSplash(x, z, y, radius * 0.55, false, 5.0);
     this.spawnTendrilTubes(x, z, y, radius * 0.48, false, 5.0);
     this.spawnFlash(x, z + 1.2, y, 0x9af8f0, 0.28, radius * 0.42, 0.32);
