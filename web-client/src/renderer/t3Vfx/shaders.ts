@@ -58,16 +58,16 @@ export function createHexDomeMaterial(fill: THREE.Color, edge: THREE.Color): THR
       void main() {
         vec3 n = normalize(vNormalW);
         float fres = pow(1.0 - abs(dot(n, normalize(vViewDir))), 2.05);
-        vec2 uv = vWorldPos.xz * uScale + vec2(vWorldPos.y * 0.55, -vWorldPos.y * 0.32);
+        vec2 uv = vUv * vec2(10.5, 7.4);
         vec3 hg = hexGrid(uv);
         float edge = smoothstep(0.40, 0.485, hg.z);
         float inner = 1.0 - smoothstep(0.0, 0.40, hg.z);
         float pulse = 0.92 + 0.08 * sin(uTime * 3.4 + vWorldPos.y * 2.0);
         float scan = 0.5 + 0.5 * sin(vWorldPos.y * 9.0 - uTime * 4.2);
-        vec3 col = uFill * (0.06 + fres * 0.38 + inner * 0.03) * pulse;
-        col += uEdge * edge * (1.25 + scan * 0.16);
-        col += vec3(0.42, 0.88, 1.0) * fres * 0.16;
-        float alpha = uOpacity * (0.035 + fres * 0.28 + edge * 0.78);
+        vec3 col = uFill * (0.03 + fres * 0.22 + inner * 0.015) * pulse;
+        col += uEdge * edge * (0.92 + scan * 0.1);
+        col += vec3(0.28, 0.78, 0.95) * fres * 0.18;
+        float alpha = uOpacity * (0.02 + fres * 0.28 + edge * 0.78);
         if (vWorldPos.y < 0.02) alpha *= 0.15;
         gl_FragColor = vec4(col, alpha);
       }
@@ -95,11 +95,12 @@ export function createFaradayDomeMaterial(): THREE.ShaderMaterial {
       void main() {
         vec3 n = normalize(vNormalW);
         float ndv = abs(dot(n, normalize(vViewDir)));
-        float fres = pow(1.0 - ndv, 6.4);
+        float fres = pow(1.0 - ndv, 2.6);
         float pulse = 0.95 + 0.05 * sin(uTime * 4.0);
         vec3 rim = vec3(1.0, 0.416, 0.165);
-        vec3 col = rim * fres * 3.1 * pulse;
-        float alpha = uOpacity * (0.006 + fres * 1.05);
+        float hex = 0.55 + 0.45 * sin(vWorldPos.x * 14.0) * sin(vWorldPos.y * 12.0);
+        vec3 col = rim * (fres * 2.4 + hex * 0.28) * pulse;
+        float alpha = uOpacity * (0.04 + fres * 0.72 + hex * 0.12);
         if (vWorldPos.y < 0.02) alpha *= 0.12;
         gl_FragColor = vec4(col, alpha);
       }
