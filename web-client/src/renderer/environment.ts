@@ -2,6 +2,57 @@ import * as THREE from 'three';
 import { SKYBOX_URL } from './config';
 import { BIOMES, type BiomeDef, type BiomeId } from '../ui/biomes';
 
+export const PLATE_SKY_HFOV = THREE.MathUtils.degToRad(70);
+
+export function plateSkyVerticalFov(aspect: number): number {
+  const safeAspect = Math.max(0.1, aspect);
+  return 2 * Math.atan(Math.tan(PLATE_SKY_HFOV * 0.5) / safeAspect);
+}
+
+export function createPlateSkyMaterial(plate: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    uniforms: {
+      map: { value: plate },
+      uHfov: { value: PLATE_SKY_HFOV },
+      uAspect: { value: 1344 / 756 },
+    },
+    vertexShader: `
+      varying vec3 vViewDir;
+      void main() {
+        vec4 viewPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = viewPos.xyz;
+        gl_Position = projectionMatrix * viewPos;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float uHfov;
+      uniform float uAspect;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 n = normalize(vViewDir);
+        float z = -n.z;
+        vec2 edgeUv = vec2(clamp(n.x * 0.5 + 0.5, 0.0, 1.0), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+        vec3 col = texture2D(map, edgeUv).rgb;
+        if (z > 0.02) {
+          float vfov = 2.0 * atan(tan(uHfov * 0.5) / max(uAspect, 0.1));
+          float ndcX = (n.x / z) / tan(uHfov * 0.5);
+          float ndcY = (n.y / z) / tan(vfov * 0.5);
+          vec2 uv = vec2(ndcX * 0.5 + 0.5, ndcY * 0.5 + 0.5);
+          uv = clamp(uv, 0.0, 1.0);
+          col = texture2D(map, uv).rgb;
+        }
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
 export class EnvironmentManager {
   private readonly scene: THREE.Scene;
   sunLight!: THREE.DirectionalLight;
@@ -15,6 +66,8 @@ export class EnvironmentManager {
   private dustMat!: THREE.PointsMaterial;
   private skyMat!: THREE.MeshBasicMaterial;
   private previewSkyMat: THREE.ShaderMaterial | null = null;
+  private readonly skyCache = new Map<string, THREE.Texture>();
+  private readonly plateCache = new Map<string, THREE.Texture>();
   private basinMistMeshes: THREE.Mesh[] = [];
   gridTerrainMesh: THREE.Mesh | null = null;
   private gridWireframe: THREE.LineSegments | null = null;
@@ -154,7 +207,7 @@ export class EnvironmentManager {
 
 
   private setupSkyDome(): void {
-    // Load real generated twilight ringed-planet equirectangular skybox (2048x1024)
+    // Equirectangular skyboxes are lazy-loaded per biome at the 1024x512 web budget.
     const skyTex = this.loadTrackedTexture(SKYBOX_URL);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     skyTex.wrapS = THREE.RepeatWrapping;
@@ -186,60 +239,58 @@ export class EnvironmentManager {
     if (!this.skyDome) return;
     if (!enabled) {
       this.skyDome.material = this.skyMat;
+      this.skyDome.rotation.y = BIOMES[this.currentBiome].skyYaw;
       this.dustPoints.visible = true;
       for (const mist of this.basinMistMeshes) mist.visible = true;
       return;
     }
     this.dustPoints.visible = false;
     for (const mist of this.basinMistMeshes) mist.visible = false;
-    const plate = this.loadTrackedTexture(biome.plateUrl);
+    const plate = this.loadPlateTexture(biome.plateUrl);
+    if (this.previewSkyMat) this.previewSkyMat.dispose();
+    this.previewSkyMat = createPlateSkyMaterial(plate);
+    this.skyDome.material = this.previewSkyMat;
+    this.skyDome.rotation.set(0, 0, 0);
+  }
+
+  setPlateSkyAspect(aspect: number): void {
+    if (this.previewSkyMat) this.previewSkyMat.uniforms.uAspect.value = aspect;
+  }
+
+  ensurePlateTexture(url: string): Promise<THREE.Texture> {
+    const cached = this.plateCache.get(url);
+    if (cached?.image) return Promise.resolve(cached);
+    return new Promise((resolve) => {
+      new THREE.TextureLoader().load(
+        url,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = false;
+          this.plateCache.set(url, tex);
+          resolve(tex);
+        },
+        undefined,
+        () => resolve(this.loadPlateTexture(url)),
+      );
+    });
+  }
+
+  pinSkyToCamera(camera: THREE.Camera): void {
+    if (this.skyDome) this.skyDome.position.copy(camera.position);
+  }
+
+  private loadPlateTexture(url: string): THREE.Texture {
+    const cached = this.plateCache.get(url);
+    if (cached) return cached;
+    const plate = this.loadTrackedTexture(url);
     plate.colorSpace = THREE.SRGBColorSpace;
     plate.minFilter = THREE.LinearFilter;
     plate.magFilter = THREE.LinearFilter;
-    if (this.previewSkyMat) this.previewSkyMat.dispose();
-    this.previewSkyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        map: { value: plate },
-        uHfov: { value: THREE.MathUtils.degToRad(70) },
-      },
-      vertexShader: `
-        varying vec3 vDir;
-        void main() {
-          vDir = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D map;
-        uniform float uHfov;
-        varying vec3 vDir;
-        void main() {
-          vec3 n = normalize(vDir);
-          // Reconstruct the concept plate from the northern look direction.
-          vec3 fwd = vec3(0.0, 0.0, -1.0);
-          vec3 right = vec3(1.0, 0.0, 0.0);
-          vec3 up = vec3(0.0, 1.0, 0.0);
-          float z = dot(n, fwd);
-          vec3 col = texture2D(map, vec2(0.5 + 0.5 * n.x, 0.55)).rgb;
-          if (z > 0.04) {
-            float aspect = 1344.0 / 756.0;
-            float vfov = 2.0 * atan(tan(uHfov * 0.5) / aspect);
-            float ndcX = (dot(n, right) / z) / tan(uHfov * 0.5);
-            float ndcY = (dot(n, up) / z) / tan(vfov * 0.5);
-            vec2 uv = vec2(ndcX * 0.5 + 0.5, ndcY * 0.5 + 0.5);
-            if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-              col = texture2D(map, uv).rgb;
-            }
-          }
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-    this.skyDome.material = this.previewSkyMat;
-    this.skyDome.rotation.y = 0;
+    plate.generateMipmaps = false;
+    this.plateCache.set(url, plate);
+    return plate;
   }
 
   private applyAtmosphere(biome: BiomeDef): void {
@@ -259,6 +310,19 @@ export class EnvironmentManager {
   }
 
   private loadSkyTexture(url: string): Promise<void> {
+    const apply = (tex: THREE.Texture) => {
+      this.skyMat.map = tex;
+      this.skyMat.needsUpdate = true;
+      if (this.skyDome) {
+        this.skyDome.material = this.skyMat;
+        this.skyDome.rotation.y = BIOMES[this.currentBiome].skyYaw;
+      }
+    };
+    const cached = this.skyCache.get(url);
+    if (cached) {
+      apply(cached);
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       new THREE.TextureLoader().load(
         url,
@@ -268,14 +332,8 @@ export class EnvironmentManager {
           tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.minFilter = THREE.LinearFilter;
           tex.magFilter = THREE.LinearFilter;
-          const prev = this.skyMat.map;
-          this.skyMat.map = tex;
-          this.skyMat.needsUpdate = true;
-          if (prev && prev !== tex) prev.dispose();
-          if (this.skyDome) {
-            this.skyDome.material = this.skyMat;
-            this.skyDome.rotation.y = BIOMES[this.currentBiome].skyYaw;
-          }
+          this.skyCache.set(url, tex);
+          apply(tex);
           resolve();
         },
         undefined,

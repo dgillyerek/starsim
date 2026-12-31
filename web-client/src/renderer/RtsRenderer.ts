@@ -14,7 +14,7 @@ import type {
 } from './types';
 import { VfxTextureCache } from './vfxTextures';
 import { CameraController } from './camera';
-import { EnvironmentManager } from './environment';
+import { EnvironmentManager, plateSkyVerticalFov } from './environment';
 import { AssetLoader } from './assetLoader';
 import { VfxSystem } from './vfxSystem';
 import { ResourceManager } from './resourceVisuals';
@@ -50,6 +50,22 @@ export class RtsRenderer {
   private skyPreview = false;
   private skyPreviewPlate: THREE.Mesh | null = null;
   private shadowFrameCounter = 0;
+  private matchIntro: {
+    active: boolean;
+    holding: boolean;
+    startedAt: number;
+    duration: number;
+    hold: number;
+    fromPos: THREE.Vector3;
+    fromLook: THREE.Vector3;
+    toPos: THREE.Vector3;
+    toLook: THREE.Vector3;
+    fromFov: number;
+    hidden: THREE.Object3D[];
+    clockStarted: boolean;
+    lastTick: number;
+    hitchRun: number;
+  } | null = null;
   readonly lastObstacles: RenderedObstacleInfo[] = [];
 
   get lastRenderedUnits(): Map<number, RenderedUnitInfo> {
@@ -248,23 +264,135 @@ export class RtsRenderer {
       this.scene.fog.density = biome.fogDensity;
     }
     this.scene.background = new THREE.Color(biome.fogColor);
-    this.frameBiomeHorizon(biome.id);
     return this.env.applyBiome(biome.id);
   }
 
-  frameBiomeHorizon(id: BiomeId): void {
-    if (id === 'sector09') {
-      this.cameraCtrl.camPitch = THREE.MathUtils.degToRad(56);
-      this.cameraCtrl.camDist = 28;
-      this.cameraCtrl.camTarget.set(-46, 2.0, 0);
+  restoreGameplayCamera(): void {
+    this.cameraCtrl.setGameplayPose();
+  }
+
+  async startMatchIntro(id: BiomeId): Promise<void> {
+    this.finishMatchIntro();
+    this.cameraCtrl.setGameplayPose();
+    if (id === 'sector09') return;
+    const biome = BIOMES[id] ?? BIOMES.mars;
+    await this.env.ensurePlateTexture(biome.plateUrl);
+    const fromPos = new THREE.Vector3(0, id === 'biobloom' ? 4.2 : 3.4, 0);
+    const fromLook = new THREE.Vector3(0, fromPos.y, -1);
+    const toPos = this.cameraCtrl.gameplayEye();
+    const toLook = new THREE.Vector3(-46, 2.0, 0);
+    const fromFov = THREE.MathUtils.radToDeg(plateSkyVerticalFov(this.camera.aspect));
+    this.env.setSkyPreview(true, biome);
+    this.env.setPlateSkyAspect(this.camera.aspect);
+    this.camera.fov = fromFov;
+    this.camera.near = 0.1;
+    this.camera.updateProjectionMatrix();
+    this.cameraCtrl.lookFrom(fromPos, fromLook);
+    this.env.pinSkyToCamera(this.camera);
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((obj) => {
+      if (obj === this.scene || obj === this.env.skyDome || obj === this.camera) return;
+      if (obj.visible) {
+        obj.visible = false;
+        hidden.push(obj);
+      }
+    });
+    if (this.env.skyDome) this.env.skyDome.visible = true;
+    this.matchIntro = {
+      active: true,
+      holding: true,
+      startedAt: performance.now(),
+      duration: 3,
+      hold: 0.9,
+      fromPos,
+      fromLook,
+      toPos,
+      toLook,
+      fromFov,
+      hidden,
+      clockStarted: false,
+      lastTick: 0,
+      hitchRun: 0,
+    };
+    document.body.classList.add('match-intro');
+  }
+
+  isMatchIntro(): boolean {
+    return Boolean(this.matchIntro?.active);
+  }
+
+  skipMatchIntro(): void {
+    if (!this.matchIntro?.active) return;
+    this.finishMatchIntro();
+  }
+
+  private restoreIntroWorld(intro: { hidden: THREE.Object3D[] }): void {
+    for (const obj of intro.hidden) obj.visible = true;
+    intro.hidden.length = 0;
+  }
+
+  private finishMatchIntro(): void {
+    const intro = this.matchIntro;
+    if (intro) this.restoreIntroWorld(intro);
+    this.matchIntro = null;
+    this.env.setSkyPreview(false, BIOMES[this.env.currentBiome] ?? BIOMES.sector09);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.camera.fov = 38;
+    this.camera.near = 0.5;
+    this.camera.updateProjectionMatrix();
+    document.body.classList.remove('match-intro');
+    this.cameraCtrl.setGameplayPose();
+  }
+
+  private updateMatchIntro(): void {
+    const intro = this.matchIntro;
+    if (!intro?.active) return;
+    const now = performance.now();
+    if (!intro.clockStarted) {
+      intro.clockStarted = true;
+      intro.startedAt = now;
+      intro.lastTick = now;
+      intro.hitchRun = 0;
     } else {
-      // Lower the RTS camera enough that the biome horizon and sky stay in frame.
-      this.cameraCtrl.camPitch = THREE.MathUtils.degToRad(16);
-      this.cameraCtrl.camDist = 36;
-      this.cameraCtrl.camYaw = 0;
-      this.cameraCtrl.camTarget.set(-46, 2.4, 0);
+      const dt = (now - intro.lastTick) / 1000;
+      intro.lastTick = now;
+      // One long present stall should not skip the landmark hold or the ease.
+      // Sustained slow frames still follow the wall clock so the intro ends.
+      if (dt > 1) {
+        intro.hitchRun += 1;
+        if (intro.hitchRun < 2) intro.startedAt += (dt - 1 / 30) * 1000;
+      } else {
+        intro.hitchRun = 0;
+      }
     }
-    this.cameraCtrl.updateCameraTransform();
+    const elapsed = (now - intro.startedAt) / 1000;
+    if (elapsed < intro.hold) {
+      intro.holding = true;
+      this.camera.fov = intro.fromFov;
+      this.camera.updateProjectionMatrix();
+      this.env.setPlateSkyAspect(this.camera.aspect);
+      this.cameraCtrl.lookFrom(intro.fromPos, intro.fromLook);
+      this.env.pinSkyToCamera(this.camera);
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      return;
+    }
+    if (intro.holding) {
+      intro.holding = false;
+      this.restoreIntroWorld(intro);
+      this.env.setSkyPreview(false, BIOMES[this.env.currentBiome] ?? BIOMES.mars);
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.08;
+    }
+    const fadeDur = Math.max(0.001, intro.duration - intro.hold);
+    const u = THREE.MathUtils.clamp((elapsed - intro.hold) / fadeDur, 0, 1);
+    const ease = u * u * (3 - 2 * u);
+    this.camera.fov = THREE.MathUtils.lerp(intro.fromFov, 38, ease);
+    this.camera.updateProjectionMatrix();
+    this.cameraCtrl.lerpLook(intro.fromPos, intro.fromLook, intro.toPos, intro.toLook, ease);
+    this.env.pinSkyToCamera(this.camera);
+    if (elapsed >= intro.duration) this.finishMatchIntro();
   }
 
   enterSkyPreview(id: BiomeId): void {
@@ -380,6 +508,14 @@ export class RtsRenderer {
       return;
     }
 
+    if (this.matchIntro?.active) {
+      this.updateMatchIntro();
+      if (this.matchIntro?.holding) {
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+    }
+
     this.resources.syncResources(resData, resCount, elapsedSec, dt);
     this.buildings.lastUnits = this.units.lastRenderedUnits;
     this.buildings.syncBuildings(bldgData, bldgCount, elapsedSec, dt, selectedBuildingId);
@@ -413,7 +549,7 @@ export class RtsRenderer {
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);
     this.vfx.stepVfx(dt, this.camera.quaternion);
-    this.cameraCtrl.decayScreenShake(dt);
+    if (!this.matchIntro?.active) this.cameraCtrl.decayScreenShake(dt);
 
     this.composer.render();
   }

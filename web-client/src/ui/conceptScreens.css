@@ -64,28 +64,49 @@
   display: none;
 }
 
-.faction-back {
+.faction-frost-panel {
   position: absolute;
-  left: 28px;
-  top: 22px;
-  width: 132px;
-  min-height: 40px;
-  height: 40px;
+  left: 14px;
+  top: 16px;
+  width: 148px;
+  height: 724px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px 12px;
+  box-sizing: border-box;
+  background: rgba(6, 10, 16, 0.28);
+  border: 1px solid rgba(170, 210, 230, 0.22);
+  backdrop-filter: blur(10px) saturate(1.05);
+  -webkit-backdrop-filter: blur(10px) saturate(1.05);
+}
+
+.faction-panel-kicker {
+  display: none;
+}
+
+.faction-back {
+  position: relative;
+  width: 100%;
+  min-height: 32px;
+  height: 32px;
 }
 
 .faction-hero-row,
 .faction-pick-row,
 .biome-pick-row,
 .setup-actions {
-  position: absolute;
+  position: relative;
+  width: 100%;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
 }
 
-.faction-hero-row { left: 18px; top: 64px; width: 168px; flex-direction: column; }
-.faction-pick-row { left: 18px; top: 248px; width: 168px; flex-direction: column; margin: 0; }
-.biome-pick-row { left: 18px; bottom: 18px; width: 460px; }
-.setup-actions { right: 24px; bottom: 24px; }
+.setup-actions {
+  margin-top: auto;
+}
 
 .faction-hero,
 .faction-pick,
@@ -94,47 +115,48 @@
   appearance: none;
   cursor: pointer;
   color: #f3fbff;
-  background: rgba(6, 10, 16, 0.42);
-  border: 1px solid rgba(170, 210, 230, 0.35);
+  background: rgba(6, 10, 16, 0.22);
+  border: 1px solid rgba(170, 210, 230, 0.28);
   font-family: 'StarSim Plate', sans-serif;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .faction-hero,
 .faction-pick {
-  min-height: 48px;
-  padding: 4px 8px;
+  min-height: 36px;
+  padding: 2px 6px;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
-  background: rgba(6, 10, 16, 0.16);
+  gap: 6px;
+  background: rgba(6, 10, 16, 0.18);
 }
 
 .faction-hero span,
 .faction-pick span {
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .biome-pick {
-  min-height: 36px;
-  padding: 4px 6px;
-  flex: 1;
-  background: rgba(6, 10, 16, 0.16);
+  min-height: 28px;
+  padding: 2px 6px;
+  flex: 0 0 auto;
+  background: rgba(6, 10, 16, 0.18);
 }
 
 .biome-pick span,
 .biome-pick small {
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .faction-hero img,
 .faction-pick img {
-  width: 36px;
-  height: 36px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
 }
 
@@ -175,9 +197,39 @@
 }
 
 #menu-deploy {
-  min-width: 168px;
-  min-height: 48px;
-  font-size: 16px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+#main-menu[data-faction-plate='axiom'] .faction-frost-panel {
+  left: 10px;
+  background: rgba(8, 12, 18, 0.34);
+  border-color: rgba(212, 175, 85, 0.38);
+  box-shadow: inset 0 0 18px rgba(70, 220, 255, 0.08);
+}
+
+#main-menu[data-faction-plate='vanguard'] .faction-frost-panel {
+  left: 12px;
+  background: rgba(18, 16, 14, 0.32);
+  border-color: rgba(210, 220, 230, 0.28);
+}
+
+#main-menu[data-faction-plate='xenovir'] .faction-frost-panel {
+  left: 8px;
+  width: 142px;
+  background: rgba(8, 6, 14, 0.3);
+  border-color: rgba(180, 90, 220, 0.32);
+  box-shadow: inset 0 0 16px rgba(80, 230, 210, 0.08);
+}
+
+body.match-intro #hud,
+body.match-intro #hp-layer,
+body.match-intro #selection-box {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .outcome-banner.plate-outcome {

@@ -119,26 +119,31 @@ export class MainMenu {
             <div class="faction-select-stage">
               <img class="faction-select-art" id="faction-select-art" src="${factionSelectPlate(this.playerFaction)}" alt="" />
               <div class="faction-select-ui">
-                <button type="button" class="menu-btn faction-back" data-menu="home">Back</button>
                 <h2>FACTION SELECT</h2>
                 <p class="menu-sub">Choose your faction and the opposing matchup. Existing in-match faction selectors remain available after deploy.</p>
-                <div class="faction-hero-row" id="pick-player" aria-label="Your faction">
-                  ${FACTION_ORDER.map((id) => this.factionHeroHtml(id, 'player')).join('')}
-                </div>
-                <div class="faction-pick-row" id="pick-enemy" aria-label="Opponent faction">
-                  ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'enemy')).join('')}
-                </div>
-                <div class="biome-pick-row" id="pick-biome" aria-label="Biome sky">
-                  ${BIOME_ORDER.map(
-                    (id) => `
-                    <button type="button" class="biome-pick" data-biome="${id}">
-                      <span>${BIOMES[id].label}</span>
-                    </button>`,
-                  ).join('')}
-                </div>
-                <div class="setup-actions">
-                  <button type="button" class="menu-btn" id="menu-deploy">Deploy</button>
-                </div>
+                <aside class="faction-frost-panel">
+                  <button type="button" class="menu-btn faction-back" data-menu="home">Back</button>
+                  <div class="faction-panel-kicker">You</div>
+                  <div class="faction-hero-row" id="pick-player" aria-label="Your faction">
+                    ${FACTION_ORDER.map((id) => this.factionHeroHtml(id, 'player')).join('')}
+                  </div>
+                  <div class="faction-panel-kicker">Opponent</div>
+                  <div class="faction-pick-row" id="pick-enemy" aria-label="Opponent faction">
+                    ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'enemy')).join('')}
+                  </div>
+                  <div class="faction-panel-kicker">Biome</div>
+                  <div class="biome-pick-row" id="pick-biome" aria-label="Biome sky">
+                    ${BIOME_ORDER.map(
+                      (id) => `
+                      <button type="button" class="biome-pick" data-biome="${id}">
+                        <span>${BIOMES[id].label}</span>
+                      </button>`,
+                    ).join('')}
+                  </div>
+                  <div class="setup-actions">
+                    <button type="button" class="menu-btn" id="menu-deploy">Deploy</button>
+                  </div>
+                </aside>
               </div>
             </div>
           </div>

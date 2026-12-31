@@ -184,13 +184,15 @@ async function bootstrap(): Promise<void> {
     hud.setMatchupSelectors(pf, ef);
     await renderer.applyBiome(biome);
     await loadMatchup(pf, ef);
-    renderer.frameBiomeHorizon(biome);
+    renderer.restoreGameplayCamera();
     matchStarted = true;
     paused = false;
-    sim.setPaused(false);
     hud.setPaused(false);
     hudRoot.classList.remove('is-prematch');
     menu.hide();
+    sim.setPaused(true);
+    await renderer.startMatchIntro(biome);
+    sim.setPaused(renderer.isMatchIntro());
   };
 
   const togglePause = () => {
@@ -482,6 +484,18 @@ async function bootstrap(): Promise<void> {
   } else {
     menu.show();
   }
+  const skipIntro = (e: Event) => {
+    if (!renderer.isMatchIntro()) return;
+    renderer.skipMatchIntro();
+    sim.setPaused(paused);
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+  };
+  window.addEventListener('pointerdown', skipIntro, true);
+  window.addEventListener('keydown', skipIntro, true);
+  window.addEventListener('wheel', skipIntro, { capture: true, passive: false });
+
+  let introWasActive = false;
   let prevTime = performance.now();
   let minimapAccum = 1;
   let wasFogOn = false;
@@ -521,7 +535,14 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    input.updateCameraPan(frameDt);
+    if (renderer.isMatchIntro()) {
+      sim.setPaused(true);
+    } else if (introWasActive) {
+      sim.setPaused(paused);
+    }
+    introWasActive = renderer.isMatchIntro();
+
+    if (!renderer.isMatchIntro()) input.updateCameraPan(frameDt);
 
     // Drain events produced asynchronously by the simulation worker
     const eventBatches = sim.drainEvents();
