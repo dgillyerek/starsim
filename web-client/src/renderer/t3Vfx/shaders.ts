@@ -65,9 +65,9 @@ export function createHexDomeMaterial(fill: THREE.Color, edge: THREE.Color): THR
         float pulse = 0.92 + 0.08 * sin(uTime * 3.4 + vWorldPos.y * 2.0);
         float scan = 0.5 + 0.5 * sin(vWorldPos.y * 9.0 - uTime * 4.2);
         vec3 col = uFill * (0.03 + fres * 0.22 + inner * 0.015) * pulse;
-        col += uEdge * edge * (0.92 + scan * 0.1);
-        col += vec3(0.28, 0.78, 0.95) * fres * 0.18;
-        float alpha = uOpacity * (0.02 + fres * 0.28 + edge * 0.78);
+        col += uEdge * edge * (1.15 + scan * 0.12);
+        col += vec3(0.28, 0.82, 1.0) * fres * 0.42;
+        float alpha = uOpacity * (0.015 + fres * 0.38 + edge * 0.62);
         if (vWorldPos.y < 0.02) alpha *= 0.15;
         gl_FragColor = vec4(col, alpha);
       }
@@ -250,12 +250,12 @@ export function createRingBandMaterial(color: THREE.Color, gold: boolean): THREE
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
-        float band = smoothstep(0.07, 0.0, abs(r - 0.8));
-        float glow = exp(-pow((r - 0.8) * 10.0, 2.0));
+        float band = smoothstep(0.045, 0.0, abs(r - 0.82));
+        float glow = exp(-pow((r - 0.82) * 16.0, 2.0));
         float ticks = 0.82 + 0.18 * sin(atan(p.y, p.x) * 18.0 + uTime * 1.4);
-        vec3 gold = vec3(1.0, 0.82, 0.38);
-        vec3 col = mix(uColor, gold, uGold) * (band * 1.4 + glow * 0.7) * ticks;
-        float alpha = uOpacity * (band * 0.95 + glow * 0.45);
+        vec3 gold = vec3(1.0, 0.84, 0.36);
+        vec3 col = mix(uColor, gold, uGold) * (band * 1.7 + glow * 0.45) * ticks;
+        float alpha = uOpacity * (band * 0.98 + glow * 0.28);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -350,12 +350,12 @@ export function createChoirRingMaterial(inner: boolean): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float wave = 0.5 + 0.5 * sin(ang * 9.0 - uTime * 3.4);
-        float band = smoothstep(0.038, 0.0, abs(r - 0.84));
-        float glow = exp(-pow((r - 0.84) * 13.0, 2.0));
+        float band = smoothstep(0.022, 0.0, abs(r - 0.86));
+        float glow = exp(-pow((r - 0.86) * 22.0, 2.0));
         vec3 cyan = vec3(0.35, 0.95, 1.0);
         vec3 mag = vec3(0.95, 0.32, 0.95);
-        vec3 col = mix(mag, cyan, uInner) * (band * 1.35 + glow * 0.65) * (0.7 + wave * 0.4);
-        float alpha = uOpacity * (band * 0.92 + glow * 0.4);
+        vec3 col = mix(mag, cyan, uInner) * (band * 1.55 + glow * 0.35) * (0.7 + wave * 0.4);
+        float alpha = uOpacity * (band * 0.95 + glow * 0.22);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
