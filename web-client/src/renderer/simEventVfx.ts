@@ -82,11 +82,11 @@ export function ingestSimEvents(
           vfx.triggerLight(x, z0 + 0.85, y, 0x52f4ff, 2.6, 0.12);
         } else if (uk === UnitKind.Vulcan) {
           vfx.t3.spawnVulcanShot(x, y, z0, tx, ty);
-          vfx.triggerLight(x, z0 + 1.15, y, 0xffb24a, 3.6, 0.16);
+          vfx.triggerLight(x, z0 + 1.67, y, 0xffb24a, 3.6, 0.16);
           callbacks.addScreenShake(0.04);
         } else if (uk === UnitKind.Argus) {
           vfx.t3.spawnArgusShot(x, y, z0, tx, ty, z1);
-          vfx.triggerLight(x, z0 + 0.85, y, 0xffc45a, 2.6, 0.08);
+          vfx.triggerLight(x, z0 + 1.09, y, 0xffc45a, 2.6, 0.08);
         } else if (uk === UnitKind.NaniteWeaver) {
           vfx.t3.spawnWeaverShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 0.85, y, 0x52f4ff, 2.4, 0.12);
@@ -94,11 +94,11 @@ export function ingestSimEvents(
           vfx.t3.spawnObeliskShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 1.4, y, 0x52f4ff, 3.8, 0.16);
         } else if (uk === UnitKind.SanctumWarden) {
-          vfx.spawnFlashSprite(x, z0 + 0.62, y, 0xdffaff, 0.28, 1.15, 0.11);
+          vfx.spawnFlashSprite(x, z0 + 0.42, y, 0xdffaff, 0.28, 1.15, 0.11);
           vfx.spawnHexRipple(x, z0 + 0.18, y, 0.92, 0x52f4ff, 0.22);
-          vfx.spawnLightningArc(x, z0 + 0.48, y, tx, z1 + 0.5, ty, 0x9af8ff, 0.14);
+          vfx.spawnLightningArc(x, z0 + 0.32, y, tx, z1 + 0.5, ty, 0x9af8ff, 0.14);
           vfx.spawnHexRipple(tx, z1 + 0.16, ty, 0.64, 0x62f4ff, 0.18);
-          vfx.triggerLight(x, z0 + 0.7, y, 0x52f4ff, 2.8, 0.11);
+          vfx.triggerLight(x, z0 + 0.48, y, 0x52f4ff, 2.8, 0.11);
         } else if (uk === UnitKind.VeilCantor) {
           vfx.t3.spawnCantorShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 1.2, y, 0x2df5c8, 2.8, 0.12);
@@ -219,7 +219,7 @@ export function ingestSimEvents(
           vfx.t3.spawnObeliskFocus(x, z0, y);
         } else if (abilityVal === 8) {
           vfx.t3.spawnWardenSanctuary(x, z0, y, rad);
-          vfx.triggerLight(x, z0 + 1.1, y, 0x52f4ff, 5.4, 0.4);
+          vfx.triggerLight(x, z0 + 0.55, y, 0x52f4ff, 5.4, 0.4);
         } else if (abilityVal === 9) {
           vfx.t3.spawnChoirResonance(x, z0, y, rad);
           vfx.triggerLight(x, z0 + 1.2, y, 0xd45aff, 5.0, 0.4);
