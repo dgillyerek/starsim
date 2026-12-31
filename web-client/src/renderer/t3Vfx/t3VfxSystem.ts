@@ -339,14 +339,14 @@ export class T3VfxSystem {
         x + dx * t,
         z + 0.85 + arc,
         y + dy * t,
-        1.45 - t * 0.35,
+        1.95 - t * 0.4,
         0.62,
       );
     }
   }
 
   spawnBombardImpact(x: number, z: number, y: number, radius: number): void {
-    const r = Math.max(1.35, radius * 1.25);
+    const r = Math.max(1.65, radius * 1.45);
     this.spawnTendrilSplash(x, z, y, r * 0.85, true, 1.15);
     this.spawnTendrilTubes(x, z, y, r * 0.72, true, 1.05);
     this.spawnPlateDecal('bombardImpact', x, z, y, r * 1.45, 1.05);
@@ -359,14 +359,14 @@ export class T3VfxSystem {
 
   spawnCantorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnFlash(x, z + 1.15, y, 0x7af6e8, 0.24, 1.05, 0.14);
-    this.spawnPlateBillboard('cantorBeam', (x + tx) * 0.5, z + 0.85, (y + ty) * 0.5, 2.45, 0.4);
+    this.spawnPlateBillboard('cantorBeam', (x + tx) * 0.5, z + 0.85, (y + ty) * 0.5, 3.15, 0.45);
     this.spawnTracer(x, z + 1.05, y, tx, tz + 0.45, ty, 0x5ef0dc, 0.16);
     this.spawnRingBand(x, z, y, 0.95, 0xd45aff, false, 0.28);
   }
 
   spawnChoirResonance(x: number, z: number, y: number, radius: number): void {
-    this.spawnChoirRings(x, z, y, radius * 1.55, 5.0);
-    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.85, 1.6);
+    this.spawnChoirRings(x, z, y, radius * 1.72, 5.0);
+    this.spawnPlateDecal('cantorRings', x, z, y, radius * 2.15, 1.6);
     this.spawnTendrilSplash(x, z, y, radius * 0.55, false, 5.0);
     this.spawnTendrilTubes(x, z, y, radius * 0.48, false, 5.0);
     this.spawnFlash(x, z + 1.2, y, 0x9af8f0, 0.28, radius * 0.42, 0.32);

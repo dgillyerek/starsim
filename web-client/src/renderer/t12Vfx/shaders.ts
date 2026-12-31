@@ -164,8 +164,8 @@ export function createLightningRingMaterial(): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float jag = 0.035 * sin(ang * 18.0 + uTime * 9.0) + 0.02 * sin(ang * 41.0 - uTime * 13.0);
-        float ring = exp(-pow((r - 0.78 - jag) * 18.0, 2.0));
-        float glow = exp(-pow((r - 0.78) * 7.5, 2.0));
+        float ring = exp(-pow((r - 0.78 - jag) * 12.0, 2.0));
+        float glow = exp(-pow((r - 0.78) * 5.4, 2.0));
         float bolts = 0.0;
         for (int i = 0; i < 10; i++) {
           float a = float(i) * 0.628 + 0.2 * sin(uTime * 3.0 + float(i));
@@ -421,9 +421,9 @@ export function createGoldOrbitMaterial(): THREE.ShaderMaterial {
         float lat = abs(vUv.y - 0.5) * 2.0;
         float band = smoothstep(1.0, 0.08, lat);
         float ticks = 0.78 + 0.22 * sin(vUv.x * 40.0 + uTime * 2.2);
-        vec3 col = vec3(1.0, 0.78, 0.28) * band * ticks;
-        col += vec3(1.0, 0.92, 0.55) * band * 0.16;
-        gl_FragColor = vec4(col, uOpacity * band * 0.72);
+        vec3 col = vec3(1.0, 0.82, 0.32) * band * ticks * 1.25;
+        col += vec3(1.0, 0.94, 0.58) * band * 0.28;
+        gl_FragColor = vec4(col, uOpacity * band * 0.92);
       }
     `,
   });
@@ -541,10 +541,10 @@ export function createClawTrailMaterial(): THREE.ShaderMaterial {
         float taper = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.58, vUv.y);
         float core = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 1.15);
         float flicker = 0.88 + 0.12 * sin(uTime * 18.0 + vUv.y * 14.0);
-        vec3 col = mix(vec3(0.08, 0.78, 0.98), vec3(0.42, 0.95, 1.0), core) * flicker;
-        col += vec3(0.28, 0.9, 1.0) * fres * 0.55;
-        col += vec3(0.55, 0.98, 1.0) * core * 0.35;
-        float alpha = uOpacity * taper * (0.55 + core * 0.42 + fres * 0.22);
+        vec3 col = mix(vec3(0.12, 0.86, 1.0), vec3(0.55, 0.98, 1.0), core) * flicker;
+        col += vec3(0.32, 0.94, 1.0) * fres * 0.62;
+        col += vec3(0.62, 1.0, 1.0) * core * 0.42;
+        float alpha = uOpacity * taper * (0.68 + core * 0.48 + fres * 0.24);
         gl_FragColor = vec4(col, alpha);
       }
     `,

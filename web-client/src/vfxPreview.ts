@@ -25,12 +25,12 @@ const BUILDING_PATHS: Record<string, string> = {
 const PREVIEW_WIDTH: Record<number, number> = {
   [UnitKind.Ranger]: 2.05,
   [UnitKind.Aegis]: 2.55,
-  [UnitKind.Valkyrie]: 3.05,
-  [UnitKind.VectorDrone]: 2.15,
-  [UnitKind.Tessera]: 2.45,
+  [UnitKind.Valkyrie]: 2.45,
+  [UnitKind.VectorDrone]: 2.55,
+  [UnitKind.Tessera]: 2.85,
   [UnitKind.RazorMite]: 1.05,
   [UnitKind.NyxLasher]: 2.2,
-  [UnitKind.VesperSlinger]: 2.55,
+  [UnitKind.VesperSlinger]: 1.95,
   [UnitKind.MawLeviathan]: 3.15,
   [UnitKind.Vulcan]: 3.35,
   [UnitKind.Argus]: 2.85,
@@ -285,12 +285,12 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
     sunIntensity: 2.15, fillIntensity: 0.48, hemi: 0.7, grade: [0.01, 1.02, 1.06, 0.12],
   },
   axiom: {
-    fov: 33, cam: [0.0, 6.7, 14.6], look: [0.0, 0.95, 0.0], exposure: 1.06,
-    bloom: [0.34, 0.28, 0.7], bg: 0x12161c, sun: 0xe8f2ff, fill: 0x7eb8ff,
+    fov: 36, cam: [0.0, 9.1, 11.2], look: [0.0, 0.22, 0.0], exposure: 1.06,
+    bloom: [0.32, 0.26, 0.72], bg: 0x12161c, sun: 0xe8f2ff, fill: 0x7eb8ff,
     sunIntensity: 2.05, fillIntensity: 0.52, hemi: 0.72, grade: [0.0, 1.0, 1.08, -0.1],
   },
   xenovir: {
-    fov: 33, cam: [0.0, 6.6, 14.4], look: [0.0, 1.0, 0.0], exposure: 1.06,
+    fov: 36, cam: [0.0, 8.9, 11.0], look: [0.0, 0.28, 0.0], exposure: 1.06,
     bloom: [0.28, 0.24, 0.76], bg: 0x10141a, sun: 0xe4e8f4, fill: 0x9a7cff,
     sunIntensity: 2.0, fillIntensity: 0.5, hemi: 0.68, grade: [0.0, 1.01, 1.1, -0.06],
   },
@@ -300,7 +300,7 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
     sunIntensity: 2.1, fillIntensity: 0.48, hemi: 0.7, grade: [0.01, 1.01, 1.06, 0.08],
   },
   status: {
-    fov: 32, cam: [0.0, 6.3, 13.6], look: [0.0, 1.15, 0.0], exposure: 1.06,
+    fov: 35, cam: [0.0, 8.7, 10.8], look: [0.0, 0.32, 0.0], exposure: 1.06,
     bloom: [0.28, 0.24, 0.76], bg: 0x14181e, sun: 0xf2f6ff, fill: 0x8ec4ff,
     sunIntensity: 2.0, fillIntensity: 0.48, hemi: 0.72, grade: [0.0, 1.0, 1.06, -0.04],
   },
@@ -315,8 +315,8 @@ const PLATE_LOOK: Record<PlateId, PlateLook> = {
     sunIntensity: 2.2, fillIntensity: 0.45, hemi: 0.68, grade: [0.012, 1.03, 1.08, 0.22],
   },
   xenovir_t3: {
-    fov: 33, cam: [0.0, 6.6, 14.6], look: [0.0, 0.95, 0.0], exposure: 1.06,
-    bloom: [0.36, 0.3, 0.66], bg: 0x10141a, sun: 0xe4e8f4, fill: 0xb07cff,
+    fov: 36, cam: [0.0, 8.9, 11.2], look: [0.0, 0.26, 0.0], exposure: 1.06,
+    bloom: [0.34, 0.28, 0.68], bg: 0x10141a, sun: 0xe4e8f4, fill: 0xb07cff,
     sunIntensity: 1.95, fillIntensity: 0.52, hemi: 0.68, grade: [0.0, 1.01, 1.12, -0.02],
   },
 };
@@ -375,16 +375,16 @@ function applyLook(plate: PlateId): void {
 
 function firePlate(plate: PlateId): void {
   if (plate === 'axiom') {
-    const d0 = airAt(168, 292, 1.05);
-    const d1 = airAt(505, 228, 1.1);
-    const t0 = groundAt(978, 418);
-    const i0 = groundAt(400, 592);
-    const i1 = groundAt(608, 428);
-    const i2 = groundAt(792, 498);
+    const d0 = airAt(210, 268, 1.15);
+    const d1 = airAt(530, 214, 1.2);
+    const t0 = groundAt(990, 392);
+    const i0 = groundAt(368, 528);
+    const i1 = groundAt(618, 392);
+    const i2 = groundAt(812, 478);
     vfx.spawnVectorShot(d0.x, d0.y, d0.h, i0.x, i0.y, 0.0);
-    vfx.spawnGoldOrbitsPublic(d0.x, d0.h + 0.42, d0.y, 1.22, 1.1);
+    vfx.spawnGoldOrbitsPublic(d0.x, d0.h + 0.42, d0.y, 1.48, 1.1);
     vfx.spawnVectorShot(d1.x, d1.y, d1.h, i1.x, i1.y, 0.0);
-    vfx.spawnGoldOrbitsPublic(d1.x, d1.h + 0.42, d1.y, 1.22, 1.1);
+    vfx.spawnGoldOrbitsPublic(d1.x, d1.h + 0.42, d1.y, 1.48, 1.1);
     vfx.spawnTesseraShot(t0.x, t0.y, 0.0, i2.x, i2.y, 0.0);
     vfx.spawnTesseraAura(t0.x, 0, t0.y);
   } else if (plate === 'vanguard') {
@@ -400,17 +400,18 @@ function firePlate(plate: PlateId): void {
     vfx.spawnPhalanxPulse(aegis.x, 0.0, aegis.y, 2.15);
     vfx.spawnValkyrieShot(valk.x, valk.y, 0.0, vT.x, vT.y, 0.0);
   } else if (plate === 'xenovir') {
-    const nyx = groundAt(232, 548);
-    const vesper = airAt(672, 292, 1.15);
-    const maw = groundAt(1048, 545);
-    const claw = groundAt(248, 612);
-    const i0 = groundAt(530, 575);
-    const i1 = groundAt(438, 512);
-    const i2 = groundAt(784, 628);
-    const mawT = groundAt(900, 455);
-    const o0 = airAt(455, 360, 0.72);
-    const o1 = airAt(812, 430, 0.78);
-    const o2 = airAt(838, 312, 0.95);
+    const nyx = groundAt(228, 538);
+    const vesper = airAt(668, 248, 1.42);
+    const maw = groundAt(1055, 538);
+    const claw = groundAt(92, 638);
+    const i0 = groundAt(528, 618);
+    const i1 = groundAt(428, 558);
+    const i2 = groundAt(778, 638);
+    const mawT = groundAt(910, 448);
+    const o0 = airAt(468, 348, 0.85);
+    const o1 = airAt(548, 392, 0.72);
+    const o2 = airAt(808, 418, 0.82);
+    const o3 = airAt(842, 308, 1.02);
     vfx.spawnNyxSlash(nyx.x, nyx.y, 0.0, claw.x, claw.y, 0.0);
     vfx.spawnVesperShot(vesper.x, vesper.y, vesper.h);
     vfx.spawnVesperImpact(i0.x, 0, i0.y, 1.05);
@@ -420,10 +421,12 @@ function firePlate(plate: PlateId): void {
     writeProj(0, 11, UnitKind.VesperSlinger, o0.x, o0.h, o0.y, o0.x - 0.2, o0.h - 0.2, o0.y + 0.15);
     writeProj(1, 12, UnitKind.VesperSlinger, o1.x, o1.h, o1.y, o1.x - 0.15, o1.h - 0.2, o1.y + 0.15);
     writeProj(2, 13, UnitKind.VesperSlinger, o2.x, o2.h, o2.y, o2.x - 0.15, o2.h - 0.2, o2.y + 0.15);
-    vfx.syncProjectiles(projBuf, 3, 1);
+    writeProj(3, 14, UnitKind.VesperSlinger, o3.x, o3.h, o3.y, o3.x - 0.15, o3.h - 0.2, o3.y + 0.15);
+    vfx.syncProjectiles(projBuf, 4, 1);
     vfx.spawnPlatePlasmaPublic(o0.x, o0.h, o0.y);
     vfx.spawnPlatePlasmaPublic(o1.x, o1.h, o1.y);
     vfx.spawnPlatePlasmaPublic(o2.x, o2.h, o2.y);
+    vfx.spawnPlatePlasmaPublic(o3.x, o3.h, o3.y);
   } else if (plate === 'turrets') {
     const bastion = groundAt(248, 455);
     const sentinel = groundAt(672, 355);
@@ -457,7 +460,7 @@ function firePlate(plate: PlateId): void {
     writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, aegis.x, aegis.y, 0.52, STATUS_PHALANX, true, 0);
     writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, drone.x, drone.y, 0.4, 0, true, 0);
     vfx.syncStatus(statusBuf, 4, 1, performance.now() / 1000);
-    vfx.spawnGoldOrbitsPublic(drone.x, drone.h, drone.y, 0.98, 1.0);
+    vfx.spawnGoldOrbitsPublic(drone.x, drone.h, drone.y, 1.18, 1.0);
   } else if (plate === 'axiom_t3') {
     const obelisk = groundAt(248, 455);
     const warden = groundAt(672, 455);
@@ -478,17 +481,17 @@ function firePlate(plate: PlateId): void {
     t3.spawnArgusShot(argus.x, argus.y, 0.0, aT.x, aT.y, 0.0);
     t3.spawnArgusFaraday(argus.x, 0, argus.y, 1.65);
   } else if (plate === 'xenovir_t3') {
-    const bombard = groundAt(268, 545);
-    const cantor = groundAt(1048, 455);
-    const i0 = groundAt(605, 410);
-    const i1 = groundAt(518, 555);
-    const cT = groundAt(900, 470);
+    const bombard = groundAt(255, 538);
+    const cantor = groundAt(1060, 448);
+    const i0 = groundAt(508, 292);
+    const i1 = groundAt(428, 528);
+    const cT = groundAt(910, 462);
     t3.spawnBombardShot(bombard.x, bombard.y, 0.0, i0.x, i0.y);
     t3.spawnBombardShot(bombard.x + 0.15, bombard.y + 0.08, 0.0, i1.x, i1.y);
     t3.spawnBombardImpact(i0.x, 0, i0.y, 1.05);
     t3.spawnBombardImpact(i1.x, 0, i1.y, 1.15);
     t3.spawnCantorShot(cantor.x, cantor.y, 0.0, cT.x, cT.y, 0.0);
-    t3.spawnChoirResonance(cantor.x, 0, cantor.y, 2.15);
+    t3.spawnChoirResonance(cantor.x, 0, cantor.y, 2.55);
   }
 }
 
@@ -496,13 +499,13 @@ async function stage(plate: PlateId): Promise<void> {
   await plateTextures.load();
   applyLook(plate);
   if (plate === 'axiom') {
-    const d0 = airAt(168, 292, 1.05);
-    const d1 = airAt(505, 228, 1.1);
-    const t0 = groundAt(978, 418);
-    const i0 = groundAt(400, 592);
-    const i1 = groundAt(608, 428);
-    await placeUnit(UnitKind.VectorDrone, d0.x, d0.y, yawToward(d0.x, d0.y, i0.x, i0.y), 'Attack', 0.42, 1.05);
-    await placeUnit(UnitKind.VectorDrone, d1.x, d1.y, yawToward(d1.x, d1.y, i1.x, i1.y), 'Attack', 0.42, 1.1);
+    const d0 = airAt(210, 268, 1.15);
+    const d1 = airAt(530, 214, 1.2);
+    const t0 = groundAt(990, 392);
+    const i0 = groundAt(368, 528);
+    const i1 = groundAt(618, 392);
+    await placeUnit(UnitKind.VectorDrone, d0.x, d0.y, yawToward(d0.x, d0.y, i0.x, i0.y), 'Attack', 0.42, 1.15);
+    await placeUnit(UnitKind.VectorDrone, d1.x, d1.y, yawToward(d1.x, d1.y, i1.x, i1.y), 'Attack', 0.42, 1.2);
     await placeUnit(UnitKind.Tessera, t0.x, t0.y, -0.35, 'Attack', 0.34);
     const m0 = groundAt(848, 455);
     const m1 = groundAt(1148, 430);
@@ -520,11 +523,11 @@ async function stage(plate: PlateId): Promise<void> {
     await placeUnit(UnitKind.Aegis, aegis.x, aegis.y, 0.85, 'Attack', 0.36);
     await placeUnit(UnitKind.Valkyrie, valk.x, valk.y, 0.7, 'Attack', 0.38);
   } else if (plate === 'xenovir') {
-    const nyx = groundAt(232, 548);
-    const vesper = airAt(672, 292, 1.15);
-    const maw = groundAt(1048, 545);
+    const nyx = groundAt(228, 538);
+    const vesper = airAt(668, 248, 1.42);
+    const maw = groundAt(1055, 538);
     await placeUnit(UnitKind.NyxLasher, nyx.x, nyx.y, 0.55, 'Attack', 0.42);
-    await placeUnit(UnitKind.VesperSlinger, vesper.x, vesper.y, 0.1, 'Attack', 0.34, 1.15);
+    await placeUnit(UnitKind.VesperSlinger, vesper.x, vesper.y, 0.1, 'Attack', 0.34, 1.42);
     await placeUnit(UnitKind.MawLeviathan, maw.x, maw.y, -0.35, 'Attack', 0.36);
   } else if (plate === 'turrets') {
     const bastion = groundAt(248, 455);
@@ -555,8 +558,8 @@ async function stage(plate: PlateId): Promise<void> {
     await placeUnit(UnitKind.Vulcan, vulcan.x, vulcan.y, 0.85, 'Attack', 0.34);
     await placeUnit(UnitKind.Argus, argus.x, argus.y, -0.55, 'Attack', 0.3);
   } else {
-    const bombard = groundAt(268, 545);
-    const cantor = groundAt(1048, 455);
+    const bombard = groundAt(255, 538);
+    const cantor = groundAt(1060, 448);
     await placeUnit(UnitKind.UmbraBombard, bombard.x, bombard.y, 0.7, 'Attack', 0.32);
     await placeUnit(UnitKind.VeilCantor, cantor.x, cantor.y, -0.2, 'Attack', 0.3);
   }

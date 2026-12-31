@@ -163,7 +163,7 @@ export class T12VfxSystem {
   private readonly cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
   private readonly coneGeo = new THREE.ConeGeometry(1, 1, 10, 1, true);
   private readonly planeGeo = new THREE.PlaneGeometry(2, 2);
-  private readonly torusGeo = new THREE.TorusGeometry(1, 0.022, 8, 72);
+  private readonly torusGeo = new THREE.TorusGeometry(1, 0.048, 8, 72);
   private readonly debrisGeo = new THREE.TetrahedronGeometry(0.08, 0);
   private readonly shieldPlateGeo = new THREE.SphereGeometry(1, 40, 28, -1.55, 3.1, 0.12, 2.42);
   private readonly bastionShellGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.26, 8);
@@ -277,8 +277,8 @@ export class T12VfxSystem {
   }
 
   spawnTesseraAura(x: number, z: number, y: number): void {
-    this.spawnLightningRing(x, z, y, 4.35, 1.05);
-    this.spawnGoldOrbits(x, z + 1.15, y, 1.72, 1.1);
+    this.spawnLightningRing(x, z, y, 5.65, 1.05);
+    this.spawnGoldOrbits(x, z + 1.15, y, 1.85, 1.1);
   }
 
   spawnGoldOrbitsPublic(x: number, y: number, z: number, radius: number, life: number): void {
@@ -286,7 +286,7 @@ export class T12VfxSystem {
   }
 
   spawnPlatePlasmaPublic(x: number, y: number, z: number): void {
-    this.spawnPlateBillboard('plasmaCyan', x, y, z, 1.15, 0.8);
+    this.spawnPlateBillboard('plasmaCyan', x, y, z, 1.45, 0.8);
   }
 
   spawnRangerShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -352,7 +352,7 @@ export class T12VfxSystem {
 
   spawnNyxSlash(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnClawTrail(x, z + 0.55, y, tx, tz + 0.2, ty);
-    this.spawnPlateBillboard('clawTrail', x - 0.35, z + 1.05, y + 0.05, 2.85, 0.55);
+    this.spawnPlateBillboard('clawTrail', (x + tx) * 0.5 - 0.15, z + 1.15, (y + ty) * 0.5, 3.55, 0.55);
     this.spawnSparks(tx, tz + 0.28, ty, 0x5efcff, 8);
   }
 
@@ -364,8 +364,8 @@ export class T12VfxSystem {
   spawnVesperImpact(x: number, z: number, y: number, radius: number): void {
     const r = Math.max(1.25, radius * 1.2);
     this.spawnCyanCrack(x, z, y, r * 2.05, 1.05);
-    this.spawnPlateDecal('impactCyan', x, z, y, r * 1.9, 1.05);
-    this.spawnPlateBillboard('impactCyan', x, z + 0.28, y, r * 1.4, 0.7);
+    this.spawnPlateDecal('starburstCyan', x, z, y, r * 2.15, 1.05);
+    this.spawnPlateBillboard('starburstCyan', x, z + 0.28, y, r * 1.55, 0.7);
     this.spawnTendrilSplash(x, z, y, r * 0.32, false, 0.8);
     this.spawnParticleBurst(x, z + 0.28, y, 0x4ad8f0, 8, 0.32, 0.42, true);
     this.spawnMuzzle(x, z + 0.22, y, false, 0.55);
@@ -570,15 +570,15 @@ export class T12VfxSystem {
         rig.shieldMat.uniforms.uOpacity.value = shieldFlashing ? 0.18 + flashFade * 0.42 : 0.24;
       }
       if (rig.phalanx.visible) {
-        rig.phalanx.scale.set(scale * 0.92, scale * 1.58, scale * 0.88);
-        rig.phalanx.position.y = scale * 0.78;
+        rig.phalanx.scale.set(scale * 0.78, scale * 1.92, scale * 0.74);
+        rig.phalanx.position.y = scale * 0.92;
         rig.phalanxMat.uniforms.uTime.value = elapsedSec;
-        rig.phalanxMat.uniforms.uOpacity.value = 0.78;
+        rig.phalanxMat.uniforms.uOpacity.value = 0.86;
       }
       rig.slowPool.visible = slowed;
       rig.tendrils.visible = slowed;
       if (slowed) {
-        rig.slowPool.scale.setScalar(scale * 1.55);
+        rig.slowPool.scale.setScalar(scale * 1.95);
         rig.slowMat.uniforms.uTime.value = elapsedSec;
         rig.slowMat.uniforms.uOpacity.value = 0.85;
         for (const mat of rig.tendrilMats) {
@@ -604,7 +604,7 @@ export class T12VfxSystem {
           mat.uniforms.uTime.value = elapsedSec;
           mat.uniforms.uOpacity.value = 0.9;
         }
-        rig.orbits.scale.setScalar(scale * 0.78);
+        rig.orbits.scale.setScalar(scale * 0.98);
         rig.orbits.rotation.y = elapsedSec * 1.8;
         rig.orbits.rotation.x = 0.55;
       }
@@ -993,6 +993,7 @@ export class T12VfxSystem {
     }
     group.position.set(x, y, z);
     this.addFx(group, life, mats, { spin: 0.35 });
+    this.spawnPlateBillboard('goldOrbit', x, y, z, radius * 2.15, life);
   }
 
   private spawnThruster(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
@@ -1038,10 +1039,10 @@ export class T12VfxSystem {
     const nx = -dz / len;
     const nz = dx / len;
     const pts = [
-      new THREE.Vector3(x0 + nx * 0.28, y0 + 0.55, z0 + nz * 0.28),
-      new THREE.Vector3(x0 - dx * 0.28 - nx * 2.05, y0 + 1.72, z0 - dz * 0.28 - nz * 2.05),
-      new THREE.Vector3(x0 + dx * 0.05 - nx * 2.75, y0 + 0.95, z0 + dz * 0.05 - nz * 2.75),
-      new THREE.Vector3(x0 + dx * 0.52 - nx * 1.85, y0 + 0.28, z0 + dz * 0.52 - nz * 1.85),
+      new THREE.Vector3(x0 + nx * 0.18, y0 + 0.72, z0 + nz * 0.18),
+      new THREE.Vector3(x0 + dx * 0.08 - nx * 1.55, y0 + 1.95, z0 + dz * 0.08 - nz * 1.55),
+      new THREE.Vector3(x0 + dx * 0.28 - nx * 2.55, y0 + 1.25, z0 + dz * 0.28 - nz * 2.55),
+      new THREE.Vector3(x0 + dx * 0.62 - nx * 1.85, y0 + 0.32, z0 + dz * 0.62 - nz * 1.85),
       new THREE.Vector3(x1, y1 + 0.08, z1),
     ];
     const curve = new THREE.CatmullRomCurve3(pts);
