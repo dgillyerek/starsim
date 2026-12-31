@@ -339,6 +339,7 @@ export class T3VfxSystem {
     this.spawnTendrilSplash(x, z, y, r * 0.85, true, 1.15);
     this.spawnTendrilTubes(x, z, y, r * 0.72, true, 1.05);
     this.spawnPlateDecal('bombardImpact', x, z, y, r * 1.45, 1.05);
+    this.spawnPlateDecal('impactCyan', x, z, y, r * 0.85, 0.8);
     this.spawnFlash(x, z + 0.4, y, 0xb01488, 0.06, r * 0.16, 0.12);
     this.spawnFlipbookBurst(x, z + 0.38, y, 0xc01898, 5, 0.55, 1.05, true, 'plasma');
     this.spawnFlipbookBurst(x, z + 0.5, y, 0x2eb8b0, 2, 0.45, 0.72, true, 'plasma');
@@ -353,8 +354,8 @@ export class T3VfxSystem {
   }
 
   spawnChoirResonance(x: number, z: number, y: number, radius: number): void {
-    this.spawnChoirRings(x, z, y, radius * 1.12, 5.0);
-    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.28, 1.6);
+    this.spawnChoirRings(x, z, y, radius * 1.28, 5.0);
+    this.spawnPlateDecal('cantorRings', x, z, y, radius * 1.48, 1.6);
     this.spawnTendrilSplash(x, z, y, radius * 0.55, false, 5.0);
     this.spawnTendrilTubes(x, z, y, radius * 0.48, false, 5.0);
     this.spawnFlash(x, z + 1.2, y, 0x9af8f0, 0.28, radius * 0.42, 0.32);

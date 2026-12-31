@@ -274,8 +274,8 @@ export class T12VfxSystem {
   }
 
   spawnTesseraAura(x: number, z: number, y: number): void {
-    this.spawnLightningRing(x, z, y, 2.55, 1.05);
-    this.spawnGoldOrbits(x, z + 1.15, y, 1.35, 1.1);
+    this.spawnLightningRing(x, z, y, 2.85, 1.05);
+    this.spawnGoldOrbits(x, z + 1.15, y, 1.45, 1.1);
   }
 
   spawnGoldOrbitsPublic(x: number, y: number, z: number, radius: number, life: number): void {
@@ -349,7 +349,7 @@ export class T12VfxSystem {
 
   spawnNyxSlash(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnClawTrail(x, z + 0.55, y, tx, tz + 0.2, ty);
-    this.spawnPlateBillboard('clawTrail', x - 0.55, z + 1.15, y + 0.05, 2.55, 0.55);
+    this.spawnPlateBillboard('clawTrail', x - 0.55, z + 1.15, y + 0.05, 2.15, 0.55);
     this.spawnSparks(tx, tz + 0.28, ty, 0x5efcff, 8);
   }
 
@@ -370,8 +370,8 @@ export class T12VfxSystem {
 
   spawnMawShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnMagentaBeam(x, z + 0.95, y, tx, tz + 0.55, ty, 0.42);
-    this.spawnMagentaRing(x, z, y, 2.15, 0.85);
-    this.spawnPlateDecal('mawRing', x, z, y, 2.65, 0.85);
+    this.spawnMagentaRing(x, z, y, 2.45, 0.85);
+    this.spawnPlateDecal('mawRing', x, z, y, 3.05, 0.85);
     this.spawnPlateBillboard('mawBeam', (x + tx) * 0.5, z + 0.75, (y + ty) * 0.5, 1.15, 0.4);
     this.spawnParticle(x, z + 1.05, y, 0xff4ad4, 0.42, 0.7, 0.35, true);
     this.spawnSparks(tx, tz + 0.5, ty, 0xff4ad4, 10);

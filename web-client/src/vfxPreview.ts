@@ -345,12 +345,12 @@ function applyLook(plate: PlateId): void {
 
 function firePlate(plate: PlateId): void {
   if (plate === 'axiom') {
-    vfx.spawnVectorShot(-3.35, 0.75, 0.95, -1.95, -1.05, 0.0);
-    vfx.spawnGoldOrbitsPublic(-3.35, 1.55, 0.75, 1.12, 1.1);
-    vfx.spawnVectorShot(-1.35, 0.45, 0.9, 0.05, -1.35, 0.0);
-    vfx.spawnGoldOrbitsPublic(-1.35, 1.5, 0.45, 1.12, 1.1);
-    vfx.spawnTesseraShot(2.45, 0.05, 0.0, 1.05, -1.35, 0.0);
-    vfx.spawnTesseraAura(2.45, 0, 0.05);
+    vfx.spawnVectorShot(-3.55, 0.15, 1.28, -3.15, -1.85, 0.0);
+    vfx.spawnGoldOrbitsPublic(-3.55, 1.85, 0.15, 1.18, 1.1);
+    vfx.spawnVectorShot(-1.55, -0.15, 1.18, -0.85, -2.05, 0.0);
+    vfx.spawnGoldOrbitsPublic(-1.55, 1.75, -0.15, 1.18, 1.1);
+    vfx.spawnTesseraShot(2.55, -0.15, 0.0, 1.35, -1.65, 0.0);
+    vfx.spawnTesseraAura(2.55, 0, -0.15);
   } else if (plate === 'vanguard') {
     vfx.spawnRangerShot(-3.05, 0.15, 0.0, -0.75, 0.45, 0.0);
     vfx.spawnDashTrail(-3.65, -0.35, 0.0, -3.05, 0.15, 0.0);
@@ -360,9 +360,9 @@ function firePlate(plate: PlateId): void {
   } else if (plate === 'xenovir') {
     vfx.spawnNyxSlash(-3.15, 0.15, 0.0, -1.15, 0.75, 0.0);
     vfx.spawnVesperShot(0.05, 0.25, 0.0);
-    vfx.spawnVesperImpact(-0.85, 0, 1.05, 1.25);
-    vfx.spawnVesperImpact(0.2, 0, 1.35, 1.25);
-    vfx.spawnVesperImpact(1.25, 0, 0.95, 1.25);
+    vfx.spawnVesperImpact(-0.95, 0, 1.55, 1.25);
+    vfx.spawnVesperImpact(0.15, 0, 1.85, 1.25);
+    vfx.spawnVesperImpact(1.15, 0, 1.45, 1.25);
     vfx.spawnMawShot(3.15, 0.05, 0.0, 4.65, 0.45, 0.0);
     writeProj(0, 11, UnitKind.VesperSlinger, -0.7, 0.85, 0.95, -0.35, 0.45, 1.15);
     writeProj(1, 12, UnitKind.VesperSlinger, 0.15, 1.15, 0.9, 0.05, 0.55, 1.2);
@@ -372,9 +372,9 @@ function firePlate(plate: PlateId): void {
     vfx.spawnPlatePlasmaPublic(0.15, 1.15, 0.9);
     vfx.spawnPlatePlasmaPublic(0.95, 0.75, 0.92);
   } else if (plate === 'turrets') {
-    vfx.spawnBastionShot(-3.35, 0.15, 0.0, -0.75, 2.05);
-    vfx.spawnBastionImpact(-0.75, 0, 2.15, 1.45);
-    vfx.spawnSentinelShot(0.05, 0.35, 0.0, 1.65, 2.35, 0.0);
+    vfx.spawnBastionShot(-3.35, 0.15, 0.0, -1.15, 2.25);
+    vfx.spawnBastionImpact(-1.15, 0, 2.35, 1.45);
+    vfx.spawnSentinelShot(0.05, 0.35, 0.0, 1.85, 2.55, 0.0);
     vfx.spawnSpineShot(3.35, 0.15, 0.0);
     vfx.spawnSpineImpact(2.05, 0, 1.25, 0.85);
     vfx.spawnSpineImpact(3.25, 0, 1.55, 0.85);
@@ -414,9 +414,9 @@ async function stage(plate: PlateId): Promise<void> {
   await plateTextures.load();
   applyLook(plate);
   if (plate === 'axiom') {
-    await placeUnit(UnitKind.VectorDrone, -3.35, 0.75, 0.42, 'Attack', 0.38, 0.95);
-    await placeUnit(UnitKind.VectorDrone, -1.35, 0.45, 0.38, 'Attack', 0.38, 0.9);
-    await placeUnit(UnitKind.Tessera, 2.45, 0.05, 0.35, 'Attack', 0.34);
+    await placeUnit(UnitKind.VectorDrone, -3.55, 0.15, 0.55, 'Attack', 0.42, 1.28);
+    await placeUnit(UnitKind.VectorDrone, -1.55, -0.15, 0.48, 'Attack', 0.42, 1.18);
+    await placeUnit(UnitKind.Tessera, 2.55, -0.15, 0.22, 'Attack', 0.34);
     await placeUnit(UnitKind.RazorMite, 1.25, 1.05, 0.4, 'Idle', 0.1);
     await placeUnit(UnitKind.RazorMite, 3.45, 0.95, -0.4, 'Idle', 0.1);
     await placeUnit(UnitKind.RazorMite, 3.55, -0.75, 2.2, 'Idle', 0.1);

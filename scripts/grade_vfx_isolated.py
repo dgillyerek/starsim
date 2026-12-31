@@ -49,14 +49,20 @@ def vfx_pixels(rgb: np.ndarray) -> np.ndarray:
     y = rgb.mean(axis=2)
     sat = rgb.max(axis=2) - rgb.min(axis=2)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    cyan = (b > r + 10.0) & (g > r + 2.0) & (sat > 26.0) & (y > 48.0)
-    gold = (r > 130.0) & (g > 85.0) & (b < g - 8.0) & (sat > 32.0) & (y > 64.0)
-    orange = (r > 145.0) & (g > 60.0) & (b < 130.0) & (sat > 38.0) & (y > 62.0)
-    magenta = (r > 80.0) & (b > 80.0) & (g + 8.0 < np.maximum(r, b)) & (sat > 28.0) & (y > 46.0)
-    whitehot = (y > 198.0) & (sat > 16.0)
-    crack = (y < 62.0) & (sat > 20.0) & ((b > r + 8.0) | ((r > g + 8.0) & (r > 40.0)))
-    smoke = (sat < 36.0) & (y > 78.0) & (y < 168.0) & (np.abs(r - g) < 16.0) & (np.abs(g - b) < 20.0)
+    cyan = (b > r + 18.0) & (g > r + 6.0) & (sat > 42.0) & (y > 72.0)
+    gold = (r > 150.0) & (g > 100.0) & (b < g - 18.0) & (sat > 48.0) & (y > 88.0)
+    orange = (r > 160.0) & (g > 70.0) & (b < 120.0) & (sat > 50.0) & (y > 80.0)
+    magenta = (r > 100.0) & (b > 100.0) & (g + 16.0 < np.maximum(r, b)) & (sat > 42.0) & (y > 64.0)
+    whitehot = (y > 205.0) & (sat > 18.0)
+    crack = (y > 34.0) & (y < 78.0) & (sat > 50.0) & ((b > r + 22.0) | ((r > g + 16.0) & (r > 70.0)))
+    smoke = (sat < 28.0) & (y > 96.0) & (y < 158.0) & (np.abs(r - g) < 12.0) & (np.abs(g - b) < 14.0) & (y > 110.0)
     return cyan | gold | orange | magenta | whitehot | crack | smoke
+
+
+def strong_vfx(rgb: np.ndarray) -> np.ndarray:
+    y = rgb.mean(axis=2)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    return vfx_pixels(rgb) & (((sat > 70.0) & (y > 120.0)) | (y > 200.0))
 
 
 def plate_unit_mask(plate: np.ndarray) -> np.ndarray:
@@ -75,9 +81,18 @@ def terrain_mask(rgb: np.ndarray) -> np.ndarray:
 
 def effect_layer(rgb: np.ndarray, unit_mask: np.ndarray) -> np.ndarray:
     keep = vfx_pixels(rgb)
-    drop = (~keep) | ((unit_mask | terrain_mask(rgb)) & ~keep)
+    # Unit silhouettes stay masked unless the pixel is a strong emissive effect
+    # such as a shield hex, status arc, or impact core sitting on the body.
+    keep = np.where(unit_mask, strong_vfx(rgb), keep)
+    drop = ~keep
+    drop |= terrain_mask(rgb) & ~strong_vfx(rgb)
     y = rgb.mean(axis=2)
-    drop |= (y < 26.0) & ~keep
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    r, b = rgb[..., 0], rgb[..., 2]
+    # Cool preview floors are dark cyan; keep them out unless a bright effect sits on them.
+    floorish = (y < 52.0) & (sat < 58.0) & (b > r + 8.0)
+    drop |= floorish & ~strong_vfx(rgb)
+    drop |= (y < 30.0) & ~keep
     out = rgb.copy()
     out[drop] = 0
     return out
