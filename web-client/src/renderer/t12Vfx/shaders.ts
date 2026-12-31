@@ -164,8 +164,8 @@ export function createLightningRingMaterial(): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float jag = 0.035 * sin(ang * 18.0 + uTime * 9.0) + 0.02 * sin(ang * 41.0 - uTime * 13.0);
-        float ring = exp(-pow((r - 0.78 - jag) * 22.0, 2.0));
-        float glow = exp(-pow((r - 0.78) * 11.0, 2.0));
+        float ring = exp(-pow((r - 0.78 - jag) * 14.0, 2.0));
+        float glow = exp(-pow((r - 0.78) * 7.5, 2.0));
         float bolts = 0.0;
         for (int i = 0; i < 10; i++) {
           float a = float(i) * 0.628 + 0.2 * sin(uTime * 3.0 + float(i));

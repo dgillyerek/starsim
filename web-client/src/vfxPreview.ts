@@ -195,13 +195,22 @@ function poseUnit(root: THREE.Object3D, animations: THREE.AnimationClip[], clipN
   mixers.push(mixer);
 }
 
+function posedBox(root: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.SkinnedMesh;
+    if (mesh.isSkinnedMesh) mesh.skeleton.update();
+  });
+  return new THREE.Box3().setFromObject(root, true);
+}
+
 function fitWidth(root: THREE.Object3D, width: number): void {
-  const box = new THREE.Box3().setFromObject(root);
+  const box = posedBox(root);
   const size = new THREE.Vector3();
   box.getSize(size);
   const current = Math.max(size.x, size.z, 0.001);
   root.scale.multiplyScalar(width / current);
-  const fitted = new THREE.Box3().setFromObject(root);
+  const fitted = posedBox(root);
   root.position.y -= fitted.min.y;
 }
 
@@ -227,7 +236,7 @@ function clampStep(v: number, limit: number): number {
 
 function boxAnchor(wrap: THREE.Object3D, feet: boolean): { sx: number; sy: number; y: number } {
   wrap.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(wrap);
+  const box = posedBox(wrap);
   const cx = (box.min.x + box.max.x) * 0.5;
   const cy = feet ? box.min.y : (box.min.y + box.max.y) * 0.5;
   const cz = (box.min.z + box.max.z) * 0.5;
@@ -261,32 +270,13 @@ function screenSlope(wrap: THREE.Object3D, feet: boolean): { sxPerX: number; syP
   };
 }
 
-function originAnchor(wrap: THREE.Object3D): { sx: number; sy: number } {
-  wrap.updateMatrixWorld(true);
-  return projectScreen(wrap.position.x, 0, wrap.position.z);
-}
-
-function originSlope(wrap: THREE.Object3D): { sxPerX: number; syPerZ: number } {
-  const base = originAnchor(wrap);
-  wrap.position.x += 0.2;
-  const px = originAnchor(wrap);
-  wrap.position.x -= 0.2;
-  wrap.position.z += 0.2;
-  const pz = originAnchor(wrap);
-  wrap.position.z -= 0.2;
-  return {
-    sxPerX: (px.sx - base.sx) / 0.2 || 40,
-    syPerZ: (pz.sy - base.sy) / 0.2 || 18,
-  };
-}
-
 function alignGround(wrap: THREE.Object3D, sx: number, sy: number): void {
-  for (let i = 0; i < 8; i++) {
-    const cur = originAnchor(wrap);
+  for (let i = 0; i < 10; i++) {
+    const cur = boxAnchor(wrap, true);
     const dx = sx - cur.sx;
     const dy = sy - cur.sy;
     if (Math.abs(dx) < 1.2 && Math.abs(dy) < 1.2) break;
-    const slope = originSlope(wrap);
+    const slope = screenSlope(wrap, true);
     wrap.position.x += clampStep(dx / slope.sxPerX, 2.2);
     wrap.position.z += clampStep(dy / slope.syPerZ, 2.2);
   }
@@ -294,7 +284,7 @@ function alignGround(wrap: THREE.Object3D, sx: number, sy: number): void {
 
 function airAnchor(wrap: THREE.Object3D): { sx: number; sy: number } {
   wrap.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(wrap);
+  const box = posedBox(wrap);
   const cx = (box.min.x + box.max.x) * 0.5;
   const cy = (box.min.y + box.max.y) * 0.5;
   const cz = (box.min.z + box.max.z) * 0.5;
@@ -341,6 +331,7 @@ async function placeUnit(kind: number, x: number, z: number, yaw: number, pose: 
   wrap.add(root);
   wrap.position.set(x, lift, z);
   wrap.rotation.y = yaw;
+  wrap.userData.stageKey = '';
   wrap.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
@@ -355,6 +346,7 @@ async function placeUnit(kind: number, x: number, z: number, yaw: number, pose: 
 async function placeGroundUnit(key: string, kind: number, sx: number, sy: number, yaw: number, pose: 'Idle' | 'Attack' = 'Attack', poseTime = 0.28): Promise<void> {
   const p = groundAt(sx, sy);
   const wrap = await placeUnit(kind, p.x, p.y, yaw, pose, poseTime, 0);
+  wrap.userData.stageKey = key;
   alignGround(wrap, sx, sy);
   remember(key, wrap, false);
 }
@@ -362,6 +354,7 @@ async function placeGroundUnit(key: string, kind: number, sx: number, sy: number
 async function placeAirUnit(key: string, kind: number, sx: number, sy: number, yaw: number, pose: 'Idle' | 'Attack' = 'Attack', poseTime = 0.28, lift = 0.8): Promise<void> {
   const p = airAt(sx, sy, lift);
   const wrap = await placeUnit(kind, p.x, p.y, yaw, pose, poseTime, lift);
+  wrap.userData.stageKey = key;
   alignAir(wrap, sx, sy);
   remember(key, wrap, true);
 }
@@ -377,7 +370,7 @@ interface Placed {
 const placed = new Map<string, Placed>();
 
 function remember(key: string, wrap: THREE.Object3D, air: boolean): void {
-  const anchor = air ? airAnchor(wrap) : projectScreen(wrap.position.x, 0, wrap.position.z);
+  const anchor = air ? airAnchor(wrap) : boxAnchor(wrap, true);
   placed.set(key, {
     x: wrap.position.x,
     z: wrap.position.z,
@@ -385,6 +378,26 @@ function remember(key: string, wrap: THREE.Object3D, air: boolean): void {
     sx: anchor.sx,
     sy: anchor.sy,
   });
+}
+
+function screenBounds(wrap: THREE.Object3D): { x0: number; y0: number; x1: number; y1: number; sx: number; sy: number } {
+  const box = posedBox(wrap);
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const x of [box.min.x, box.max.x]) {
+    for (const y of [box.min.y, box.max.y]) {
+      for (const z of [box.min.z, box.max.z]) {
+        const p = projectScreen(x, y, z);
+        x0 = Math.min(x0, p.sx);
+        y0 = Math.min(y0, p.sy);
+        x1 = Math.max(x1, p.sx);
+        y1 = Math.max(y1, p.sy);
+      }
+    }
+  }
+  return { x0, y0, x1, y1, sx: (x0 + x1) * 0.5, sy: y1 };
 }
 
 function at(key: string): Placed {
@@ -401,6 +414,7 @@ async function placeBuildingAt(key: string, sx: number, sy: number, yaw: number,
   wrap.add(root);
   wrap.position.set(p.x, 0, p.y);
   wrap.rotation.y = yaw;
+  wrap.userData.stageKey = key;
   scene.add(wrap);
   alignGround(wrap, sx, sy);
   remember(key, wrap, false);
@@ -454,42 +468,42 @@ function writeProj(i: number, id: number, kind: number, x: number, y: number, z:
 
 const PLATE_LOOK: Record<PlateId, PlateLook> = {
   vanguard: {
-    fov: 32, cam: [0.05, 7.4, 14.6], look: [0.0, 1.05, 0.1], exposure: 1.1,
+    fov: 33, cam: [0.04, 11.4, 15.8], look: [0.0, 0.18, 0.15], exposure: 1.1,
     bloom: [0.34, 0.28, 0.7], bg: 0x1a1e24, sun: 0xfff1dc, fill: 0x8ec4ff,
     sunIntensity: 2.25, fillIntensity: 0.52, hemi: 0.8, grade: [0.01, 1.03, 1.05, 0.1],
   },
   axiom: {
-    fov: 33, cam: [0.0, 8.6, 13.8], look: [0.0, 0.72, 0.0], exposure: 1.08,
+    fov: 34, cam: [0.0, 12.4, 15.4], look: [0.0, 0.08, 0.0], exposure: 1.08,
     bloom: [0.32, 0.26, 0.72], bg: 0x12161c, sun: 0xe8f2ff, fill: 0x7eb8ff,
     sunIntensity: 2.2, fillIntensity: 0.55, hemi: 0.82, grade: [0.01, 1.02, 1.05, -0.04],
   },
   xenovir: {
-    fov: 33, cam: [0.0, 7.8, 14.2], look: [0.0, 0.95, 0.05], exposure: 1.08,
+    fov: 34, cam: [0.0, 11.8, 15.8], look: [0.0, 0.12, 0.08], exposure: 1.08,
     bloom: [0.3, 0.24, 0.74], bg: 0x10141a, sun: 0xe4e8f4, fill: 0x9a7cff,
     sunIntensity: 2.15, fillIntensity: 0.54, hemi: 0.78, grade: [0.01, 1.02, 1.07, -0.02],
   },
   turrets: {
-    fov: 32, cam: [0.0, 7.6, 14.4], look: [0.0, 0.98, 0.08], exposure: 1.08,
+    fov: 33, cam: [0.0, 11.6, 15.6], look: [0.0, 0.14, 0.1], exposure: 1.08,
     bloom: [0.34, 0.28, 0.7], bg: 0x14181e, sun: 0xfff1dc, fill: 0x8ec4ff,
     sunIntensity: 2.2, fillIntensity: 0.52, hemi: 0.8, grade: [0.01, 1.03, 1.05, 0.08],
   },
   status: {
-    fov: 31, cam: [0.0, 6.6, 15.4], look: [0.0, 1.22, 0.0], exposure: 1.08,
+    fov: 32, cam: [0.0, 11.2, 16.2], look: [0.0, 0.16, 0.1], exposure: 1.08,
     bloom: [0.3, 0.24, 0.74], bg: 0x14181e, sun: 0xf2f6ff, fill: 0x8ec4ff,
     sunIntensity: 2.15, fillIntensity: 0.52, hemi: 0.82, grade: [0.01, 1.02, 1.05, -0.02],
   },
   axiom_t3: {
-    fov: 32, cam: [0.0, 7.8, 14.4], look: [0.0, 0.92, 0.0], exposure: 1.08,
+    fov: 33, cam: [0.0, 11.8, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.08,
     bloom: [0.34, 0.28, 0.68], bg: 0x12161c, sun: 0xe8f2ff, fill: 0x7eb8ff,
     sunIntensity: 2.2, fillIntensity: 0.55, hemi: 0.82, grade: [0.01, 1.02, 1.05, -0.06],
   },
   vanguard_t3: {
-    fov: 32, cam: [0.05, 7.5, 14.8], look: [0.0, 1.02, 0.05], exposure: 1.1,
+    fov: 33, cam: [0.04, 11.4, 16.0], look: [0.0, 0.16, 0.08], exposure: 1.1,
     bloom: [0.36, 0.3, 0.66], bg: 0x1a1814, sun: 0xffe2c0, fill: 0xffc48a,
     sunIntensity: 2.3, fillIntensity: 0.5, hemi: 0.76, grade: [0.012, 1.04, 1.07, 0.16],
   },
   xenovir_t3: {
-    fov: 33, cam: [0.0, 7.9, 14.2], look: [0.0, 0.95, 0.0], exposure: 1.08,
+    fov: 34, cam: [0.0, 11.6, 15.8], look: [0.0, 0.12, 0.0], exposure: 1.08,
     bloom: [0.34, 0.28, 0.68], bg: 0x10141a, sun: 0xe4e8f4, fill: 0xb07cff,
     sunIntensity: 2.1, fillIntensity: 0.54, hemi: 0.78, grade: [0.01, 1.02, 1.08, 0.0],
   },
@@ -508,14 +522,14 @@ const PLATE_SCALE: Record<PlateId, number> = {
 
 const KIND_SCALE: Partial<Record<PlateId, Partial<Record<number, number>>>> = {
   axiom: {
-    [UnitKind.VectorDrone]: 1.42,
-    [UnitKind.Tessera]: 1.16,
-    [UnitKind.RazorMite]: 1.22,
+    [UnitKind.VectorDrone]: 1.28,
+    [UnitKind.Tessera]: 0.78,
+    [UnitKind.RazorMite]: 1.08,
   },
   xenovir: {
-    [UnitKind.NyxLasher]: 1.38,
-    [UnitKind.VesperSlinger]: 1.48,
-    [UnitKind.MawLeviathan]: 1.36,
+    [UnitKind.NyxLasher]: 1.52,
+    [UnitKind.VesperSlinger]: 1.28,
+    [UnitKind.MawLeviathan]: 1.48,
   },
   vanguard: {
     [UnitKind.Ranger]: 1.14,
@@ -523,10 +537,10 @@ const KIND_SCALE: Partial<Record<PlateId, Partial<Record<number, number>>>> = {
     [UnitKind.Valkyrie]: 1.14,
   },
   status: {
-    [UnitKind.Ranger]: 1.16,
-    [UnitKind.Valkyrie]: 1.34,
-    [UnitKind.Aegis]: 1.26,
-    [UnitKind.VectorDrone]: 1.48,
+    [UnitKind.Ranger]: 1.08,
+    [UnitKind.Valkyrie]: 1.22,
+    [UnitKind.Aegis]: 1.18,
+    [UnitKind.VectorDrone]: 1.62,
   },
   axiom_t3: {
     [UnitKind.PrismObelisk]: 1.06,
@@ -534,8 +548,8 @@ const KIND_SCALE: Partial<Record<PlateId, Partial<Record<number, number>>>> = {
     [UnitKind.NaniteWeaver]: 1.12,
   },
   xenovir_t3: {
-    [UnitKind.UmbraBombard]: 1.36,
-    [UnitKind.VeilCantor]: 1.28,
+    [UnitKind.UmbraBombard]: 1.48,
+    [UnitKind.VeilCantor]: 1.22,
   },
   vanguard_t3: {
     [UnitKind.Vulcan]: 1.12,
@@ -563,89 +577,89 @@ interface PlateStage {
 const PLATE_STAGE: Record<PlateId, PlateStage> = {
   axiom: {
     actors: [
-      { key: 'd0', kind: UnitKind.VectorDrone, sx: 228, sy: 318, yaw: 0.58, pose: 'Attack', poseTime: 0.42, air: true, lift: 0.92 },
-      { key: 'd1', kind: UnitKind.VectorDrone, sx: 492, sy: 228, yaw: 0.68, pose: 'Attack', poseTime: 0.42, air: true, lift: 0.98 },
-      { key: 'tessera', kind: UnitKind.Tessera, sx: 1008, sy: 432, yaw: -0.12, pose: 'Attack', poseTime: 0.34 },
-      { key: 'mite0', kind: UnitKind.RazorMite, sx: 792, sy: 312, yaw: 0.42, pose: 'Idle', poseTime: 0.1 },
+      { key: 'd0', kind: UnitKind.VectorDrone, sx: 248, sy: 318, yaw: 0.58, pose: 'Attack', poseTime: 0.42, air: true, lift: 0.92 },
+      { key: 'd1', kind: UnitKind.VectorDrone, sx: 502, sy: 222, yaw: 0.68, pose: 'Attack', poseTime: 0.42, air: true, lift: 0.98 },
+      { key: 'tessera', kind: UnitKind.Tessera, sx: 1022, sy: 428, yaw: -0.12, pose: 'Attack', poseTime: 0.34 },
+      { key: 'mite0', kind: UnitKind.RazorMite, sx: 792, sy: 292, yaw: 0.42, pose: 'Idle', poseTime: 0.1 },
       { key: 'mite1', kind: UnitKind.RazorMite, sx: 1236, sy: 342, yaw: -0.38, pose: 'Idle', poseTime: 0.1 },
       { key: 'mite2', kind: UnitKind.RazorMite, sx: 1082, sy: 502, yaw: 2.05, pose: 'Idle', poseTime: 0.1 },
       { key: 'mite3', kind: UnitKind.RazorMite, sx: 882, sy: 282, yaw: 1.48, pose: 'Idle', poseTime: 0.1 },
     ],
-    targets: { i0: [472, 602], i1: [632, 442], i2: [792, 432] },
+    targets: { i0: [413, 576], i1: [604, 425], i2: [798, 418] },
   },
   vanguard: {
     actors: [
-      { key: 'ranger', kind: UnitKind.Ranger, sx: 208, sy: 528, yaw: 1.12, pose: 'Attack', poseTime: 0.42 },
-      { key: 'aegis', kind: UnitKind.Aegis, sx: 652, sy: 598, yaw: 1.02, pose: 'Attack', poseTime: 0.36 },
-      { key: 'valk', kind: UnitKind.Valkyrie, sx: 1088, sy: 538, yaw: 0.92, pose: 'Attack', poseTime: 0.38 },
+      { key: 'ranger', kind: UnitKind.Ranger, sx: 248, sy: 548, yaw: 1.12, pose: 'Attack', poseTime: 0.42 },
+      { key: 'aegis', kind: UnitKind.Aegis, sx: 648, sy: 612, yaw: 1.02, pose: 'Attack', poseTime: 0.36 },
+      { key: 'valk', kind: UnitKind.Valkyrie, sx: 1092, sy: 548, yaw: 0.92, pose: 'Attack', poseTime: 0.38 },
     ],
-    targets: { rT: [392, 408], aT: [868, 428], vT: [1288, 278] },
+    targets: { rT: [408, 421], aT: [859, 433], vT: [1222, 322] },
   },
   xenovir: {
     actors: [
-      { key: 'nyx', kind: UnitKind.NyxLasher, sx: 268, sy: 528, yaw: 0.78, pose: 'Attack', poseTime: 0.42 },
+      { key: 'nyx', kind: UnitKind.NyxLasher, sx: 278, sy: 532, yaw: 0.78, pose: 'Attack', poseTime: 0.42 },
       { key: 'vesper', kind: UnitKind.VesperSlinger, sx: 672, sy: 248, yaw: 0.04, pose: 'Attack', poseTime: 0.34, air: true, lift: 1.55 },
-      { key: 'maw', kind: UnitKind.MawLeviathan, sx: 1084, sy: 538, yaw: -0.48, pose: 'Attack', poseTime: 0.36 },
+      { key: 'maw', kind: UnitKind.MawLeviathan, sx: 1096, sy: 542, yaw: -0.48, pose: 'Attack', poseTime: 0.36 },
     ],
     targets: {
-      claw: [342, 628],
-      i0: [522, 502],
-      i1: [562, 638],
-      i2: [782, 652],
-      mawT: [902, 502],
-      o0: [538, 428],
-      o1: [548, 278],
-      o2: [792, 248],
-      o3: [832, 332],
+      claw: [248, 638],
+      i0: [518, 498],
+      i1: [538, 638],
+      i2: [778, 638],
+      mawT: [858, 498],
+      o0: [437, 207],
+      o1: [553, 263],
+      o2: [813, 436],
+      o3: [839, 310],
     },
   },
   turrets: {
     actors: [
-      { key: 'bastion', building: 'bastion', width: 3.35, sx: 278, sy: 538, yaw: 0.82 },
-      { key: 'sentinel', building: 'sentinel', width: 3.15, sx: 678, sy: 518, yaw: 0.08 },
-      { key: 'spine', building: 'spine', width: 3.25, sx: 1102, sy: 508, yaw: -0.28 },
+      { key: 'bastion', building: 'bastion', width: 3.35, sx: 278, sy: 548, yaw: 0.82 },
+      { key: 'sentinel', building: 'sentinel', width: 3.15, sx: 678, sy: 528, yaw: 0.08 },
+      { key: 'spine', building: 'spine', width: 3.25, sx: 1102, sy: 518, yaw: -0.28 },
     ],
     targets: {
-      bT: [528, 602],
+      bT: [494, 577],
       sT: [868, 642],
-      p0: [972, 498],
-      p1: [1072, 568],
-      shell0: [468, 328],
-      shell1: [528, 372],
-      blob0: [1048, 232],
+      p0: [923, 496],
+      p1: [1031, 554],
+      shell0: [425, 346],
+      shell1: [468, 328],
+      blob0: [1095, 217],
       blob1: [1008, 298],
     },
   },
   status: {
     actors: [
-      { key: 'ranger', kind: UnitKind.Ranger, sx: 182, sy: 578, yaw: 0.18, pose: 'Idle', poseTime: 0.18 },
-      { key: 'valk', kind: UnitKind.Valkyrie, sx: 498, sy: 618, yaw: 0.08, pose: 'Idle', poseTime: 0.18 },
-      { key: 'aegis', kind: UnitKind.Aegis, sx: 832, sy: 578, yaw: 0.04, pose: 'Idle', poseTime: 0.18 },
-      { key: 'drone', kind: UnitKind.VectorDrone, sx: 1142, sy: 358, yaw: 0.92, pose: 'Idle', poseTime: 0.18, air: true, lift: 1.12 },
+      { key: 'ranger', kind: UnitKind.Ranger, sx: 180, sy: 580, yaw: 0.18, pose: 'Idle', poseTime: 0.18 },
+      { key: 'valk', kind: UnitKind.Valkyrie, sx: 490, sy: 620, yaw: 0.08, pose: 'Idle', poseTime: 0.18 },
+      { key: 'aegis', kind: UnitKind.Aegis, sx: 828, sy: 580, yaw: 0.04, pose: 'Idle', poseTime: 0.18 },
+      { key: 'drone', kind: UnitKind.VectorDrone, sx: 1140, sy: 358, yaw: 0.92, pose: 'Idle', poseTime: 0.18, air: true, lift: 1.12 },
     ],
     targets: {},
   },
   axiom_t3: {
     actors: [
-      { key: 'obelisk', kind: UnitKind.PrismObelisk, sx: 198, sy: 472, yaw: 0.38, pose: 'Attack', poseTime: 0.34 },
-      { key: 'warden', kind: UnitKind.SanctumWarden, sx: 678, sy: 502, yaw: 0.02, pose: 'Idle', poseTime: 0.2 },
-      { key: 'weaver', kind: UnitKind.NaniteWeaver, sx: 1104, sy: 542, yaw: 0.22, pose: 'Attack', poseTime: 0.3 },
+      { key: 'obelisk', kind: UnitKind.PrismObelisk, sx: 198, sy: 492, yaw: 0.38, pose: 'Attack', poseTime: 0.34 },
+      { key: 'warden', kind: UnitKind.SanctumWarden, sx: 672, sy: 512, yaw: 0.02, pose: 'Idle', poseTime: 0.2 },
+      { key: 'weaver', kind: UnitKind.NaniteWeaver, sx: 1104, sy: 548, yaw: 0.22, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { oT: [402, 602], wT: [978, 482] },
+    targets: { oT: [325, 620], wT: [969, 442] },
   },
   vanguard_t3: {
     actors: [
-      { key: 'vulcan', kind: UnitKind.Vulcan, sx: 278, sy: 558, yaw: 0.98, pose: 'Attack', poseTime: 0.34 },
-      { key: 'argus', kind: UnitKind.Argus, sx: 1082, sy: 558, yaw: -0.55, pose: 'Attack', poseTime: 0.3 },
+      { key: 'vulcan', kind: UnitKind.Vulcan, sx: 278, sy: 568, yaw: 0.98, pose: 'Attack', poseTime: 0.34 },
+      { key: 'argus', kind: UnitKind.Argus, sx: 1082, sy: 568, yaw: -0.55, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { vT: [648, 528], aT: [862, 402] },
+    targets: { vT: [652, 496], aT: [1031, 383] },
   },
   xenovir_t3: {
     actors: [
-      { key: 'bombard', kind: UnitKind.UmbraBombard, sx: 272, sy: 538, yaw: 0.88, pose: 'Attack', poseTime: 0.32 },
-      { key: 'cantor', kind: UnitKind.VeilCantor, sx: 1048, sy: 508, yaw: -0.18, pose: 'Attack', poseTime: 0.3 },
+      { key: 'bombard', kind: UnitKind.UmbraBombard, sx: 278, sy: 542, yaw: 0.88, pose: 'Attack', poseTime: 0.32 },
+      { key: 'cantor', kind: UnitKind.VeilCantor, sx: 1042, sy: 538, yaw: -0.18, pose: 'Attack', poseTime: 0.3 },
     ],
-    targets: { i0: [642, 432], i1: [552, 598], cT: [862, 402] },
+    targets: { i0: [605, 408], i1: [514, 557], cT: [798, 398] },
   },
 };
 
@@ -686,10 +700,6 @@ function airAt(sx: number, sy: number, height: number): { x: number; y: number; 
   return { x: p.x, y: p.z, h: height };
 }
 
-function yawToward(ax: number, ay: number, bx: number, by: number): number {
-  return Math.atan2(bx - ax, by - ay);
-}
-
 function applyLook(plate: PlateId): void {
   const look = PLATE_LOOK[plate];
   camera.fov = look.fov;
@@ -723,9 +733,9 @@ function firePlate(plate: PlateId): void {
     const i1 = tgt('i1');
     const i2 = tgt('i2');
     vfx.spawnVectorShot(d0.x, d0.z, d0.h, i0.x, i0.y, 0.0);
-    vfx.spawnGoldOrbitsPublic(d0.x, d0.h + 0.18, d0.z, 1.35, 1.1);
+    vfx.spawnGoldOrbitsPublic(d0.x, d0.h + 0.18, d0.z, 1.55, 1.1);
     vfx.spawnVectorShot(d1.x, d1.z, d1.h, i1.x, i1.y, 0.0);
-    vfx.spawnGoldOrbitsPublic(d1.x, d1.h + 0.18, d1.z, 1.35, 1.1);
+    vfx.spawnGoldOrbitsPublic(d1.x, d1.h + 0.18, d1.z, 1.55, 1.1);
     vfx.spawnTesseraShot(t0.x, t0.z, 0.0, i2.x, i2.y, 0.0);
     vfx.spawnTesseraAura(t0.x, 0, t0.z);
   } else if (plate === 'vanguard') {
@@ -754,11 +764,13 @@ function firePlate(plate: PlateId): void {
     const o2 = tgtAir('o2', 1.05);
     const o3 = tgtAir('o3', 0.88);
     vfx.spawnNyxSlash(nyx.x, nyx.z, 0.0, claw.x, claw.y, 0.0);
+    vfx.spawnPlateBillboardPublic('clawTrail', (nyx.x + claw.x) * 0.5 - 0.2, 1.05, (nyx.z + claw.y) * 0.5, 4.6, 0.7);
     vfx.spawnVesperShot(vesper.x, vesper.z, vesper.h);
-    vfx.spawnVesperImpact(i0.x, 0, i0.y, 1.05);
-    vfx.spawnVesperImpact(i1.x, 0, i1.y, 0.95);
-    vfx.spawnVesperImpact(i2.x, 0, i2.y, 1.05);
+    vfx.spawnVesperImpact(i0.x, 0, i0.y, 1.35);
+    vfx.spawnVesperImpact(i1.x, 0, i1.y, 1.25);
+    vfx.spawnVesperImpact(i2.x, 0, i2.y, 1.35);
     vfx.spawnMawShot(maw.x, maw.z, 0.0, mawT.x, mawT.y, 0.0);
+    vfx.spawnPlateDecalPublic('mawRing', maw.x, maw.z, 0, 4.35, 1.0);
     writeProj(0, 11, UnitKind.VesperSlinger, o0.x, o0.h, o0.y, o0.x - 0.2, o0.h - 0.2, o0.y + 0.15);
     writeProj(1, 12, UnitKind.VesperSlinger, o1.x, o1.h, o1.y, o1.x - 0.15, o1.h - 0.2, o1.y + 0.15);
     writeProj(2, 13, UnitKind.VesperSlinger, o2.x, o2.h, o2.y, o2.x - 0.15, o2.h - 0.2, o2.y + 0.15);
@@ -796,12 +808,12 @@ function firePlate(plate: PlateId): void {
     const valk = at('valk');
     const aegis = at('aegis');
     const drone = at('drone');
-    writeStatusUnit(statusBuf, 0, 1, UnitKind.Ranger, ranger.x, ranger.z, 0.48, 0, true, 0);
-    writeStatusUnit(statusBuf, 1, 2, UnitKind.Valkyrie, valk.x, valk.z, 0.70, STATUS_SLOW | STATUS_DOT, false, 0);
-    writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, aegis.x, aegis.z, 0.78, STATUS_PHALANX, true, 0);
-    writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, drone.x, drone.z, 0.52, 0, true, 0);
+    writeStatusUnit(statusBuf, 0, 1, UnitKind.Ranger, ranger.x, ranger.z, 0.62, 0, true, 0);
+    writeStatusUnit(statusBuf, 1, 2, UnitKind.Valkyrie, valk.x, valk.z, 0.82, STATUS_SLOW | STATUS_DOT, false, 0);
+    writeStatusUnit(statusBuf, 2, 3, UnitKind.Aegis, aegis.x, aegis.z, 0.92, STATUS_PHALANX, true, 0);
+    writeStatusUnit(statusBuf, 3, 4, UnitKind.VectorDrone, drone.x, drone.z, 0.62, 0, true, 0);
     vfx.syncStatus(statusBuf, 4, 1, performance.now() / 1000);
-    vfx.spawnGoldOrbitsPublic(drone.x, drone.h, drone.z, 1.15, 1.0);
+    vfx.spawnGoldOrbitsPublic(drone.x, drone.h, drone.z, 1.22, 1.0);
   } else if (plate === 'axiom_t3') {
     const obelisk = at('obelisk');
     const warden = at('warden');
@@ -832,7 +844,7 @@ function firePlate(plate: PlateId): void {
     t3.spawnBombardImpact(i0.x, 0, i0.y, 1.15);
     t3.spawnBombardImpact(i1.x, 0, i1.y, 1.25);
     t3.spawnCantorShot(cantor.x, cantor.z, 0.0, cT.x, cT.y, 0.0);
-    t3.spawnChoirResonance(cantor.x, 0, cantor.z, 2.55);
+    t3.spawnChoirResonance(cantor.x, 0, cantor.z, 2.45);
   }
 }
 
@@ -840,6 +852,7 @@ async function stage(plate: PlateId): Promise<void> {
   placed.clear();
   await plateTextures.load();
   applyLook(plate);
+  vfx.setPreviewBoost(plate === 'status');
   for (const actor of PLATE_STAGE[plate].actors) {
     if (actor.building) {
       await placeBuildingAt(actor.key, actor.sx, actor.sy, actor.yaw, actor.width ?? 2.7);
@@ -906,12 +919,16 @@ function frame(now: number): void {
 
 stage(plate).then(() => {
   const anchors: Record<string, { sx: number; sy: number; x: number; z: number }> = {};
+  const bounds: Record<string, { x0: number; y0: number; x1: number; y1: number; sx: number; sy: number }> = {};
   for (const actor of PLATE_STAGE[plate].actors) {
     const p = placed.get(actor.key);
     if (!p) continue;
     anchors[actor.key] = { sx: Math.round(p.sx), sy: Math.round(p.sy), x: p.x, z: p.z };
+    const wrap = scene.children.find((child) => child.userData.stageKey === actor.key);
+    if (wrap) bounds[actor.key] = screenBounds(wrap);
   }
-  (window as unknown as { __vfxReady: boolean; __vfxAnchors: typeof anchors }).__vfxAnchors = anchors;
+  (window as unknown as { __vfxReady: boolean; __vfxAnchors: typeof anchors; __vfxBounds: typeof bounds }).__vfxAnchors = anchors;
+  (window as unknown as { __vfxBounds: typeof bounds }).__vfxBounds = bounds;
   (window as unknown as { __vfxReady: boolean }).__vfxReady = true;
   requestAnimationFrame(frame);
 }).catch((err) => {

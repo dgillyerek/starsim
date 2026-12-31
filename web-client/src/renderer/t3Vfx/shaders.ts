@@ -350,12 +350,12 @@ export function createChoirRingMaterial(inner: boolean): THREE.ShaderMaterial {
         float r = length(p);
         float ang = atan(p.y, p.x);
         float wave = 0.5 + 0.5 * sin(ang * 9.0 - uTime * 3.4);
-        float band = smoothstep(0.022, 0.0, abs(r - 0.86));
-        float glow = exp(-pow((r - 0.86) * 22.0, 2.0));
+        float band = smoothstep(0.038, 0.0, abs(r - 0.86));
+        float glow = exp(-pow((r - 0.86) * 16.0, 2.0));
         vec3 cyan = vec3(0.35, 0.95, 1.0);
         vec3 mag = vec3(0.95, 0.32, 0.95);
-        vec3 col = mix(mag, cyan, uInner) * (band * 1.55 + glow * 0.35) * (0.7 + wave * 0.4);
-        float alpha = uOpacity * (band * 0.95 + glow * 0.22);
+        vec3 col = mix(mag, cyan, uInner) * (band * 1.65 + glow * 0.42) * (0.7 + wave * 0.4);
+        float alpha = uOpacity * (band * 0.96 + glow * 0.28);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }

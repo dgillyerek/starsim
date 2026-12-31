@@ -155,6 +155,7 @@ export class T12VfxSystem {
   private readonly lastShieldRatio = new Map<number, number>();
   private readonly shieldFlashUntil = new Map<number, number>();
   private readonly seenUnits = new Set<number>();
+  private previewBoost = false;
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
@@ -257,10 +258,11 @@ export class T12VfxSystem {
 
   spawnVectorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const muzzle = this.offsetAlong(x, y, tx, ty, 0.7);
-    this.spawnLightningLance(muzzle.x, z + 0.62, muzzle.z, tx, tz + 0.18, ty, 0.55, 0.058);
-    this.spawnCyanCrack(tx, tz, ty, 3.15, 1.15);
-    this.spawnPlateDecal('crackAxiom', tx, tz, ty, 3.05, 1.15);
-    this.spawnPlateBillboard('lightningBolt', (muzzle.x + tx) * 0.5, (z + tz) * 0.5 + 0.55, (muzzle.z + ty) * 0.5, 2.85, 0.5);
+    this.spawnLightningLance(muzzle.x, z + 0.62, muzzle.z, tx, tz + 0.18, ty, 0.55, 0.078);
+    this.spawnCyanCrack(tx, tz, ty, 3.45, 1.15);
+    this.spawnCyanStarburst(tx, tz, ty, 2.15, 0.7);
+    this.spawnPlateDecal('crackAxiom', tx, tz, ty, 3.35, 1.15);
+    this.spawnPlateBillboard('lightningBolt', (muzzle.x + tx) * 0.5, (z + tz) * 0.5 + 0.55, (muzzle.z + ty) * 0.5, 3.25, 0.5);
     this.spawnParticle(tx, tz + 0.14, ty, 0x7af6ff, 0.32, 0.52, 0.3, true);
     this.spawnMuzzle(muzzle.x, z + 0.58, muzzle.z, false, 0.72);
     this.spawnPlateBillboard('muzzleCyan', muzzle.x, z + 0.58, muzzle.z, 1.15, 0.32);
@@ -269,10 +271,11 @@ export class T12VfxSystem {
 
   spawnTesseraShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const tmuzzle = this.offsetAlong(x, y, tx, ty, 0.85);
-    this.spawnLightningLance(tmuzzle.x, z + 0.78, tmuzzle.z, tx, tz + 0.4, ty, 0.55, 0.054);
-    this.spawnCyanCrack(tx, tz, ty, 3.2, 1.15);
-    this.spawnPlateDecal('crackTessera', tx, tz, ty, 3.1, 1.15);
-    this.spawnPlateBillboard('lightningBolt', (tmuzzle.x + tx) * 0.5, z + 0.62, (tmuzzle.z + ty) * 0.5, 2.7, 0.5);
+    this.spawnLightningLance(tmuzzle.x, z + 0.78, tmuzzle.z, tx, tz + 0.4, ty, 0.55, 0.074);
+    this.spawnCyanCrack(tx, tz, ty, 3.5, 1.15);
+    this.spawnCyanStarburst(tx, tz, ty, 2.05, 0.7);
+    this.spawnPlateDecal('crackTessera', tx, tz, ty, 3.4, 1.15);
+    this.spawnPlateBillboard('lightningBolt', (tmuzzle.x + tx) * 0.5, z + 0.62, (tmuzzle.z + ty) * 0.5, 3.15, 0.5);
     this.spawnParticle(tx, tz + 0.14, ty, 0x7af6ff, 0.34, 0.55, 0.3, true);
     this.spawnMuzzle(tmuzzle.x, z + 0.72, tmuzzle.z, false, 0.78);
     this.spawnPlateBillboard('muzzleCyan', tmuzzle.x, z + 0.72, tmuzzle.z, 1.2, 0.32);
@@ -285,6 +288,33 @@ export class T12VfxSystem {
 
   spawnGoldOrbitsPublic(x: number, y: number, z: number, radius: number, life: number): void {
     this.spawnGoldOrbits(x, y, z, radius, life);
+  }
+
+  spawnPlateBillboardPublic(
+    key: PlateTextureKey,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    life: number,
+    additive = true,
+  ): void {
+    this.spawnPlateBillboard(key, x, y, z, scale, life, additive);
+  }
+
+  spawnPlateDecalPublic(
+    key: PlateTextureKey,
+    x: number,
+    z: number,
+    y: number,
+    radius: number,
+    life: number,
+  ): void {
+    this.spawnPlateDecal(key, x, z, y, radius, life);
+  }
+
+  setPreviewBoost(enabled: boolean): void {
+    this.previewBoost = enabled;
   }
 
   spawnPlatePlasmaPublic(x: number, y: number, z: number): void {
@@ -366,9 +396,10 @@ export class T12VfxSystem {
   spawnVesperImpact(x: number, z: number, y: number, radius: number): void {
     const r = Math.max(1.25, radius * 1.2);
     this.spawnCyanCrack(x, z, y, r * 2.05, 1.05);
+    this.spawnCyanStarburst(x, z, y, r * 1.35, 0.7);
     this.spawnPlateDecal('starburstCyan', x, z, y, r * 2.15, 1.05);
     this.spawnPlateBillboard('starburstCyan', x, z + 0.28, y, r * 1.55, 0.7);
-    this.spawnTendrilSplash(x, z, y, r * 0.32, false, 0.8);
+    this.spawnTendrilSplash(x, z, y, r * 0.72, false, 0.8);
     this.spawnParticleBurst(x, z + 0.28, y, 0x4ad8f0, 8, 0.32, 0.42, true);
     this.spawnMuzzle(x, z + 0.22, y, false, 0.55);
   }
@@ -457,7 +488,7 @@ export class T12VfxSystem {
     }
   }
 
-  spawnDashTrail(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
+  spawnDashTrail(x: number, y: number, z: number, tx: number, ty: number, _tz: number): void {
     this.spawnLegThrusters(x, z, y, tx, ty);
     const back = this.offsetAlong(x, y, tx, ty, -1.15);
     this.spawnTracer(back.x, z + 0.62, back.z, x, z + 0.55, y, 0x5be3ff, 0.38);
@@ -575,15 +606,16 @@ export class T12VfxSystem {
         rig.shieldMat.uniforms.uOpacity.value = shieldFlashing ? 0.18 + flashFade * 0.42 : 0.24;
       }
       if (rig.phalanx.visible) {
-        rig.phalanx.scale.set(scale * 0.62, scale * 1.38, scale * 0.58);
+        const hex = this.previewBoost ? 1.08 : 1;
+        rig.phalanx.scale.set(scale * 0.62 * hex, scale * 1.38 * hex, scale * 0.58 * hex);
         rig.phalanx.position.y = scale * 0.78;
         rig.phalanxMat.uniforms.uTime.value = elapsedSec;
-        rig.phalanxMat.uniforms.uOpacity.value = 0.58;
+        rig.phalanxMat.uniforms.uOpacity.value = this.previewBoost ? 0.68 : 0.58;
       }
       rig.slowPool.visible = slowed;
       rig.tendrils.visible = slowed;
       if (slowed) {
-        rig.slowPool.scale.setScalar(scale * 2.45);
+        rig.slowPool.scale.setScalar(scale * (this.previewBoost ? 2.65 : 2.45));
         rig.slowMat.uniforms.uTime.value = elapsedSec;
         rig.slowMat.uniforms.uOpacity.value = 0.92;
         for (const mat of rig.tendrilMats) {
@@ -591,16 +623,16 @@ export class T12VfxSystem {
           mat.uniforms.uOpacity.value = 0.9;
           mat.uniforms.uGrow.value = 1;
         }
-        rig.tendrils.scale.setScalar(scale);
+        rig.tendrils.scale.setScalar(scale * (this.previewBoost ? 1.18 : 1));
       }
       rig.arcs.visible = overclock;
       if (rig.arcs.visible) {
         for (const mat of rig.arcMats) {
           mat.uniforms.uTime.value = elapsedSec;
-          mat.uniforms.uOpacity.value = 0.55;
+          mat.uniforms.uOpacity.value = this.previewBoost ? 0.7 : 0.55;
         }
-        rig.arcs.scale.setScalar(scale * 0.78);
-        rig.arcs.position.y = 0.12;
+        rig.arcs.scale.setScalar(scale * (this.previewBoost ? 1.18 : 0.78));
+        rig.arcs.position.y = this.previewBoost ? scale * 0.22 : 0.12;
         rig.arcs.rotation.y = elapsedSec * 1.4;
       }
       rig.orbits.visible = overclock && (kind === UnitKind.VectorDrone || kind === UnitKind.Tessera);
@@ -609,7 +641,7 @@ export class T12VfxSystem {
           mat.uniforms.uTime.value = elapsedSec;
           mat.uniforms.uOpacity.value = 0.98;
         }
-        rig.orbits.scale.setScalar(scale * 1.18);
+        rig.orbits.scale.setScalar(scale * (this.previewBoost ? 1.28 : 1.18));
         rig.orbits.rotation.y = elapsedSec * 1.8;
         rig.orbits.rotation.x = 0.55;
       }
@@ -1044,17 +1076,17 @@ export class T12VfxSystem {
     const nx = -dz / len;
     const nz = dx / len;
     const pts = [
-      new THREE.Vector3(x0 + nx * 0.18, y0 + 0.72, z0 + nz * 0.18),
-      new THREE.Vector3(x0 + dx * 0.08 - nx * 1.55, y0 + 1.95, z0 + dz * 0.08 - nz * 1.55),
-      new THREE.Vector3(x0 + dx * 0.28 - nx * 2.55, y0 + 1.25, z0 + dz * 0.28 - nz * 2.55),
-      new THREE.Vector3(x0 + dx * 0.62 - nx * 1.85, y0 + 0.32, z0 + dz * 0.62 - nz * 1.85),
+      new THREE.Vector3(x0 + nx * 0.22, y0 + 0.85, z0 + nz * 0.22),
+      new THREE.Vector3(x0 + dx * 0.12 - nx * 1.85, y0 + 1.55, z0 + dz * 0.12 - nz * 1.85),
+      new THREE.Vector3(x0 + dx * 0.38 - nx * 2.35, y0 + 0.95, z0 + dz * 0.38 - nz * 2.35),
+      new THREE.Vector3(x0 + dx * 0.72 - nx * 1.45, y0 + 0.28, z0 + dz * 0.72 - nz * 1.45),
       new THREE.Vector3(x1, y1 + 0.08, z1),
     ];
     const curve = new THREE.CatmullRomCurve3(pts);
     const slot = this.acquireClaw();
     if (!slot) return;
-    this.writeClawRibbon(slot.geo, curve, 0.12);
-    this.writeClawRibbon(slot.coreGeo, curve, 0.045);
+    this.writeClawRibbon(slot.geo, curve, 0.16);
+    this.writeClawRibbon(slot.coreGeo, curve, 0.055);
     slot.mat.uniforms.uOpacity.value = 0.78;
     slot.coreMat.uniforms.uOpacity.value = 0.92;
     slot.mesh.visible = true;
