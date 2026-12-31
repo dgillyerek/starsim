@@ -1,28 +1,40 @@
-/* Textured faction HUD chrome cut from the concept plates. */
+/* Textured faction HUD chrome aligned pixel-accurately to the concept plates. */
 
 :root {
   --hud-text: #e8eef8;
   --hud-muted: #9aabc4;
   --plate-bg: #1b2026;
+  --fac-accent: #5ca8ff;
+  --fac-border: rgba(120, 170, 235, 0.35);
+  --fac-glass: rgba(10, 15, 24, 0.84);
 }
 
 body[data-faction='vanguard'] {
   --fac-btn-tex: url('/assets/concept/ui/chrome/vg_btn.png');
-  --fac-btn-text: #e8eef6;
+  --fac-btn-text: #eef3fa;
   --hud-text: #eef3fa;
-  --hud-muted: #c5d0dc;
+  --hud-muted: #b8c6d6;
+  --fac-accent: #5ca8ff;
+  --fac-border: rgba(120, 175, 235, 0.38);
+  --fac-glass: rgba(12, 18, 28, 0.86);
 }
 body[data-faction='axiom'] {
   --fac-btn-tex: url('/assets/concept/ui/chrome/ax_btn.png');
   --fac-btn-text: #e8f7ff;
   --hud-text: #e7f6ff;
-  --hud-muted: #b7c9d6;
+  --hud-muted: #b0c7d6;
+  --fac-accent: #47e4ff;
+  --fac-border: rgba(212, 175, 85, 0.45);
+  --fac-glass: rgba(9, 15, 24, 0.88);
 }
 body[data-faction='xenovir'] {
   --fac-btn-tex: url('/assets/concept/ui/chrome/xv_btn.png');
   --fac-btn-text: #f4ecff;
   --hud-text: #f4ecff;
-  --hud-muted: #d2c2e0;
+  --hud-muted: #cbb8dc;
+  --fac-accent: #58f0e0;
+  --fac-border: rgba(168, 85, 247, 0.45);
+  --fac-glass: rgba(14, 10, 22, 0.88);
 }
 
 .chrome-ornament { display: none; }
@@ -38,226 +50,714 @@ img.chrome-frame {
 }
 
 #hud[data-faction] .resource-strip > :not(.chrome-frame),
-#hud[data-faction] .minimap-panel > :not(.chrome-frame),
 #hud[data-faction] .selection-console > :not(.chrome-frame),
 #hud[data-faction] .context-menu-panel > :not(.chrome-frame) {
-  position: relative;
+  position: absolute;
   z-index: 1;
 }
 
-#hud[data-faction] .brand,
-#hud[data-faction] .toolbar-group,
-#hud[data-faction] .telemetry-pill,
-#hud[data-faction] .feel-drawer,
+#hud[data-faction] .minimap-panel > img.chrome-frame {
+  z-index: 2;
+}
+#hud[data-faction] .minimap-panel > #minimap-canvas {
+  position: absolute;
+  z-index: 1;
+  border: 0;
+  background: #070b14;
+}
+
 #hud[data-faction] .minimap-panel,
-#hud[data-faction] .saved-groups-bar,
 #hud[data-faction] .selection-console,
 #hud[data-faction] .context-menu-panel,
-#hud[data-faction] .outcome-banner,
 #hud[data-faction] .resource-strip {
   position: relative;
   color: var(--hud-text);
-  background-color: transparent;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 100% 100%;
+  background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   backdrop-filter: none;
   clip-path: none;
   overflow: visible;
+  pointer-events: auto;
 }
 
-#hud[data-faction] .hud-topbar { top: 78px; }
+/* Top bar & glass chrome panels (do NOT stretch *_select.png onto them) */
+#hud[data-faction] .brand,
+#hud[data-faction] .toolbar-group,
+#hud[data-faction] .telemetry-pill,
+#hud[data-faction] .feel-drawer {
+  color: var(--hud-text);
+  background: var(--fac-glass);
+  border: 1px solid var(--fac-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  backdrop-filter: none;
+  padding: 5px 10px;
+}
+
+#hud[data-faction] .hud-topbar {
+  top: 84px;
+  left: 10px;
+  right: 10px;
+}
 
 .brand-emblem {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 
+#hud[data-faction] .feel-drawer {
+  top: 120px;
+  padding: 12px;
+}
+
+/* Top Resource Strip — exact plate aspect ratio & capsule alignment */
 #hud[data-faction] .resource-strip {
+  position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: min(560px, calc(100vw - 24px));
-  min-height: 78px;
-  padding: 16px 28px 14px;
-  gap: 8px;
-  justify-content: center;
+  padding: 0;
+  gap: 0;
   z-index: 32;
+  pointer-events: none;
 }
 
-#hud[data-faction='vanguard'] .resource-strip { background-image: url('/assets/concept/ui/chrome/vg_resource.png'); }
-#hud[data-faction='axiom'] .resource-strip { background-image: url('/assets/concept/ui/chrome/ax_resource.png'); width: min(500px, calc(100vw - 24px)); min-height: 64px; }
-#hud[data-faction='xenovir'] .resource-strip { background-image: url('/assets/concept/ui/chrome/xv_resource.png'); width: min(920px, calc(100vw - 16px)); min-height: 72px; }
+#hud[data-faction='vanguard'] .resource-strip {
+  height: 66px;
+  aspect-ratio: 1088 / 176;
+}
+#hud[data-faction='axiom'] .resource-strip {
+  height: 60px;
+  aspect-ratio: 964 / 140;
+}
+#hud[data-faction='xenovir'] .resource-strip {
+  height: 62px;
+  aspect-ratio: 2440 / 180;
+  max-width: calc(100vw - 12px);
+}
 
 #hud[data-faction] .res-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
   min-width: 0;
-  padding: 0;
-  gap: 6px;
+  padding: 0 6px;
   background: transparent;
-  color: #d7e2ee;
+  color: var(--hud-text);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
 }
 #hud[data-faction] .res-well,
 #hud[data-faction] .res-track {
   background: transparent;
   box-shadow: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
 }
 #hud[data-faction] .res-well {
-  width: 34px;
-  height: 34px;
-}
-#hud[data-faction] .res-icon {
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 50%;
-  opacity: 0.92;
+  display: none;
 }
 #hud[data-faction] .res-track {
-  min-width: 72px;
-  height: 24px;
-  padding: 0 6px;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  width: 100%;
+  justify-content: space-between;
 }
-#hud[data-faction] .res-meta,
-#hud[data-faction] .res-style {
+#hud[data-faction] .res-track b {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Exact capsule well coordinates per faction */
+#hud[data-faction='vanguard'] .res-item.alloy { left: 17.8%; top: 31%; width: 15.6%; height: 32%; }
+#hud[data-faction='vanguard'] .res-item.flux  { left: 47.4%; top: 31%; width: 15.6%; height: 32%; }
+#hud[data-faction='vanguard'] .res-item.resonance { left: 77.1%; top: 31%; width: 15.6%; height: 32%; }
+
+#hud[data-faction='axiom'] .res-item.alloy { left: 17.6%; top: 23%; width: 15.2%; height: 34%; }
+#hud[data-faction='axiom'] .res-item.flux  { left: 46.1%; top: 23%; width: 15.6%; height: 34%; }
+#hud[data-faction='axiom'] .res-item.resonance { left: 74.7%; top: 23%; width: 15.0%; height: 34%; }
+
+#hud[data-faction='xenovir'] .res-item.alloy { left: 39.8%; top: 18%; width: 5.2%; height: 30%; }
+#hud[data-faction='xenovir'] .res-item.flux  { left: 47.8%; top: 18%; width: 5.2%; height: 30%; }
+#hud[data-faction='xenovir'] .res-item.resonance { left: 55.8%; top: 18%; width: 5.4%; height: 30%; }
+#hud[data-faction='xenovir'] .res-track {
+  font-size: 0;
+  justify-content: center;
+}
+#hud[data-faction='xenovir'] .res-track b {
+  font-size: 12px;
+}
+
+/* Compact secondary meta strip tucked cleanly under the top resource frame */
+#hud[data-faction] .res-meta-bar {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  border-radius: 0 0 6px 6px;
+  background: var(--fac-glass);
+  border: 1px solid var(--fac-border);
+  border-top: 0;
+  font-size: 10px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#hud[data-faction] .res-meta-bar .res-meta {
+  border-left: 0;
+  padding-left: 0;
+  font-size: 10px;
+  color: var(--hud-muted);
+}
+#hud[data-faction] .res-meta-bar .res-meta.supply-blocked {
+  color: #ff8b96;
+  font-weight: 700;
+}
+#hud[data-faction] .res-meta-bar .res-style {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-color: var(--fac-border);
+  color: var(--fac-accent);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Bottom HUD dock — locked aspect ratios, zero distortion */
+#hud[data-faction] .hud-bottom {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 6px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* Minimap Panel */
+#hud[data-faction] .minimap-panel {
+  height: clamp(168px, 21vh, 224px);
+  width: auto;
+  padding: 0;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+#hud[data-faction] .minimap-caption { display: none; }
+#hud[data-faction] #minimap-canvas {
+  pointer-events: auto;
+}
+
+#hud[data-faction='vanguard'] .minimap-panel {
+  aspect-ratio: 600 / 556;
+}
+#hud[data-faction='vanguard'] #minimap-canvas {
+  left: 13.3%;
+  top: 16.9%;
+  width: 67.0%;
+  height: 72.3%;
+  border-radius: 6px;
+}
+
+#hud[data-faction='axiom'] .minimap-panel {
+  aspect-ratio: 620 / 602;
+}
+#hud[data-faction='axiom'] #minimap-canvas {
+  left: 9.0%;
+  top: 17.9%;
+  width: 72.3%;
+  height: 73.4%;
+  clip-path: polygon(10% 0%, 90% 0%, 100% 10%, 100% 90%, 90% 100%, 10% 100%, 0% 90%, 0% 10%);
+}
+
+#hud[data-faction='xenovir'] .minimap-panel {
+  aspect-ratio: 680 / 572;
+}
+#hud[data-faction='xenovir'] #minimap-canvas {
+  left: 2.9%;
+  top: 18.5%;
+  width: 59.7%;
+  height: 78.7%;
+  border-radius: 50%;
+}
+
+/* Center Dock: Saved groups bar + Selection console */
+#hud[data-faction] .center-dock {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+
+#hud[data-faction] .selection-console {
+  height: clamp(144px, 18vh, 192px);
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+#hud[data-faction='vanguard'] .selection-console {
+  aspect-ratio: 1208 / 404;
+  --sel-port-l: 10.3%;
+  --sel-port-t: 23.3%;
+  --sel-port-w: 15.7%;
+  --sel-port-h: 61.4%;
+  --sel-main-l: 28.3%;
+  --sel-main-t: 21.8%;
+  --sel-main-w: 63.9%;
+  --sel-main-h: 62.9%;
+}
+#hud[data-faction='axiom'] .selection-console {
+  aspect-ratio: 1216 / 392;
+  --sel-port-l: 7.7%;
+  --sel-port-t: 21.5%;
+  --sel-port-w: 19.3%;
+  --sel-port-h: 65.5%;
+  --sel-main-l: 30.8%;
+  --sel-main-t: 18.4%;
+  --sel-main-w: 63.2%;
+  --sel-main-h: 71.5%;
+}
+#hud[data-faction='xenovir'] .selection-console {
+  aspect-ratio: 1240 / 392;
+  --sel-port-l: 8.2%;
+  --sel-port-t: 26.5%;
+  --sel-port-w: 16.8%;
+  --sel-port-h: 64.0%;
+  --sel-main-l: 28.5%;
+  --sel-main-t: 31.5%;
+  --sel-main-w: 60.0%;
+  --sel-main-h: 63.0%;
+}
+
+/* Saved groups bar tucked compactly above selection console */
+#hud[data-faction] .saved-groups-bar {
+  width: min(100%, 540px);
+  height: 30px;
+  padding: 2px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--fac-glass);
+  border: 1px solid var(--fac-border);
+  border-radius: 5px;
+  backdrop-filter: none;
+  pointer-events: auto;
+}
+#hud[data-faction] .saved-groups-bar .cg-slot {
+  height: 22px;
+  width: 38px;
+}
+#hud[data-faction] .saved-groups-bar .hud-btn.small {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+/* Two-cavity architecture inside Selection Console */
+#hud[data-faction] .console-portrait-slot {
+  left: var(--sel-port-l);
+  top: var(--sel-port-t);
+  width: var(--sel-port-w);
+  height: var(--sel-port-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  gap: 3px;
+  overflow: hidden;
+}
+
+#hud[data-faction] .console-main-slot {
+  left: var(--sel-main-l);
+  top: var(--sel-main-t);
+  width: var(--sel-main-w);
+  height: var(--sel-main-h);
+  display: flex;
+  flex-direction: column;
+  padding: 5px 8px;
+  gap: 4px;
+  overflow: hidden;
+}
+
+#hud[data-faction] .console-portrait-slot .entity-portrait {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100% - 20px);
+  flex: 1 1 auto;
+  min-height: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+#hud[data-faction] .console-portrait-slot .portrait-emblem {
+  width: 68%;
+  height: 68%;
+  object-fit: contain;
+  opacity: 0.9;
+}
+#hud[data-faction] .console-portrait-slot .portrait-count {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--hud-text);
+  line-height: 1;
+}
+#hud[data-faction] .console-portrait-slot .entity-bars {
+  width: 92%;
+  flex-shrink: 0;
+}
+#hud[data-faction] .console-portrait-slot .entity-hp-text {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #9ed9b6;
+  flex-shrink: 0;
+}
+
+#hud[data-faction] .console-main-slot .console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 14px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 2px;
+  overflow: hidden;
+}
+#hud[data-faction] .console-main-slot .squad-title {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--hud-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#hud[data-faction] .console-main-slot .console-meta {
+  font-size: 9px;
+  color: var(--fac-accent);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#hud[data-faction] .console-main-slot .console-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+}
+#hud[data-faction] .single-unit-details {
+  justify-content: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+#hud[data-faction] .group-console-layout {
+  gap: 6px;
+  align-items: center;
+}
+#hud[data-faction] .group-side-col {
+  width: 96px;
+  gap: 4px;
+  justify-content: center;
+}
+#hud[data-faction] .sb-queue-col {
+  gap: 3px;
+  justify-content: center;
+}
+#hud[data-faction] .queue-active-card {
+  padding: 3px 6px;
+  gap: 6px;
+}
+#hud[data-faction] .qa-icon {
+  width: 24px;
+  height: 24px;
+}
+#hud[data-faction] .qa-hint {
+  display: none;
+}
+#hud[data-faction] .queue-slots-row {
+  gap: 3px;
+}
+#hud[data-faction] .queue-slot {
+  height: 24px;
+}
+#hud[data-faction] .qs-icon {
+  width: 18px;
+  height: 18px;
+}
+#hud[data-faction] .idle-structures-grid,
+#hud[data-faction] .bldg-group-grid,
+#hud[data-faction] .subgroup-grid {
+  gap: 4px;
+  align-items: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#hud[data-faction] .bldg-tile {
+  width: 94px;
+  padding: 3px 5px;
+}
+#hud[data-faction] .subgroup-card {
+  width: 48px;
+  padding: 2px;
+}
+#hud[data-faction] .sg-icon {
+  width: 24px;
+  height: 24px;
+}
+#hud[data-faction] .sg-name {
+  font-size: 8.5px;
+}
+
+/* Command Card Panel — exact 4x3 grid alignment */
+#hud[data-faction] .context-menu-panel {
+  height: clamp(176px, 22vh, 232px);
+  width: auto;
+  padding: 0;
+  flex-shrink: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+#hud[data-faction] .context-menu-header {
   display: none;
 }
 
-#hud[data-faction='vanguard'] .minimap-panel { background-image: url('/assets/concept/ui/chrome/vg_minimap.png'); padding: 28px 26px 18px; }
-#hud[data-faction='axiom'] .minimap-panel { background-image: url('/assets/concept/ui/chrome/ax_minimap.png'); padding: 30px 28px 22px; }
-#hud[data-faction='xenovir'] .minimap-panel {
-  background-image: url('/assets/concept/ui/chrome/xv_minimap.png');
-  width: 250px;
-  height: 250px;
-  padding: 36px 28px 28px;
-  border-radius: 0;
+#hud[data-faction='vanguard'] .context-menu-panel {
+  aspect-ratio: 656 / 504;
+  --cmd-l: 16.2%;
+  --cmd-t: 19.2%;
+  --cmd-w: 73.2%;
+  --cmd-h: 70.0%;
+}
+#hud[data-faction='axiom'] .context-menu-panel {
+  aspect-ratio: 600 / 488;
+  --cmd-l: 11.4%;
+  --cmd-t: 16.4%;
+  --cmd-w: 84.0%;
+  --cmd-h: 78.8%;
+}
+#hud[data-faction='xenovir'] .context-menu-panel {
+  aspect-ratio: 828 / 512;
+  --cmd-l: 35.4%;
+  --cmd-t: 24.0%;
+  --cmd-w: 61.8%;
+  --cmd-h: 72.4%;
 }
 
-#hud[data-faction] .minimap-caption { display: none; }
-#hud[data-faction] #minimap-canvas {
-  border: 0;
-  background: transparent;
-  width: 168px;
-  height: 148px;
-}
-#hud[data-faction='xenovir'] #minimap-canvas {
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
+#hud[data-faction] #ctx-body {
+  left: var(--cmd-l);
+  top: var(--cmd-t);
+  width: var(--cmd-w);
+  height: var(--cmd-h);
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: auto;
 }
 
-#hud[data-faction='vanguard'] .selection-console { background-image: url('/assets/concept/ui/chrome/vg_select.png'); }
-#hud[data-faction='axiom'] .selection-console { background-image: url('/assets/concept/ui/chrome/ax_select.png'); }
-#hud[data-faction='xenovir'] .selection-console { background-image: url('/assets/concept/ui/chrome/xv_select.png'); }
-
-#hud[data-faction] .selection-console,
-#hud[data-faction] .saved-groups-bar {
-  min-height: 0;
-}
-#hud[data-faction] .selection-console {
-  height: 168px;
-  padding: 22px 24px 16px;
-}
-#hud[data-faction] .saved-groups-bar {
-  background-image: none;
-  background-color: rgba(10, 14, 20, 0.55);
-  padding: 4px 8px;
-}
-
-#hud[data-faction='vanguard'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/vg_command.png'); }
-#hud[data-faction='axiom'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/ax_command.png'); }
-#hud[data-faction='xenovir'] .context-menu-panel { background-image: url('/assets/concept/ui/chrome/xv_command.png'); }
-
-#hud[data-faction] .context-menu-panel {
-  width: 292px;
-  height: 228px;
-  padding: 22px 20px 16px;
-}
-#hud[data-faction] .context-menu-header { display: none; }
-#hud[data-faction] .ctx-body {
+/* Unified 4x3 = 12-slot RTS Command Grid */
+.ctx-cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  width: 100%;
   height: 100%;
 }
 
+.cc-slot {
+  position: relative;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 2px;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: rgba(8, 12, 18, 0.62);
+  color: var(--fac-btn-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 100ms, background 100ms, transform 60ms;
+}
+
+.cc-slot.is-empty {
+  border-color: rgba(255, 255, 255, 0.04);
+  background: transparent;
+  cursor: default;
+}
+
+.cc-slot:not(.is-empty):hover:not(.is-disabled) {
+  border-color: var(--fac-accent);
+  background: rgba(24, 38, 58, 0.85);
+}
+
+.cc-slot:not(.is-empty):active:not(.is-disabled) {
+  transform: scale(0.95);
+}
+
+.cc-slot.armed {
+  border-color: #ff5b69;
+  background: rgba(220, 56, 72, 0.35);
+  box-shadow: inset 0 0 8px rgba(255, 91, 105, 0.45);
+}
+
+.cc-slot.active-buff {
+  border-color: var(--fac-accent);
+  box-shadow: inset 0 0 9px rgba(88, 240, 224, 0.4);
+}
+
+.cc-slot.queued {
+  border-color: rgba(62, 255, 139, 0.72);
+}
+
+.cc-slot.is-disabled {
+  opacity: 0.52;
+  border-color: rgba(255, 118, 132, 0.32);
+  cursor: not-allowed;
+}
+
+.cc-icon {
+  width: 68%;
+  height: 68%;
+  object-fit: cover;
+  border-radius: 3px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.cc-key {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffffff;
+  background: rgba(4, 8, 14, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  padding: 1px 2.5px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cc-sub {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.05;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fac-btn-text);
+  background: rgba(4, 8, 14, 0.76);
+  border-radius: 0 0 3px 3px;
+  padding: 1px 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cc-slot .cc-cd-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(0, 0, 0, 0.75);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cc-slot .cc-cd-track .mini-fill-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #38b6ff, #63f5ff);
+}
+
+.cc-slot .c-a,
+.cc-slot .c-f,
+.cc-slot .c-r {
+  font-weight: 700;
+}
+
+.cc-slot .u-lvl {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  color: #52ff9c;
+  background: rgba(4, 8, 14, 0.8);
+  border-radius: 2px;
+  padding: 1px 2px;
+  margin-left: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cc-slot .btn-reason {
+  display: none;
+}
+
+/* Faction-styled generic buttons inside topbar/saved-groups */
 #hud[data-faction] .hud-btn,
 #hud[data-faction] .hud-select,
-#hud[data-faction] .cmd-btn,
-#hud[data-faction] .ctx-tile,
-#hud[data-faction] .train-btn,
-#hud[data-faction] .build-btn,
-#hud[data-faction] .upg-btn,
 #hud[data-faction] .cg-slot,
 #hud[data-faction] .bldg-tile {
   color: var(--fac-btn-text);
-  background: rgba(8, 12, 18, 0.72);
-  border: 0;
+  background: rgba(8, 12, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 4px;
   box-shadow: none;
 }
-
-#hud[data-faction] .cmd-btn,
-#hud[data-faction] .ctx-cmd-slot {
-  background: var(--fac-btn-tex) center / 100% 100% no-repeat;
-  min-height: 44px;
+#hud[data-faction] .hud-btn:hover,
+#hud[data-faction] .bldg-tile:hover {
+  border-color: var(--fac-accent);
+  background: rgba(20, 32, 48, 0.9);
 }
-
-.ctx-cmd-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  gap: 6px;
-  height: 100%;
-}
-.ctx-cmd-slot {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  color: var(--fac-btn-text);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 3px;
-}
-.ctx-cmd-slot:disabled {
-  cursor: default;
-  opacity: 0.92;
-}
-
-#hud[data-faction='vanguard'] .brand,
-#hud[data-faction='vanguard'] .toolbar-group,
-#hud[data-faction='vanguard'] .telemetry-pill,
-#hud[data-faction='vanguard'] .feel-drawer {
-  background-image: url('/assets/concept/ui/chrome/vg_select.png');
-  padding: 10px 14px;
-}
-#hud[data-faction='axiom'] .brand,
-#hud[data-faction='axiom'] .toolbar-group,
-#hud[data-faction='axiom'] .telemetry-pill,
-#hud[data-faction='axiom'] .feel-drawer {
-  background-image: url('/assets/concept/ui/chrome/ax_select.png');
-  padding: 10px 14px;
-}
-#hud[data-faction='xenovir'] .brand,
-#hud[data-faction='xenovir'] .toolbar-group,
-#hud[data-faction='xenovir'] .telemetry-pill,
-#hud[data-faction='xenovir'] .feel-drawer {
-  background-image: url('/assets/concept/ui/chrome/xv_select.png');
-  padding: 10px 14px;
-}
-
-#hud[data-faction] .feel-drawer { top: 128px; }
 
 #hud[data-faction='xenovir'] .minimap-panel,
 #hud[data-faction='xenovir'] .selection-console,
 #hud[data-faction='xenovir'] .context-menu-panel,
 #hud[data-faction='xenovir'] .resource-strip {
-  animation: xv-biolume 2.8s ease-in-out infinite;
+  animation: xv-biolume 3.2s ease-in-out infinite;
 }
 body.chrome-preview #hud[data-faction='xenovir'] .minimap-panel,
 body.chrome-preview #hud[data-faction='xenovir'] .selection-console,
@@ -267,8 +767,8 @@ body.chrome-preview #hud[data-faction='xenovir'] .resource-strip {
   filter: none;
 }
 @keyframes xv-biolume {
-  0%, 100% { filter: drop-shadow(0 0 4px rgba(60, 240, 224, 0.25)); }
-  50% { filter: drop-shadow(0 0 10px rgba(210, 77, 255, 0.45)); }
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(60, 240, 224, 0.2)); }
+  50% { filter: drop-shadow(0 0 8px rgba(180, 77, 255, 0.35)); }
 }
 
 .hud-tooltip {
@@ -284,6 +784,7 @@ body.chrome-preview #hud[data-faction='xenovir'] .resource-strip {
   border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
+/* Chrome Preview Mode */
 body.chrome-preview,
 body.chrome-preview #app {
   background: var(--plate-bg) !important;
@@ -295,7 +796,8 @@ body.chrome-preview .hud-topbar,
 body.chrome-preview .feel-drawer,
 body.chrome-preview .mod-quickbar,
 body.chrome-preview .saved-groups-bar,
-body.chrome-preview .sim-toast {
+body.chrome-preview .sim-toast,
+body.chrome-preview .res-meta-bar {
   display: none !important;
 }
 body.chrome-preview #hud .hud-bottom {
@@ -312,6 +814,7 @@ body.chrome-preview #hud .selection-console,
 body.chrome-preview #hud .context-menu-panel,
 body.chrome-preview #hud .resource-strip {
   position: absolute;
+  aspect-ratio: auto;
 }
 body.chrome-preview #hud .center-dock {
   left: 27.1%;
@@ -410,22 +913,26 @@ body.chrome-preview[data-faction='xenovir'] #hud {
   opacity: 0;
 }
 
-body.chrome-preview #hud .console-header,
-body.chrome-preview #hud .console-body,
+body.chrome-preview #hud .console-portrait-slot,
+body.chrome-preview #hud .console-main-slot,
 body.chrome-preview #hud .res-item,
-body.chrome-preview #hud .res-meta,
-body.chrome-preview #hud .res-style,
 body.chrome-preview #minimap-canvas,
-body.chrome-preview .ctx-cmd-grid {
+body.chrome-preview #ctx-body {
   opacity: 0;
   pointer-events: none;
 }
 
-
-@media (max-width: 1100px) {
-  #hud[data-faction] .resource-strip {
-    width: calc(100vw - 16px);
-    top: 52px;
+@media (max-width: 1180px) {
+  #hud[data-faction] .minimap-panel {
+    height: clamp(132px, 18vh, 172px);
   }
-  #hud[data-faction] .hud-topbar { top: 4px; }
+  #hud[data-faction] .selection-console {
+    height: clamp(114px, 15vh, 148px);
+  }
+  #hud[data-faction] .context-menu-panel {
+    height: clamp(140px, 19vh, 180px);
+  }
+  #hud[data-faction] .hud-topbar {
+    top: 84px;
+  }
 }

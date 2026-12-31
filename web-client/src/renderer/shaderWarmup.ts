@@ -1,0 +1,184 @@
+import * as THREE from 'three';
+import {
+  createBuildingHologramShader,
+  createGrowthPulseShader,
+} from '../buildingStates/shaders';
+import {
+  createAxiomHexScanShader,
+  createAxiomVoronoiShader,
+  createProgressArcShader,
+  createRectProgressStripShader,
+  createUnderGrateGlowShader,
+  createVanguardBlueprintShader,
+  createVanguardWeldSeamShader,
+  createXenovirChrysalisShader,
+  createXenovirPetalShader,
+  createXenovirSplashCrownShader,
+  createXenovirSplashJetShader,
+  createXenovirWebbingShader,
+} from '../constructionVfx/shaders';
+import {
+  createBeamMaterial,
+  createBladeMaterial,
+  createChoirRingMaterial,
+  createCrackDecalMaterial,
+  createFaradayDomeMaterial,
+  createFireVolumeMaterial,
+  createHexDomeMaterial,
+  createPlasmaGlobMaterial as createT3PlasmaGlobMaterial,
+  createRingBandMaterial,
+  createSmokeVolumeMaterial,
+  createStarburstMaterial,
+  createTendrilMaterial,
+  createTendrilTubeMaterial,
+} from './t3Vfx/shaders';
+import {
+  createClawTrailMaterial,
+  createCyanCrackMaterial,
+  createCyanStarburstMaterial,
+  createEnergyArcMaterial,
+  createGoldOrbitMaterial,
+  createHexShieldMaterial,
+  createLightningBeamMaterial,
+  createLightningRingMaterial,
+  createMagentaRingMaterial,
+  createMuzzleFlashMaterial,
+  createPlasmaGlobMaterial as createT12PlasmaGlobMaterial,
+  createScorchDecalMaterial,
+  createSlashRibbonMaterial,
+  createThrusterMaterial,
+  createWrapArcMaterial,
+} from './t12Vfx/shaders';
+
+/**
+ * Persistent sub-pixel warmup group keeping one dummy mesh alive per custom
+ * ShaderMaterial variant so WebGL never drops program refcount to 0 and
+ * triggers synchronous `gl.compileShader` stalls mid-match.
+ */
+export function createShaderKeepAliveGroup(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'shaderKeepAliveGroup';
+  group.position.set(0, -500, 0);
+  group.scale.setScalar(0.0001);
+  group.frustumCulled = false;
+
+  const geo = new THREE.PlaneGeometry(0.01, 0.01);
+  const posCount = geo.attributes.position.count;
+  geo.setAttribute('aCenter', new THREE.BufferAttribute(new Float32Array(posCount * 3), 3));
+
+  const dummyClip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
+  const cyan = new THREE.Color(0x4ce8ff);
+  const gold = new THREE.Color(0xffd27a);
+  const dark = new THREE.Color(0x161c24);
+
+  const materials: THREE.Material[] = [
+    // buildingStates
+    createBuildingHologramShader(0),
+    createBuildingHologramShader(1),
+    createBuildingHologramShader(2),
+    createGrowthPulseShader(),
+
+    // constructionVfx
+    createProgressArcShader(cyan, gold, dark, 0, 0.4, 0.5),
+    createRectProgressStripShader(0.5, 0.5),
+    createUnderGrateGlowShader(),
+    createVanguardBlueprintShader(dummyClip),
+    createVanguardWeldSeamShader(),
+    createAxiomVoronoiShader(dummyClip),
+    createAxiomHexScanShader(),
+    createXenovirChrysalisShader(),
+    createXenovirSplashCrownShader(),
+    createXenovirSplashJetShader(),
+    createXenovirWebbingShader(),
+    createXenovirPetalShader(),
+
+    // t3Vfx
+    createHexDomeMaterial(cyan, gold),
+    createFaradayDomeMaterial(),
+    createBeamMaterial(true),
+    createBeamMaterial(false),
+    createStarburstMaterial(),
+    createRingBandMaterial(cyan, false),
+    createRingBandMaterial(gold, true),
+    createTendrilMaterial(true),
+    createTendrilMaterial(false),
+    createChoirRingMaterial(true),
+    createChoirRingMaterial(false),
+    createCrackDecalMaterial(),
+    createBladeMaterial(),
+    createT3PlasmaGlobMaterial(),
+    createTendrilTubeMaterial(true),
+    createTendrilTubeMaterial(false),
+    createFireVolumeMaterial(),
+    createSmokeVolumeMaterial(),
+
+    // t12Vfx
+    createLightningBeamMaterial(true),
+    createLightningBeamMaterial(false),
+    createCyanStarburstMaterial(),
+    createLightningRingMaterial(),
+    createSlashRibbonMaterial(true),
+    createSlashRibbonMaterial(false),
+    createT12PlasmaGlobMaterial(true),
+    createT12PlasmaGlobMaterial(false),
+    createHexShieldMaterial(),
+    createMuzzleFlashMaterial(true),
+    createMuzzleFlashMaterial(false),
+    createEnergyArcMaterial(),
+    createGoldOrbitMaterial(),
+    createMagentaRingMaterial(),
+    createCyanCrackMaterial(),
+    createClawTrailMaterial(),
+    createWrapArcMaterial(),
+    createScorchDecalMaterial(),
+    createThrusterMaterial(),
+  ];
+
+  for (const mat of materials) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+  }
+
+  // Plate-cut sprites/decals and untonemapped plasma use MeshBasic/Sprite programs
+  // that would otherwise compile on the first shot. Selective bloom stays on the
+  // existing UnrealBloomPass; these materials only skip ACES on the plasma layer.
+  const plateSpriteAdd = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const plateSpriteNorm = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const plasmaSprite = new THREE.SpriteMaterial({
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const plateDecal = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite]) {
+    const sprite = new THREE.Sprite(mat);
+    sprite.frustumCulled = false;
+    group.add(sprite);
+  }
+  const decalMesh = new THREE.Mesh(geo, plateDecal);
+  decalMesh.frustumCulled = false;
+  group.add(decalMesh);
+
+  return group;
+}

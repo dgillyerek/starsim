@@ -33,6 +33,7 @@ export class RtsInput {
   private dragStart: { x: number; y: number } | null = null;
   private isBoxDragging = false;
   private isPanDragging = false;
+  private placementGhostDirty = false;
   private panLast = { x: 0, y: 0 };
   private keysDown = new Set<string>();
   private mouseClient = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
@@ -500,7 +501,7 @@ export class RtsInput {
       }
 
       if (this.placingBuildingKind !== null) {
-        this.updatePlacementGhost(e.clientX, e.clientY);
+        this.placementGhostDirty = true;
       }
 
       if (this.dragStart) {
@@ -663,6 +664,10 @@ export class RtsInput {
     if (dx !== 0 || dz !== 0) {
       this.renderer.panCamera(dx, dz);
     }
+    if (this.placementGhostDirty && this.placingBuildingKind !== null) {
+      this.placementGhostDirty = false;
+      this.updatePlacementGhost(this.mouseClient.x, this.mouseClient.y);
+    }
   }
 
   private setCursorMode(mode: CursorCommandMode): void {
@@ -713,9 +718,7 @@ export class RtsInput {
     }
   }
 
-  private pickUnitAt(clientX: number, clientY: number, teamFilter?: number): number | null {
-    const world = this.renderer.screenToGround(clientX, clientY);
-    if (!world) return null;
+  private pickUnitAtWorld(world: { x: number; y: number }, teamFilter?: number): number | null {
     let bestId: number | null = null;
     let bestDist = Infinity;
     for (const u of this.renderer.lastRenderedUnits.values()) {
@@ -730,9 +733,12 @@ export class RtsInput {
     return bestId;
   }
 
-  private pickResourceAt(clientX: number, clientY: number): { id: number; kind: number; x: number; y: number; z: number } | null {
+  private pickUnitAt(clientX: number, clientY: number, teamFilter?: number): number | null {
     const world = this.renderer.screenToGround(clientX, clientY);
-    if (!world) return null;
+    return world ? this.pickUnitAtWorld(world, teamFilter) : null;
+  }
+
+  private pickResourceAtWorld(world: { x: number; y: number }): { id: number; kind: number; x: number; y: number; z: number } | null {
     let best: { id: number; kind: number; x: number; y: number; z: number } | null = null;
     let bestDist = Infinity;
     for (const r of this.renderer.lastResources.values()) {
@@ -747,9 +753,7 @@ export class RtsInput {
     return best;
   }
 
-  private pickBuildingAt(clientX: number, clientY: number, teamFilter?: number): { id: number; x: number; y: number; z: number } | null {
-    const world = this.renderer.screenToGround(clientX, clientY);
-    if (!world) return null;
+  private pickBuildingAtWorld(world: { x: number; y: number }, teamFilter?: number): { id: number; x: number; y: number; z: number } | null {
     let best: { id: number; x: number; y: number; z: number } | null = null;
     let bestDist = Infinity;
     for (const b of this.renderer.lastBuildings.values()) {
@@ -762,6 +766,11 @@ export class RtsInput {
       }
     }
     return best;
+  }
+
+  private pickBuildingAt(clientX: number, clientY: number, teamFilter?: number): { id: number; x: number; y: number; z: number } | null {
+    const world = this.renderer.screenToGround(clientX, clientY);
+    return world ? this.pickBuildingAtWorld(world, teamFilter) : null;
   }
 
   private placementRadiusFor(kind: number): number {
@@ -846,9 +855,10 @@ export class RtsInput {
   }
 
   private finishSingleSelect(clientX: number, clientY: number, shift: boolean): void {
-    const picked = this.pickUnitAt(clientX, clientY, 0);
+    const world = this.renderer.screenToGround(clientX, clientY);
+    const picked = world ? this.pickUnitAtWorld(world, 0) : null;
     if (picked === null) {
-      const bldg = this.pickBuildingAt(clientX, clientY, 0);
+      const bldg = world ? this.pickBuildingAtWorld(world, 0) : null;
       if (bldg) {
         const info = this.renderer.lastBuildings.get(bldg.id);
         const now = performance.now();
@@ -978,13 +988,15 @@ export class RtsInput {
 
   private executeRightClick(clientX: number, clientY: number, queued: boolean): void {
     const ids = Array.from(this.selectedIds);
+    const world = this.renderer.screenToGround(clientX, clientY);
+    if (!world) return;
 
     if (ids.length === 0 && this.selectedBuildingIds.size > 0) {
       const readyProducers = Array.from(this.selectedBuildingIds)
         .map((id) => this.renderer.lastBuildings.get(id))
         .filter((b): b is NonNullable<typeof b> => Boolean(b && b.team === 0 && b.constructProgress >= 0.999 && isProductionBuilding(b.kind)));
       if (readyProducers.length > 0) {
-        const resNode = this.pickResourceAt(clientX, clientY);
+        const resNode = this.pickResourceAtWorld(world);
         if (resNode) {
           let anyOk = false;
           for (const b of readyProducers) {
@@ -997,8 +1009,6 @@ export class RtsInput {
           }
           return;
         }
-        const world = this.renderer.screenToGround(clientX, clientY);
-        if (!world) return;
         let anyOk = false;
         for (const b of readyProducers) {
           if (this.sim.cmdSetRally(b.id, world.x, world.y, 0, 0)) anyOk = true;
@@ -1014,7 +1024,7 @@ export class RtsInput {
 
     if (ids.length === 0) return;
 
-    const friendlyBldg = this.pickBuildingAt(clientX, clientY, 0);
+    const friendlyBldg = this.pickBuildingAtWorld(world, 0);
     if (friendlyBldg !== null) {
       const info = this.renderer.lastBuildings.get(friendlyBldg.id);
       if (info && info.constructProgress < 0.999) {
@@ -1031,7 +1041,7 @@ export class RtsInput {
       }
     }
 
-    const enemyId = this.pickUnitAt(clientX, clientY, 1);
+    const enemyId = this.pickUnitAtWorld(world, 1);
     if (enemyId !== null) {
       this.sim.cmdAttackTarget(ids, enemyId, 0, queued);
       const target = this.renderer.lastRenderedUnits.get(enemyId);
@@ -1041,7 +1051,7 @@ export class RtsInput {
       return;
     }
 
-    const enemyBldg = this.pickBuildingAt(clientX, clientY, 1);
+    const enemyBldg = this.pickBuildingAtWorld(world, 1);
     if (enemyBldg !== null) {
       this.sim.cmdAttackBuilding(ids, enemyBldg.id, 0, queued);
       this.renderer.spawnGroundPing(enemyBldg.x, enemyBldg.y, 0xff4655, enemyBldg.z);
@@ -1050,7 +1060,7 @@ export class RtsInput {
       return;
     }
 
-    const resNode = this.pickResourceAt(clientX, clientY);
+    const resNode = this.pickResourceAtWorld(world);
     if (resNode !== null) {
       const harvIds: number[] = [];
       const armyIds: number[] = [];
@@ -1077,8 +1087,6 @@ export class RtsInput {
       return;
     }
 
-    const world = this.renderer.screenToGround(clientX, clientY);
-    if (!world) return;
     this.issueMoveToWorld(world.x, world.y, queued);
   }
 

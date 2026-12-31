@@ -50,6 +50,9 @@ export interface BuildingStateRig {
   drips: THREE.Mesh[];
   workLights: THREE.PointLight[];
   lastPhase: BuildingStatePhase;
+  lastCharAmt?: number;
+  lastBreakTier?: number;
+  lastDamaged?: boolean;
 }
 
 export interface BuildingRuin {

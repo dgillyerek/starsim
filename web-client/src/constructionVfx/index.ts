@@ -34,6 +34,11 @@ export type {
 };
 export { createVanguardWeldFlashSprite } from './shaders';
 
+const prefabBoundsCache = new WeakMap<
+  THREE.Object3D,
+  { min: THREE.Vector3; max: THREE.Vector3; size: THREE.Vector3; center: THREE.Vector3 }
+>();
+
 export function createUnitConstructionRig(options: UnitConstructionRigOptions): UnitConstructionRig {
   const { unitKind, style, prefab, targetW, team } = options;
   const cache = getSharedCache();
@@ -45,10 +50,21 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
   const localMats: THREE.Material[] = [];
 
   const solidModel = SkeletonUtils.clone(prefab);
-  solidModel.updateMatrixWorld(true);
-  const rawBox = new THREE.Box3().setFromObject(solidModel);
-  const rawSize = rawBox.getSize(new THREE.Vector3());
-  const rawCenter = rawBox.getCenter(new THREE.Vector3());
+  let cachedBounds = prefabBoundsCache.get(prefab);
+  if (!cachedBounds) {
+    prefab.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(prefab);
+    cachedBounds = {
+      min: b.min.clone(),
+      max: b.max.clone(),
+      size: b.getSize(new THREE.Vector3()),
+      center: b.getCenter(new THREE.Vector3()),
+    };
+    prefabBoundsCache.set(prefab, cachedBounds);
+  }
+  const rawBox = cachedBounds;
+  const rawSize = cachedBounds.size;
+  const rawCenter = cachedBounds.center;
   const maxHoriz = Math.max(0.01, rawSize.x, rawSize.z);
   const s = targetW / maxHoriz;
   const baseModelY = -rawBox.min.y * s;

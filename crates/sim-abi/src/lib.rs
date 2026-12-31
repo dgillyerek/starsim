@@ -45,8 +45,7 @@ struct AbiState {
     catalog_json_buf: Vec<u8>,
     map_json_buf: Vec<u8>,
     replay_json_buf: Vec<u8>,
-    banner_buf: Vec<u8>,
-    fog_buf: Vec<u8>,
+    hash_dirty: bool,
 }
 
 impl AbiState {
@@ -80,8 +79,7 @@ impl AbiState {
             catalog_json_buf: Vec::new(),
             map_json_buf: Vec::new(),
             replay_json_buf: Vec::new(),
-            banner_buf: Vec::new(),
-            fog_buf: Vec::new(),
+            hash_dirty: true,
         };
         s.sync_static_buffers();
         s.sync_map_buffers();
@@ -153,15 +151,17 @@ impl AbiState {
             if u.kind.is_harvester() {
                 harv_counts[team_idx] += 1;
             }
-            push_order_waypoint(&mut self.order_queue_buf, &self.sim, u.id, 0, u.order);
-            for (seq, q) in u.order_queue.iter().enumerate() {
-                push_order_waypoint(
-                    &mut self.order_queue_buf,
-                    &self.sim,
-                    u.id,
-                    (seq + 1) as u32,
-                    *q,
-                );
+            if (!fog_on || u.team == viewer) && !u.order_queue.is_empty() {
+                push_order_waypoint(&mut self.order_queue_buf, &self.sim, u.id, 0, u.order);
+                for (seq, q) in u.order_queue.iter().enumerate() {
+                    push_order_waypoint(
+                        &mut self.order_queue_buf,
+                        &self.sim,
+                        u.id,
+                        (seq + 1) as u32,
+                        *q,
+                    );
+                }
             }
             if fog_on
                 && u.team != viewer
@@ -452,17 +452,17 @@ impl AbiState {
             self.sim.supply_cap(1),
         ];
 
-        let hash = self.sim.state_hash();
         self.stats_buf = [
             self.sim.tick,
             p0_alive,
             p1_alive,
             self.sim.kill_counts[0],
             self.sim.kill_counts[1],
-            (hash & 0xFFFF_FFFF) as u32,
-            ((hash >> 32) & 0xFFFF_FFFF) as u32,
+            self.stats_buf[5],
+            self.stats_buf[6],
             self.sim.scenario_state as u32,
         ];
+        self.hash_dirty = true;
     }
 
     fn read_scratch_ids(&self, count: u32) -> Vec<u32> {
@@ -894,7 +894,16 @@ pub extern "C" fn sim_get_economy_len() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn sim_get_stats_ptr() -> *const u32 {
-    STATE.with(|cell| cell.borrow().stats_buf.as_ptr())
+    STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.hash_dirty {
+            let hash = st.sim.state_hash();
+            st.stats_buf[5] = (hash & 0xFFFF_FFFF) as u32;
+            st.stats_buf[6] = ((hash >> 32) & 0xFFFF_FFFF) as u32;
+            st.hash_dirty = false;
+        }
+        st.stats_buf.as_ptr()
+    })
 }
 
 // ============================================================================
@@ -1096,16 +1105,12 @@ pub extern "C" fn sim_load_triggers_json(len: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn sim_get_banner_len() -> u32 {
-    STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.banner_buf = st.sim.banner_text.clone().into_bytes();
-        st.banner_buf.len() as u32
-    })
+    STATE.with(|cell| cell.borrow().sim.banner_text.len() as u32)
 }
 
 #[no_mangle]
 pub extern "C" fn sim_get_banner_ptr() -> *const u8 {
-    STATE.with(|cell| cell.borrow().banner_buf.as_ptr())
+    STATE.with(|cell| cell.borrow().sim.banner_text.as_ptr())
 }
 
 #[no_mangle]
@@ -1134,17 +1139,19 @@ pub extern "C" fn sim_set_viewer_team(team: u32) {
 #[no_mangle]
 pub extern "C" fn sim_get_fog_len() -> u32 {
     STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
+        let st = cell.borrow();
         let viewer = st.sim.viewer_team;
-        let data = st.sim.fog.team_grid(viewer).to_vec();
-        st.fog_buf = data;
-        st.fog_buf.len() as u32
+        st.sim.fog.team_grid(viewer).len() as u32
     })
 }
 
 #[no_mangle]
 pub extern "C" fn sim_get_fog_ptr() -> *const u8 {
-    STATE.with(|cell| cell.borrow().fog_buf.as_ptr())
+    STATE.with(|cell| {
+        let st = cell.borrow();
+        let viewer = st.sim.viewer_team;
+        st.sim.fog.team_grid(viewer).as_ptr()
+    })
 }
 
 #[no_mangle]

@@ -397,6 +397,7 @@ export interface BuildingVisual {
   kind: number;
   faction: number;
   trainPreview?: BuildingTrainPreview;
+  trainPreviewPool?: Map<number, BuildingTrainPreview>;
   /** Smooth 0..1 blend for Chrysalis Pit gestation VFX so idle and building stay coherent. */
   pitBlend?: number;
   pitHoldKind?: number;

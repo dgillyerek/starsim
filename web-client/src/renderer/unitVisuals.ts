@@ -38,6 +38,25 @@ export class UnitManager {
   readonly unitVisuals = new Map<number, UnitVisual>();
   readonly lastRenderedUnits = new Map<number, RenderedUnitInfo>();
 
+  private mitePool: {
+    meshes: Array<{ im: THREE.InstancedMesh; localMatrix: THREE.Matrix4 }>;
+    shadows: THREE.InstancedMesh;
+    selRings: THREE.InstancedMesh;
+    fit: number;
+    offset: THREE.Vector3;
+    visualHeight: number;
+    capacity: number;
+    activeIds: Set<number>;
+  } | null | undefined = undefined;
+  private readonly _miteTmpMat = new THREE.Matrix4();
+  private readonly _miteUnitMat = new THREE.Matrix4();
+  private readonly _miteFitMat = new THREE.Matrix4();
+  private readonly _mitePos = new THREE.Vector3();
+  private readonly _miteQuat = new THREE.Quaternion();
+  private readonly _miteScale = new THREE.Vector3();
+  private readonly _miteEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly _flatQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+
   private ringGeo = new THREE.RingGeometry(0.84, 1.0, 28);
   private holdGeo = new THREE.RingGeometry(0.66, 0.78, 6);
   private shadowDiscGeo = new THREE.CircleGeometry(1, 16);
@@ -82,6 +101,93 @@ export class UnitManager {
     return this.cameraCtrl.worldToScreen(wx, wy, wz);
   }
 
+  private ensureMitePool(): typeof this.mitePool {
+    if (this.mitePool !== undefined) return this.mitePool;
+    const prefab = this.modelPrefabs.get(UnitKind.RazorMite);
+    if (!prefab) return undefined;
+
+    let hasSkinned = false;
+    const parts: Array<{ mesh: THREE.Mesh; localMatrix: THREE.Matrix4 }> = [];
+    prefab.updateMatrixWorld(true);
+    prefab.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        hasSkinned = true;
+      } else if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        parts.push({ mesh: m, localMatrix: m.matrixWorld.clone() });
+      }
+    });
+    if (hasSkinned || parts.length === 0) {
+      this.mitePool = null;
+      return null;
+    }
+
+    const capacity = 96;
+    const targetW = UNIT_TARGET_WIDTH[UnitKind.RazorMite] ?? 0.42;
+    let cachedBounds = this.assets.modelBounds.get(UnitKind.RazorMite);
+    if (!cachedBounds) {
+      const b = new THREE.Box3().setFromObject(prefab);
+      cachedBounds = {
+        min: b.min.clone(),
+        size: b.getSize(new THREE.Vector3()),
+        center: b.getCenter(new THREE.Vector3()),
+      };
+    }
+    const horiz = Math.max(cachedBounds.size.x, cachedBounds.size.z);
+    const fit = horiz > 0.01 && cachedBounds.size.y > 0.01 ? targetW / horiz : targetW;
+    const offset = new THREE.Vector3(
+      -cachedBounds.center.x * fit,
+      -cachedBounds.min.y * fit,
+      -cachedBounds.center.z * fit,
+    );
+    const visualHeight = Math.max(0.25, cachedBounds.size.y * fit);
+
+    const meshes = parts.map(({ mesh, localMatrix }) => {
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const im = new THREE.InstancedMesh(mesh.geometry, mat, capacity);
+      im.count = 0;
+      im.castShadow = false;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(im);
+      return { im, localMatrix };
+    });
+
+    const shadows = new THREE.InstancedMesh(this.shadowDiscGeo, this.matShadowDisc, capacity);
+    shadows.count = 0;
+    shadows.frustumCulled = false;
+    shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(shadows);
+
+    const selMat = new THREE.MeshBasicMaterial({
+      color: this.selectionColorForFaction(factionForUnitKind(UnitKind.RazorMite)),
+      map: this.selectionTexForFaction(factionForUnitKind(UnitKind.RazorMite)),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const selRings = new THREE.InstancedMesh(this.quadGeo, selMat, capacity);
+    selRings.count = 0;
+    selRings.frustumCulled = false;
+    selRings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(selRings);
+
+    this.mitePool = {
+      meshes,
+      shadows,
+      selRings,
+      fit,
+      offset,
+      visualHeight,
+      capacity,
+      activeIds: new Set(),
+    };
+    return this.mitePool;
+  }
+
   private createUnitVisual(team: number, kind: number, radius: number, initialHealth: number): UnitVisual {
     const root = new THREE.Group();
     const modelRoot = new THREE.Group();
@@ -94,17 +200,25 @@ export class UnitManager {
     modelRoot.add(model);
 
     const targetW = UNIT_TARGET_WIDTH[kind] ?? Math.max(0.5, radius * 2);
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model);
-    const size = bounds.getSize(new THREE.Vector3());
+    let cachedBounds = this.assets.modelBounds.get(kind);
+    if (!cachedBounds) {
+      model.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(model);
+      cachedBounds = {
+        min: b.min.clone(),
+        size: b.getSize(new THREE.Vector3()),
+        center: b.getCenter(new THREE.Vector3()),
+      };
+    }
+    const size = cachedBounds.size;
     const horiz = Math.max(size.x, size.z);
     let visualHeight = targetW;
     if (horiz > 0.01 && size.y > 0.01) {
       const fit = targetW / horiz;
       model.scale.setScalar(fit);
-      const cx = (bounds.min.x + bounds.max.x) * 0.5;
-      const cz = (bounds.min.z + bounds.max.z) * 0.5;
-      model.position.set(-cx * fit, -bounds.min.y * fit, -cz * fit);
+      const cx = cachedBounds.center.x;
+      const cz = cachedBounds.center.z;
+      model.position.set(-cx * fit, -cachedBounds.min.y * fit, -cz * fit);
       visualHeight = Math.max(0.3, size.y * fit);
     } else {
       model.scale.setScalar(targetW);
@@ -386,6 +500,10 @@ export class UnitManager {
   ): void {
     const aliveIds = new Set<number>();
     this.lastRenderedUnits.clear();
+    const mitePool = this.ensureMitePool();
+    let miteCount = 0;
+    let miteSelCount = 0;
+    if (mitePool) mitePool.activeIds.clear();
 
     // Lowest unit id owns the siphon visual if two snapshots ever name the same node.
     const harvestOwner = new Map<number, number>();
@@ -445,6 +563,61 @@ export class UnitManager {
         formMode,
         meshLinks,
       });
+
+      if (kind === UnitKind.RazorMite && mitePool && miteCount < mitePool.capacity) {
+        mitePool.activeIds.add(id);
+        const isSelected = selectedIds.has(id);
+        const inView = this.cameraCtrl.isSphereVisible(
+          ix,
+          iz + mitePool.visualHeight * 0.5,
+          iy,
+          Math.max(radius, mitePool.visualHeight) * 1.4,
+        );
+        if (inView) {
+          const bob = Math.sin(animPhase * 2.5 + id) * 0.02;
+          this._mitePos.set(ix, iz + bob, iy);
+          this._miteEuler.set(0, -facing, 0);
+          this._miteQuat.setFromEuler(this._miteEuler);
+          this._miteScale.setScalar(1);
+          this._miteUnitMat.compose(this._mitePos, this._miteQuat, this._miteScale);
+
+          for (const part of mitePool.meshes) {
+            this._miteTmpMat.copy(this._miteUnitMat);
+            // Apply cached fit + offset inside unit local space
+            this._mitePos.copy(mitePool.offset);
+            this._miteQuat.identity();
+            this._miteScale.setScalar(mitePool.fit);
+            this._miteFitMat.compose(this._mitePos, this._miteQuat, this._miteScale);
+            this._miteTmpMat.multiply(this._miteFitMat).multiply(part.localMatrix);
+            part.im.setMatrixAt(miteCount, this._miteTmpMat);
+          }
+
+          this._mitePos.set(ix, iz + 0.025, iy);
+          this._miteScale.setScalar(radius * 1.15);
+          this._miteTmpMat.compose(this._mitePos, this._flatQuat, this._miteScale);
+          mitePool.shadows.setMatrixAt(miteCount, this._miteTmpMat);
+          miteCount++;
+
+          if (isSelected) {
+            this._mitePos.set(ix, iz + 0.04, iy);
+            this._miteScale.setScalar(radius * 1.42);
+            this._miteTmpMat.compose(this._mitePos, this._flatQuat, this._miteScale);
+            mitePool.selRings.setMatrixAt(miteSelCount++, this._miteTmpMat);
+          }
+
+          const showHp = this.alwaysShowHp || isSelected || hpRatio < 0.99 || shieldRatio < 0.99;
+          if (showHp) {
+            const scr = this.worldToScreen(ix, iz + mitePool.visualHeight + 0.14, iy);
+            const barW = THREE.MathUtils.clamp(16 + radius * 28, 16, 40);
+            this.hpBars.updateBar(id, team, true, scr.visible, scr.x, scr.y - 14, barW, hpRatio, shieldRatio);
+          } else {
+            this.hpBars.updateBar(id, team, true, false, 0, 0, 0, 0, 0);
+          }
+        } else {
+          this.hpBars.updateBar(id, team, false, false, 0, 0, 0, 0, 0);
+        }
+        continue;
+      }
 
       let vis = this.unitVisuals.get(id);
       if (vis && (vis.kind !== kind || vis.team !== team)) {
@@ -540,6 +713,21 @@ export class UnitManager {
         vis.visualFacing = lerpAngle(vis.visualFacing, aimFacing, 1 - Math.exp(-turnRate * dt));
       }
       vis.modelRoot.rotation.y = -vis.visualFacing;
+
+      const isSelected = selectedIds.has(id);
+      const inView = this.cameraCtrl.isSphereVisible(
+        ix,
+        iz + vis.visualHeight * 0.5,
+        iy,
+        Math.max(radius, vis.visualHeight) * 1.4,
+      );
+      if (!inView) {
+        vis.root.position.set(ix, iz + exitLift, iy);
+        vis.selRing.visible = isSelected;
+        vis.holdRing.visible = orderFlag === 1;
+        this.hpBars.updateBar(id, team, false, false, 0, 0, 0, 0, 0);
+        continue;
+      }
 
       if (vis.legL && vis.legR) {
         const swing = isMoving ? Math.sin(animPhase * 2.1) * 0.42 : 0;
@@ -710,7 +898,6 @@ export class UnitManager {
         (vis.buffHalo.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(elapsedSec * 12) * 0.2;
       }
 
-      const isSelected = selectedIds.has(id);
       vis.selRing.visible = isSelected;
       vis.holdRing.visible = orderFlag === 1;
 
@@ -732,8 +919,19 @@ export class UnitManager {
       }
     }
 
+    if (mitePool) {
+      for (const part of mitePool.meshes) {
+        part.im.count = miteCount;
+        if (miteCount > 0) part.im.instanceMatrix.needsUpdate = true;
+      }
+      mitePool.shadows.count = miteCount;
+      if (miteCount > 0) mitePool.shadows.instanceMatrix.needsUpdate = true;
+      mitePool.selRings.count = miteSelCount;
+      if (miteSelCount > 0) mitePool.selRings.instanceMatrix.needsUpdate = true;
+    }
+
     for (const [id, vis] of this.unitVisuals.entries()) {
-      if (!aliveIds.has(id)) {
+      if (!aliveIds.has(id) || mitePool?.activeIds.has(id)) {
         vis.mixer?.stopAllAction();
         if (vis.muzzleFlash) {
           (vis.muzzleFlash.material as THREE.Material).dispose();
@@ -746,6 +944,12 @@ export class UnitManager {
   }
 
   clear(): void {
+    if (this.mitePool) {
+      for (const part of this.mitePool.meshes) part.im.count = 0;
+      this.mitePool.shadows.count = 0;
+      this.mitePool.selRings.count = 0;
+      this.mitePool.activeIds.clear();
+    }
     for (const vis of this.unitVisuals.values()) {
       vis.mixer?.stopAllAction();
       if (vis.muzzleFlash) {

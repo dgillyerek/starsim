@@ -4,13 +4,10 @@ import { Faction } from '../simBridge';
 import type {
   BuildingVisual,
   FxBeam,
-  FxBurst,
   FxDome,
-  FxFlash,
   FxLightning,
   FxRing,
   FxSlash,
-  FxSmoke,
   FxTracer,
   PooledLight,
   RenderedBuildingInfo,
@@ -18,6 +15,40 @@ import type {
 import type { VfxTextureCache } from './vfxTextures';
 import { T3VfxSystem } from './t3Vfx';
 import { T12VfxSystem } from './t12Vfx';
+
+interface InstSpark {
+  px: number;
+  py: number;
+  pz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  life: number;
+  maxLife: number;
+  baseScale: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface InstQuad {
+  px: number;
+  py: number;
+  pz: number;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+  rise: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+const MAX_INST_SPARKS = 260;
+const MAX_INST_FLASHES = 140;
+const MAX_INST_SMOKES = 48;
 
 export interface VfxCallbacks {
   getFactionForTeam: (team: number) => number;
@@ -43,11 +74,11 @@ export class VfxSystem {
   private lightnings: FxLightning[] = [];
   private beams: FxBeam[] = [];
   private rings: FxRing[] = [];
-  private bursts: FxBurst[] = [];
-  private flashes: FxFlash[] = [];
+  private bursts: InstSpark[] = [];
+  private flashes: InstQuad[] = [];
   private domes: FxDome[] = [];
   private slashes: FxSlash[] = [];
-  private smokes: FxSmoke[] = [];
+  private smokes: InstQuad[] = [];
   private decals: FxRing[] = [];
   private pooledLights: PooledLight[] = [];
   private nextLightIdx = 0;
@@ -62,6 +93,14 @@ export class VfxSystem {
   private domeGeo = new THREE.SphereGeometry(1, 20, 14);
   private readonly upVec = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpScale = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpMat4 = new THREE.Matrix4();
+  private readonly tmpColor = new THREE.Color();
+  private readonly sparkInstanced: THREE.InstancedMesh;
+  private readonly flashInstanced: THREE.InstancedMesh;
+  private readonly smokeInstanced: THREE.InstancedMesh;
 
   constructor(scene: THREE.Scene, textures: VfxTextureCache, callbacks: VfxCallbacks) {
     this.scene = scene;
@@ -69,6 +108,49 @@ export class VfxSystem {
     this.callbacks = callbacks;
     this.t3 = new T3VfxSystem(scene);
     this.t12 = new T12VfxSystem(scene);
+
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.sparkInstanced = new THREE.InstancedMesh(this.sparkGeo, sparkMat, MAX_INST_SPARKS);
+    this.sparkInstanced.count = 0;
+    this.sparkInstanced.frustumCulled = false;
+    this.sparkInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.sparkInstanced);
+
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: this.getVfxGlowTex(),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.flashInstanced = new THREE.InstancedMesh(this.quadGeo, flashMat, MAX_INST_FLASHES);
+    this.flashInstanced.count = 0;
+    this.flashInstanced.frustumCulled = false;
+    this.flashInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.flashInstanced);
+
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: this.getVfxGlowTex(),
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.smokeInstanced = new THREE.InstancedMesh(this.quadGeo, smokeMat, MAX_INST_SMOKES);
+    this.smokeInstanced.count = 0;
+    this.smokeInstanced.frustumCulled = false;
+    this.smokeInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.smokeInstanced);
+
     this.setupPooledLights();
   }
 
@@ -332,20 +414,21 @@ export class VfxSystem {
     endScale: number,
     dur: number,
   ): void {
-    if (this.flashes.length > 140) return;
-    const mat = new THREE.SpriteMaterial({
-      color,
-      map: this.getVfxGlowTex(),
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+    if (this.flashes.length >= MAX_INST_FLASHES) return;
+    this.tmpColor.setHex(color);
+    this.flashes.push({
+      px: x,
+      py: y,
+      pz: z,
+      life: dur,
+      maxLife: dur,
+      startScale,
+      endScale,
+      rise: 0,
+      r: this.tmpColor.r,
+      g: this.tmpColor.g,
+      b: this.tmpColor.b,
     });
-    const sprite = new THREE.Sprite(mat);
-    sprite.position.set(x, y, z);
-    sprite.scale.setScalar(startScale);
-    this.scene.add(sprite);
-    this.flashes.push({ sprite, life: dur, maxLife: dur, startScale, endScale });
   }
 
   spawnEnergyDome(x: number, y: number, z: number, radius: number, color: number, dur: number): void {
@@ -432,19 +515,21 @@ export class VfxSystem {
     dur: number,
     rise: number,
   ): void {
-    if (this.smokes.length > 48) return;
-    const mat = new THREE.SpriteMaterial({
-      color,
-      map: this.getVfxGlowTex(),
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
+    if (this.smokes.length >= MAX_INST_SMOKES) return;
+    this.tmpColor.setHex(color);
+    this.smokes.push({
+      px: x,
+      py: y,
+      pz: z,
+      life: dur,
+      maxLife: dur,
+      startScale,
+      endScale,
+      rise,
+      r: this.tmpColor.r,
+      g: this.tmpColor.g,
+      b: this.tmpColor.b,
     });
-    const sprite = new THREE.Sprite(mat);
-    sprite.position.set(x, y, z);
-    sprite.scale.setScalar(startScale);
-    this.scene.add(sprite);
-    this.smokes.push({ sprite, life: dur, maxLife: dur, startScale, endScale, rise });
   }
 
   spawnSmokeTrail(
@@ -572,39 +657,36 @@ export class VfxSystem {
     gravity: number,
     scale = 1.0,
   ): void {
-    if (this.bursts.length > 260) return;
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
+    if (this.bursts.length >= MAX_INST_SPARKS) return;
+    this.tmpColor.setHex(color);
+    const cr = this.tmpColor.r;
+    const cg = this.tmpColor.g;
+    const cb = this.tmpColor.b;
+    const avail = Math.min(count, MAX_INST_SPARKS - this.bursts.length);
+    for (let i = 0; i < avail; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (0.4 + Math.random() * 0.85) * speed;
-      const vx = Math.cos(ang) * spd;
-      const vy = 1.6 + Math.random() * speed * 0.7;
-      const vz = Math.sin(ang) * spd;
-      mesh.position.set(x, y, z);
-      mesh.scale.set(scale, 0.25 * scale, scale);
-      this.scene.add(mesh);
+      const life = 0.22 + Math.random() * 0.18;
       this.bursts.push({
-        mesh,
-        vx,
-        vy,
-        vz,
+        px: x,
+        py: y,
+        pz: z,
+        vx: Math.cos(ang) * spd,
+        vy: 1.6 + Math.random() * speed * 0.7,
+        vz: Math.sin(ang) * spd,
         gravity,
-        life: 0.22 + Math.random() * 0.18,
-        maxLife: 0.4,
+        life,
+        maxLife: life,
         baseScale: scale,
+        r: cr,
+        g: cg,
+        b: cb,
       });
     }
   }
 
 
-  stepVfx(dt: number): void {
+  stepVfx(dt: number, cameraQuat?: THREE.Quaternion): void {
     this.t3.step(dt);
     this.t12.step(dt);
     for (const pl of this.pooledLights) {
@@ -678,19 +760,32 @@ export class VfxSystem {
       }
     }
 
+    let flashCount = 0;
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const f = this.flashes[i];
       f.life -= dt;
       if (f.life <= 0) {
-        this.scene.remove(f.sprite);
-        f.sprite.material.dispose();
-        this.flashes.splice(i, 1);
-      } else {
-        const p = 1 - f.life / f.maxLife;
-        const s = f.startScale + (f.endScale - f.startScale) * (1 - (1 - p) * (1 - p));
-        f.sprite.scale.setScalar(s);
-        f.sprite.material.opacity = (1 - p) * 0.95;
+        this.flashes[i] = this.flashes[this.flashes.length - 1];
+        this.flashes.pop();
+        continue;
       }
+      const p = 1 - f.life / f.maxLife;
+      const fade = 1 - p;
+      const s = (f.startScale + (f.endScale - f.startScale) * (1 - fade * fade)) * Math.max(0.15, fade);
+      this.tmpPos.set(f.px, f.py, f.pz);
+      this.tmpScale.set(s, s, 1);
+      if (cameraQuat) this.tmpQuat.copy(cameraQuat);
+      else this.tmpQuat.identity();
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.flashInstanced.setMatrixAt(flashCount, this.tmpMat4);
+      this.tmpColor.setRGB(f.r * fade, f.g * fade, f.b * fade);
+      this.flashInstanced.setColorAt(flashCount, this.tmpColor);
+      flashCount++;
+    }
+    this.flashInstanced.count = flashCount;
+    if (flashCount > 0) {
+      this.flashInstanced.instanceMatrix.needsUpdate = true;
+      if (this.flashInstanced.instanceColor) this.flashInstanced.instanceColor.needsUpdate = true;
     }
 
     for (let i = this.domes.length - 1; i >= 0; i--) {
@@ -723,28 +818,41 @@ export class VfxSystem {
       }
     }
 
+    let sparkCount = 0;
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];
       b.life -= dt;
       if (b.life <= 0) {
-        this.scene.remove(b.mesh);
-        (b.mesh.material as THREE.Material).dispose();
-        this.bursts.splice(i, 1);
-      } else {
-        b.vy -= b.gravity * dt;
-        b.mesh.position.x += b.vx * dt;
-        b.mesh.position.y = Math.max(0.05, b.mesh.position.y + b.vy * dt);
-        b.mesh.position.z += b.vz * dt;
-        this.tmpDir.set(b.vx, b.vy, b.vz);
-        const spd = this.tmpDir.length();
-        if (spd > 0.05) {
-          this.tmpDir.divideScalar(spd);
-          b.mesh.quaternion.setFromUnitVectors(this.upVec, this.tmpDir);
-        }
-        const fade = b.life / b.maxLife;
-        b.mesh.scale.set(b.baseScale * (0.5 + 0.5 * fade), Math.max(0.14, spd * 0.095 * b.baseScale), b.baseScale * (0.5 + 0.5 * fade));
-        (b.mesh.material as THREE.MeshBasicMaterial).opacity = fade;
+        this.bursts[i] = this.bursts[this.bursts.length - 1];
+        this.bursts.pop();
+        continue;
       }
+      b.vy -= b.gravity * dt;
+      b.px += b.vx * dt;
+      b.py = Math.max(0.05, b.py + b.vy * dt);
+      b.pz += b.vz * dt;
+      this.tmpDir.set(b.vx, b.vy, b.vz);
+      const spd = this.tmpDir.length();
+      if (spd > 0.05) {
+        this.tmpDir.divideScalar(spd);
+        this.tmpQuat.setFromUnitVectors(this.upVec, this.tmpDir);
+      } else {
+        this.tmpQuat.identity();
+      }
+      const fade = b.life / b.maxLife;
+      const sx = b.baseScale * (0.5 + 0.5 * fade);
+      this.tmpPos.set(b.px, b.py, b.pz);
+      this.tmpScale.set(sx, Math.max(0.14, spd * 0.095 * b.baseScale), sx);
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.sparkInstanced.setMatrixAt(sparkCount, this.tmpMat4);
+      this.tmpColor.setRGB(b.r * fade, b.g * fade, b.b * fade);
+      this.sparkInstanced.setColorAt(sparkCount, this.tmpColor);
+      sparkCount++;
+    }
+    this.sparkInstanced.count = sparkCount;
+    if (sparkCount > 0) {
+      this.sparkInstanced.instanceMatrix.needsUpdate = true;
+      if (this.sparkInstanced.instanceColor) this.sparkInstanced.instanceColor.needsUpdate = true;
     }
 
     for (let i = this.decals.length - 1; i >= 0; i--) {
@@ -759,19 +867,33 @@ export class VfxSystem {
       }
     }
 
+    let smokeCount = 0;
     for (let i = this.smokes.length - 1; i >= 0; i--) {
       const s = this.smokes[i];
       s.life -= dt;
       if (s.life <= 0) {
-        this.scene.remove(s.sprite);
-        s.sprite.material.dispose();
-        this.smokes.splice(i, 1);
-      } else {
-        const p = 1 - s.life / s.maxLife;
-        s.sprite.position.y += s.rise * dt;
-        s.sprite.scale.setScalar(s.startScale + (s.endScale - s.startScale) * p);
-        s.sprite.material.opacity = (1 - p) * 0.55;
+        this.smokes[i] = this.smokes[this.smokes.length - 1];
+        this.smokes.pop();
+        continue;
       }
+      const p = 1 - s.life / s.maxLife;
+      const fade = 1 - p;
+      s.py += s.rise * dt;
+      const sc = (s.startScale + (s.endScale - s.startScale) * p) * Math.max(0.15, fade);
+      this.tmpPos.set(s.px, s.py, s.pz);
+      this.tmpScale.set(sc, sc, 1);
+      if (cameraQuat) this.tmpQuat.copy(cameraQuat);
+      else this.tmpQuat.identity();
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.smokeInstanced.setMatrixAt(smokeCount, this.tmpMat4);
+      this.tmpColor.setRGB(s.r, s.g, s.b);
+      this.smokeInstanced.setColorAt(smokeCount, this.tmpColor);
+      smokeCount++;
+    }
+    this.smokeInstanced.count = smokeCount;
+    if (smokeCount > 0) {
+      this.smokeInstanced.instanceMatrix.needsUpdate = true;
+      if (this.smokeInstanced.instanceColor) this.smokeInstanced.instanceColor.needsUpdate = true;
     }
   }
 
@@ -809,16 +931,10 @@ export class VfxSystem {
       (d.mesh.material as THREE.Material).dispose();
     }
     this.decals = [];
-    for (const b of this.bursts) {
-      this.scene.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
-    }
-    this.bursts = [];
-    for (const f of this.flashes) {
-      this.scene.remove(f.sprite);
-      f.sprite.material.dispose();
-    }
-    this.flashes = [];
+    this.bursts.length = 0;
+    this.sparkInstanced.count = 0;
+    this.flashes.length = 0;
+    this.flashInstanced.count = 0;
     for (const dm of this.domes) {
       this.scene.remove(dm.mesh);
       (dm.mesh.material as THREE.Material).dispose();
@@ -829,11 +945,8 @@ export class VfxSystem {
       (sl.mesh.material as THREE.Material).dispose();
     }
     this.slashes = [];
-    for (const sm of this.smokes) {
-      this.scene.remove(sm.sprite);
-      sm.sprite.material.dispose();
-    }
-    this.smokes = [];
+    this.smokes.length = 0;
+    this.smokeInstanced.count = 0;
     this.t3.clear();
     this.t12.clear();
   }

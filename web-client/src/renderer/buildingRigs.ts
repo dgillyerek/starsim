@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BuildingKind, Faction, UNIT_STRIDE, UnitKind } from '../simBridge';
+import { BuildingKind, UNIT_STRIDE, UnitKind } from '../simBridge';
 import {
   BUILDING_TRAIN_BAYS,
   _forgeAxisZ,
@@ -37,39 +37,10 @@ export function isHeroBuildingKind(kind: number): boolean {
     );
   }
 
-  export function createHeroBounceLight(faction: number, kind: number, radius: number): THREE.PointLight | null {
-    if (!isHeroBuildingKind(kind)) return null;
-
-    let color = 0x38e8ff;
-    if (faction === Faction.Vanguard) {
-      color = 0xffaa44;
-    } else if (faction === Faction.Xenovir) {
-      color = kind === BuildingKind.CommandHQ ? 0x66d8ff : 0xe855ff;
-    }
-
-    const isHq = kind === BuildingKind.CommandHQ;
-    const isT3 =
-      kind === BuildingKind.StriderGantry ||
-      kind === BuildingKind.SingularityForge ||
-      kind === BuildingKind.ChrysalisPit;
-    const isAxiomHq = faction === Faction.Axiom && kind === BuildingKind.CommandHQ;
-    const isPit = kind === BuildingKind.ChrysalisPit;
-    const height = radius * (isAxiomHq ? 0.93 : isHq ? 0.92 : isPit ? 0.22 : isT3 ? 0.78 : 0.64);
-    // Viewer crystal bounce is 0.78 / 1.05 / decay 2.3 at GLB scale 1; HQ radius scales those units.
-    const intensity = isAxiomHq ? 0.78 * radius * radius : isHq ? 3.6 : isPit ? 1.55 : isT3 ? 2.9 : 2.5;
-    if (isAxiomHq) color = 0x24dcff;
-    if (isPit) color = 0xc45cff;
-    const distance = isAxiomHq
-      ? Math.max(2.4, 1.05 * radius)
-      : isPit
-        ? Math.max(1.8, radius * 0.92)
-        : Math.max(6.5, radius * 2.55);
-    const decay = isAxiomHq ? 2.3 : 2;
-    const light = new THREE.PointLight(color, intensity, distance, decay);
-    light.position.set(0, height, 0);
-    light.castShadow = false;
-    light.name = 'heroBounceLight';
-    return light;
+  export function createHeroBounceLight(_faction: number, _kind: number, _radius: number): THREE.PointLight | null {
+    // Dynamic per-building PointLights trigger NUM_POINT_LIGHTS PBR shader recompiles (multi-second freezes).
+    // Emissive glow meshes + bloom carry the local bounce light without changing the global light count.
+    return null;
   }
 
 

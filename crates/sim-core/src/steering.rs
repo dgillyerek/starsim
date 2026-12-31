@@ -241,6 +241,7 @@ pub fn step_movement(
     economies: &[TeamEconomy],
     tuning: &TuningParams,
     scratch_neighbors: &mut Vec<usize>,
+    dirty: &mut Vec<bool>,
     map: &MapData,
     pathfinder: &mut FlowFieldCache,
 ) {
@@ -351,7 +352,8 @@ pub fn step_movement(
     // result stays bit-identical across native and WASM.
     // `dirty` tracks units that actually moved or were pushed so stationary units
     // skip redundant 15× static obstacle/building/resource scans.
-    let mut dirty = vec![false; n];
+    dirty.resize(n, false);
+    dirty.fill(false);
     for i in 0..n {
         if units[i].alive && (units[i].x != units[i].prev_x || units[i].y != units[i].prev_y) {
             dirty[i] = true;

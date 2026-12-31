@@ -21,6 +21,7 @@ import {
   makeSparkTexture,
 } from './textures';
 import { getPlateTextures, type PlateTextureKey } from '../plateVfx/plateTextures';
+import { PlateFxPool } from '../plateVfx/plateFxPool';
 
 interface TimedFx {
   root: THREE.Object3D;
@@ -93,6 +94,8 @@ const MAX_TRAIL = 28;
 
 export class T3VfxSystem {
   private readonly scene: THREE.Scene;
+  private readonly particleGroup = new THREE.Group();
+  private readonly debrisGroup = new THREE.Group();
   private readonly fx: TimedFx[] = [];
   private readonly particles: Particle[] = [];
   private readonly debris: Debris[] = [];
@@ -118,10 +121,9 @@ export class T3VfxSystem {
   private readonly fireTex: THREE.CanvasTexture;
   private readonly plasmaTex: THREE.CanvasTexture;
   private readonly sparkTex: THREE.CanvasTexture;
-  private smokeAtlas?: THREE.Texture;
-  private fireAtlas?: THREE.Texture;
   private plasmaAtlas?: THREE.Texture;
   private readonly plateTex = getPlateTextures();
+  private platePool!: PlateFxPool;
   private readonly shellMat: THREE.MeshStandardMaterial;
   private readonly shellRearMat: THREE.MeshBasicMaterial;
   private readonly debrisMat: THREE.MeshStandardMaterial;
@@ -151,6 +153,11 @@ export class T3VfxSystem {
       metalness: 0.12,
     });
     this.shellNoseGeo.translate(0, 0.2, 0);
+    this.particleGroup.name = 't3ParticlePool';
+    this.particleGroup.visible = false;
+    this.debrisGroup.name = 't3DebrisPool';
+    this.debrisGroup.visible = false;
+    this.scene.add(this.particleGroup, this.debrisGroup);
     for (let i = 0; i < MAX_PARTICLES; i++) this.particles.push(this.makeParticle());
     for (let i = 0; i < MAX_DEBRIS; i++) this.debris.push(this.makeDebris());
     const loader = new THREE.TextureLoader();
@@ -160,9 +167,8 @@ export class T3VfxSystem {
       tex.repeat.set(1 / 8, 1 / 8);
       return tex;
     };
-    loader.load('/assets/vfx/smoke_flipbook.png', (t) => { this.smokeAtlas = prep(t); });
-    loader.load('/assets/vfx/fire_flipbook.png', (t) => { this.fireAtlas = prep(t); });
     loader.load('/assets/vfx/plasma_flipbook.png', (t) => { this.plasmaAtlas = prep(t); });
+    this.platePool = new PlateFxPool(this.planeGeo, 48, 24);
     void this.plateTex.load();
   }
 
@@ -177,37 +183,22 @@ export class T3VfxSystem {
   ): void {
     const map = this.plateTex.get(key);
     if (!map) return;
-    const mat = new THREE.SpriteMaterial({
-      map,
-      transparent: true,
-      opacity: 0.96,
-      depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    mat.userData.baseOpacity = 0.96;
-    const sprite = new THREE.Sprite(mat);
-    sprite.position.set(x, y, z);
-    sprite.scale.setScalar(scale);
-    this.addFx(sprite, life, [mat]);
+    const pooled = this.platePool.acquireSprite(map, additive);
+    if (!pooled) return;
+    pooled.sprite.position.set(x, y, z);
+    pooled.sprite.scale.setScalar(scale);
+    this.addFx(pooled.sprite, life, [pooled.mat]);
   }
 
   private spawnPlateDecal(key: PlateTextureKey, x: number, z: number, y: number, radius: number, life: number): void {
     const map = this.plateTex.get(key);
     if (!map) return;
-    const mat = new THREE.MeshBasicMaterial({
-      map,
-      transparent: true,
-      opacity: 0.94,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    mat.userData.baseOpacity = 0.94;
-    const mesh = new THREE.Mesh(this.planeGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, z + 0.055, y);
-    mesh.scale.setScalar(radius);
-    this.addFx(mesh, life, [mat], { grow: 0.06 });
+    const pooled = this.platePool.acquireDecal(map);
+    if (!pooled) return;
+    pooled.mesh.rotation.x = -Math.PI / 2;
+    pooled.mesh.position.set(x, z + 0.055, y);
+    pooled.mesh.scale.setScalar(radius);
+    this.addFx(pooled.mesh, life, [pooled.mat], { grow: 0.06 });
   }
 
   spawnObeliskShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
@@ -484,6 +475,7 @@ export class T3VfxSystem {
         if (mat?.uniforms?.uTime) mat.uniforms.uTime.value = this.elapsed;
       });
     }
+    let activeParticles = 0;
     for (const p of this.particles) {
       if (!p.active) continue;
       p.life -= dt;
@@ -492,6 +484,7 @@ export class T3VfxSystem {
         p.sprite.visible = false;
         continue;
       }
+      activeParticles++;
       p.vy += p.rise * dt;
       p.vx *= 1 - p.drag * dt;
       p.vz *= 1 - p.drag * dt;
@@ -513,6 +506,8 @@ export class T3VfxSystem {
         p.atlas.offset.set((fi % 8) / 8, 1 - (Math.floor(fi / 8) + 1) / 8);
       }
     }
+    this.particleGroup.visible = activeParticles > 0;
+    let activeDebris = 0;
     for (const d of this.debris) {
       if (!d.active) continue;
       d.life -= dt;
@@ -521,6 +516,7 @@ export class T3VfxSystem {
         d.mesh.visible = false;
         continue;
       }
+      activeDebris++;
       d.vy -= 11 * dt;
       d.mesh.position.x += d.vx * dt;
       d.mesh.position.y = Math.max(0.04, d.mesh.position.y + d.vy * dt);
@@ -529,6 +525,7 @@ export class T3VfxSystem {
       d.mesh.rotation.y += d.ry * dt;
       d.mesh.rotation.z += d.rz * dt;
     }
+    this.debrisGroup.visible = activeDebris > 0;
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i];
       f.life -= dt;
@@ -582,6 +579,8 @@ export class T3VfxSystem {
       d.active = false;
       d.mesh.visible = false;
     }
+    this.particleGroup.visible = false;
+    this.debrisGroup.visible = false;
     for (const live of this.liveProj.values()) this.disposeLiveProj(live);
     this.liveProj.clear();
     for (const dome of this.zoneDomes.values()) {
@@ -602,7 +601,7 @@ export class T3VfxSystem {
     });
     const sprite = new THREE.Sprite(mat);
     sprite.visible = false;
-    this.scene.add(sprite);
+    this.particleGroup.add(sprite);
     return {
       sprite,
       vx: 0,
@@ -626,7 +625,7 @@ export class T3VfxSystem {
     const mesh = new THREE.Mesh(this.debrisGeo, this.debrisMat);
     mesh.visible = false;
     mesh.castShadow = true;
-    this.scene.add(mesh);
+    this.debrisGroup.add(mesh);
     return { mesh, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, life: 0, active: false };
   }
 
@@ -657,6 +656,7 @@ export class T3VfxSystem {
       slot.vy = additive ? 0.35 + Math.random() * 0.7 : 0.45 + Math.random() * 0.55;
     slot.vz = (Math.random() - 0.5) * (additive ? 1.4 : 0.55);
     slot.sprite.visible = true;
+    this.particleGroup.visible = true;
     slot.sprite.position.set(x, y, z);
     slot.sprite.scale.setScalar(start);
     slot.atlas = undefined;
@@ -668,14 +668,7 @@ export class T3VfxSystem {
     slot.sprite.material.color.setHex(color);
     slot.sprite.material.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
     slot.sprite.material.opacity = opacity;
-    slot.sprite.material.needsUpdate = true;
     return slot;
-  }
-
-  private atlasFor(kind: 'smoke' | 'fire' | 'plasma'): THREE.Texture | undefined {
-    if (kind === 'smoke') return this.smokeAtlas;
-    if (kind === 'fire') return this.fireAtlas;
-    return this.plasmaAtlas;
   }
 
   private spawnFlipbookBurst(
@@ -689,9 +682,9 @@ export class T3VfxSystem {
     additive: boolean,
     kind: 'smoke' | 'fire' | 'plasma',
   ): void {
-    const atlas = this.atlasFor(kind);
+    const fallback = kind === 'smoke' ? this.smokeTex : kind === 'fire' ? this.fireTex : this.plasmaTex;
     for (let i = 0; i < count; i++) {
-      const live = this.spawnParticle(
+      this.spawnParticle(
         x + (Math.random() - 0.5) * 0.3,
         y + Math.random() * 0.25,
         z + (Math.random() - 0.5) * 0.3,
@@ -700,17 +693,10 @@ export class T3VfxSystem {
         endScale * (0.85 + Math.random() * 0.4),
         life * (0.8 + Math.random() * 0.35),
         additive,
-        atlas ?? (kind === 'smoke' ? this.smokeTex : kind === 'fire' ? this.fireTex : this.plasmaTex),
+        fallback,
         additive ? 0.35 : 0.7,
         additive ? 0.95 : 0.9,
       );
-      if (atlas && live) {
-        const clone = atlas.clone();
-        clone.repeat.set(1 / 8, 1 / 8);
-        clone.needsUpdate = true;
-        live.atlas = clone;
-        live.sprite.material.map = clone;
-      }
     }
   }
 
@@ -749,6 +735,7 @@ export class T3VfxSystem {
       d.active = true;
       d.life = 1.15 + Math.random() * 0.45;
       d.mesh.visible = true;
+      this.debrisGroup.visible = true;
       d.mesh.position.set(x, y, z);
       d.mesh.scale.setScalar(0.7 + Math.random() * 1.1);
       const ang = Math.random() * Math.PI * 2;
@@ -1486,7 +1473,9 @@ export class T3VfxSystem {
 
   private disposeFx(f: TimedFx): void {
     this.scene.remove(f.root);
+    if (this.platePool.releaseObject(f.root)) return;
     f.root.traverse((obj) => {
+      if (this.platePool.releaseObject(obj)) return;
       const geo = (obj as THREE.Mesh).geometry;
       if (
         geo &&
@@ -1501,7 +1490,9 @@ export class T3VfxSystem {
         geo.dispose();
       }
     });
-    for (const mat of f.mats) mat.dispose();
+    for (const mat of f.mats) {
+      if (!mat.userData.pooled) mat.dispose();
+    }
   }
 }
 

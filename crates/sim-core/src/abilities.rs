@@ -156,22 +156,22 @@ impl Simulation {
                         radius: aura_r,
                         ticks_left: 300,
                     });
-                    for ally in self.units.iter_mut() {
-                        if !ally.alive || ally.team != team {
+                    self.grid.query_radius(ux, uy, aura_r.add(Fx::ONE), &mut self.scratch_neighbors);
+                    self.scratch_neighbors.sort_unstable();
+                    for &ni in &self.scratch_neighbors {
+                        let unit = &mut self.units[ni];
+                        if !unit.alive {
                             continue;
                         }
-                        if Fx::within_dist(ally.x.sub(ux), ally.y.sub(uy), aura_r) {
-                            ally.emp_silenced_ticks = 0;
-                            ally.in_faraday_aura = true;
-                        }
-                    }
-                    for enemy in self.units.iter_mut() {
-                        if !enemy.alive || enemy.team == team || enemy.faction != Faction::Axiom {
+                        if !Fx::within_dist(unit.x.sub(ux), unit.y.sub(uy), aura_r) {
                             continue;
                         }
-                        if Fx::within_dist(enemy.x.sub(ux), enemy.y.sub(uy), aura_r) {
-                            enemy.mesh_links = 0;
-                            enemy.buff_ticks = 0;
+                        if unit.team == team {
+                            unit.emp_silenced_ticks = 0;
+                            unit.in_faraday_aura = true;
+                        } else if unit.faction == Faction::Axiom {
+                            unit.mesh_links = 0;
+                            unit.buff_ticks = 0;
                         }
                     }
                     self.events.push(SimEvent {
@@ -263,7 +263,10 @@ impl Simulation {
                         radius: aura_r,
                         ticks_left: 300,
                     });
-                    for ally in self.units.iter_mut() {
+                    self.grid.query_radius(ux, uy, aura_r.add(Fx::ONE), &mut self.scratch_neighbors);
+                    self.scratch_neighbors.sort_unstable();
+                    for &ni in &self.scratch_neighbors {
+                        let ally = &mut self.units[ni];
                         if !ally.alive || ally.team != team || ally.faction != Faction::Axiom {
                             continue;
                         }
@@ -419,23 +422,23 @@ impl Simulation {
                         radius: aura_r,
                         ticks_left: 300,
                     });
-                    for ally in self.units.iter_mut() {
-                        if !ally.alive || ally.team != team || ally.faction != Faction::Xenovir {
+                    self.grid.query_radius(ux, uy, aura_r.add(Fx::ONE), &mut self.scratch_neighbors);
+                    self.scratch_neighbors.sort_unstable();
+                    for &ni in &self.scratch_neighbors {
+                        let unit = &mut self.units[ni];
+                        if !unit.alive {
                             continue;
                         }
-                        if Fx::within_dist(ally.x.sub(ux), ally.y.sub(uy), aura_r) {
-                            let max_hp = ally.kind.stats().max_hp;
-                            ally.hp = ally.hp.add(Fx::from_int(14)).min(max_hp);
-                            ally.in_bloom = true;
-                        }
-                    }
-                    for enemy in self.units.iter_mut() {
-                        if !enemy.alive || enemy.team == team || enemy.faction != Faction::Axiom {
+                        if !Fx::within_dist(unit.x.sub(ux), unit.y.sub(uy), aura_r) {
                             continue;
                         }
-                        if Fx::within_dist(enemy.x.sub(ux), enemy.y.sub(uy), aura_r) {
-                            enemy.mesh_links = 0;
-                            enemy.buff_ticks = 0;
+                        if unit.team == team && unit.faction == Faction::Xenovir {
+                            let max_hp = unit.kind.stats().max_hp;
+                            unit.hp = unit.hp.add(Fx::from_int(14)).min(max_hp);
+                            unit.in_bloom = true;
+                        } else if unit.team != team && unit.faction == Faction::Axiom {
+                            unit.mesh_links = 0;
+                            unit.buff_ticks = 0;
                         }
                     }
                     self.events.push(SimEvent {
@@ -470,7 +473,10 @@ impl Simulation {
                 radius: emp_r,
                 value: Fx::from_int(65),
             });
-            for u in self.units.iter_mut() {
+            self.grid.query_radius(ex, ey, emp_r.add(Fx::ONE), &mut self.scratch_neighbors);
+            self.scratch_neighbors.sort_unstable();
+            for &ni in &self.scratch_neighbors {
+                let u = &mut self.units[ni];
                 if !u.alive || u.team == src_team {
                     continue;
                 }
@@ -508,8 +514,11 @@ impl Simulation {
                 radius: nova_r,
                 value: Fx::from_int(36),
             });
+            self.grid.query_radius(nx, ny, nova_r.add(Fx::ONE), &mut self.scratch_neighbors);
+            self.scratch_neighbors.sort_unstable();
             let mut hit_indices = Vec::new();
-            for (ei, e) in self.units.iter().enumerate() {
+            for &ei in &self.scratch_neighbors {
+                let e = &self.units[ei];
                 if e.alive
                     && e.team != src_team
                     && Fx::within_dist(e.x.sub(nx), e.y.sub(ny), nova_r)
