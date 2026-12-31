@@ -5,9 +5,9 @@ use sim_core::fixed::Fx;
 use sim_core::terrain::{
     BASIN_EDGE_X, PLATEAU_EDGE_X, RAMP_Y_MAX, RAMP_Y_MIN, terrain_height,
 };
-use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, Order};
+use sim_core::types::{ARENA_HALF_H, ARENA_HALF_W, Order, UnitKind};
 
-pub const UNIT_STRIDE: usize = 21;
+pub const UNIT_STRIDE: usize = 22;
 pub const PROJ_STRIDE: usize = 10;
 pub const EVENT_STRIDE: usize = 8;
 pub const OBSTACLE_STRIDE: usize = 4;
@@ -252,6 +252,37 @@ impl AbiState {
                     u.mesh_links as f32
                 },
                 harvest_node,
+                {
+                    let mut status = 0u32;
+                    if u.spine_slow_ticks > 0 {
+                        status |= 1;
+                    }
+                    if u.spine_dot_ticks > 0 {
+                        status |= 2;
+                    }
+                    if u.in_enemy_bloom {
+                        status |= 4;
+                    }
+                    if u.in_phalanx_aura {
+                        status |= 8;
+                    }
+                    if u.in_sanctuary_aura {
+                        status |= 16;
+                    }
+                    if u.in_relay_aura {
+                        status |= 32;
+                    }
+                    if u.in_faraday_aura {
+                        status |= 64;
+                    }
+                    if u.in_bloom {
+                        status |= 128;
+                    }
+                    if u.shield > Fx::ZERO {
+                        status |= 256;
+                    }
+                    status as f32
+                },
             ]);
         }
 
@@ -269,7 +300,14 @@ impl AbiState {
             }
             self.proj_buf.push(p.id as f32);
             self.proj_buf.push(p.team as f32);
-            self.proj_buf.push(p.kind as u8 as f32);
+            let vis_kind = if p.spine_payload {
+                211.0
+            } else if p.kind == UnitKind::Aegis {
+                210.0
+            } else {
+                p.kind as u8 as f32
+            };
+            self.proj_buf.push(vis_kind);
             self.proj_buf.push(p.x.to_f32());
             self.proj_buf.push(p.y.to_f32());
             self.proj_buf.push(p.z.to_f32());

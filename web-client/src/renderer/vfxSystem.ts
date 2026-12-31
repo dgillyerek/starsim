@@ -17,6 +17,7 @@ import type {
 } from './types';
 import type { VfxTextureCache } from './vfxTextures';
 import { T3VfxSystem } from './t3Vfx';
+import { T12VfxSystem } from './t12Vfx';
 
 export interface VfxCallbacks {
   getFactionForTeam: (team: number) => number;
@@ -51,6 +52,7 @@ export class VfxSystem {
   private pooledLights: PooledLight[] = [];
   private nextLightIdx = 0;
   readonly t3: T3VfxSystem;
+  readonly t12: T12VfxSystem;
 
   private sparkGeo = new THREE.CylinderGeometry(0.012, 0.032, 1.0, 5);
   private boltGeo = new THREE.CylinderGeometry(0.045, 0.022, 1.0, 6);
@@ -66,6 +68,7 @@ export class VfxSystem {
     this.textures = textures;
     this.callbacks = callbacks;
     this.t3 = new T3VfxSystem(scene);
+    this.t12 = new T12VfxSystem(scene);
     this.setupPooledLights();
   }
 
@@ -75,6 +78,11 @@ export class VfxSystem {
 
   syncT3Projectiles(projData: Float32Array, projCount: number, alpha: number): void {
     this.t3.syncProjectiles(projData, projCount, alpha);
+    this.t12.syncProjectiles(projData, projCount, alpha);
+  }
+
+  syncT12Status(unitData: Float32Array, unitCount: number, alpha: number, elapsedSec: number): void {
+    this.t12.syncStatus(unitData, unitCount, alpha, elapsedSec);
   }
 
   private getVfxGlowTex(): THREE.CanvasTexture { return this.textures.getVfxGlowTex(); }
@@ -598,6 +606,7 @@ export class VfxSystem {
 
   stepVfx(dt: number): void {
     this.t3.step(dt);
+    this.t12.step(dt);
     for (const pl of this.pooledLights) {
       if (pl.life > 0) {
         pl.life -= dt;
@@ -826,5 +835,6 @@ export class VfxSystem {
     }
     this.smokes = [];
     this.t3.clear();
+    this.t12.clear();
   }
 }

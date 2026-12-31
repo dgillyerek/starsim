@@ -938,7 +938,7 @@ export class BuildingManager {
   }
 
   private updateGestationPolypRigs(unitData: Float32Array, unitCount: number, dt: number): void {
-    const stride = 21; // matches UNIT_STRIDE
+    const stride = 22; // matches UNIT_STRIDE
     for (const b of this.lastBuildings.values()) {
       if (b.kind !== BuildingKind.GestationPolyp) continue;
       const vis = this.buildingVisuals.get(b.id);
