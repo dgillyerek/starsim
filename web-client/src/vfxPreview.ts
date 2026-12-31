@@ -770,7 +770,7 @@ function firePlate(plate: PlateId): void {
     vfx.spawnVesperImpact(i1.x, 0, i1.y, 1.25);
     vfx.spawnVesperImpact(i2.x, 0, i2.y, 1.35);
     vfx.spawnMawShot(maw.x, maw.z, 0.0, mawT.x, mawT.y, 0.0);
-    vfx.spawnPlateDecalPublic('mawRing', maw.x - 0.55, maw.z, 0, 3.25, 1.0);
+    vfx.spawnPlateDecalPublic('mawRing', maw.x - 0.72, maw.z, 0, 3.15, 1.0);
     writeProj(0, 11, UnitKind.VesperSlinger, o0.x, o0.h, o0.y, o0.x - 0.2, o0.h - 0.2, o0.y + 0.15);
     writeProj(1, 12, UnitKind.VesperSlinger, o1.x, o1.h, o1.y, o1.x - 0.15, o1.h - 0.2, o1.y + 0.15);
     writeProj(2, 13, UnitKind.VesperSlinger, o2.x, o2.h, o2.y, o2.x - 0.15, o2.h - 0.2, o2.y + 0.15);

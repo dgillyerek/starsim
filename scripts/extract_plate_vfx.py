@@ -179,14 +179,14 @@ def main() -> None:
     save("claw_trail.png", key_color(crop(load(x12), (20, 110, 560, 690)), channel="cyan", thresh=26, other_max=50), 512)
     save("plasma_cyan.png", key_color(crop(load(x12), (430, 370, 530, 480)), channel="cyan", thresh=18, other_max=50))
     save("plasma_cyan_b.png", key_color(crop(load(x12), (820, 270, 930, 380)), channel="cyan", thresh=18, other_max=50))
-    save("impact_cyan.png", extract_box(x12, (400, 460, 570, 650), luma_lo=50, luma_hi=170, keep_dark_cracks=True), 384)
+    save("impact_cyan.png", key_color(crop(load(x12), (470, 500, 640, 680)), channel="cyan", thresh=18, other_max=42), 384)
     save("impact_cyan_b.png", extract_box(x12, (690, 530, 870, 710), luma_lo=50, luma_hi=170, keep_dark_cracks=True), 384)
     save("maw_ring.png", key_color(crop(load(x12), (840, 430, 1300, 710)), channel="magenta", thresh=20, other_max=40), 512)
     save("maw_beam.png", key_color(crop(load(x12), (1080, 400, 1280, 500)), channel="magenta", thresh=22, other_max=45), 384)
 
     save("gold_orbit.png", key_color(crop(load(a12), (20, 230, 280, 430)), channel="gold", thresh=14, other_max=35), 384)
     save("lightning_bolt.png", key_color(crop(load(a12), (280, 280, 530, 640)), channel="cyan", thresh=20, other_max=45), 384)
-    save("crack_axiom.png", extract_box(a12, (300, 500, 530, 690), luma_lo=45, luma_hi=170, keep_dark_cracks=True), 384)
+    save("crack_axiom.png", extract_box(a12, (240, 490, 540, 730), luma_lo=38, luma_hi=165, keep_dark_cracks=True), 384)
     save("crack_tessera.png", extract_box(a12, (700, 400, 1280, 710), luma_lo=40, luma_hi=160, keep_dark_cracks=True), 512)
     save("muzzle_cyan.png", key_color(crop(load(a12), (300, 280, 400, 380)), channel="cyan", thresh=18, other_max=60))
 

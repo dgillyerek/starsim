@@ -172,6 +172,8 @@ export class T12VfxSystem {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpTan = new THREE.Vector3();
+  private readonly tmpSide = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly sphereGeo = new THREE.SphereGeometry(1, 20, 14);
   private readonly cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
@@ -273,11 +275,11 @@ export class T12VfxSystem {
 
   spawnVectorShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const muzzle = this.offsetAlong(x, y, tx, ty, 0.7);
-    this.spawnLightningLance(muzzle.x, z + 0.62, muzzle.z, tx, tz + 0.18, ty, 0.55, 0.11, true);
-    this.spawnCyanStarburst(tx, tz, ty, 2.25, 0.75);
-    this.spawnCyanCrack(tx, tz, ty, 3.15, 1.15);
-    this.spawnPlateDecal('crackAxiom', tx, tz, ty, 3.45, 1.15);
-    this.spawnPlateBillboard('lightningBolt', (muzzle.x + tx) * 0.5, (z + tz) * 0.5 + 0.55, (muzzle.z + ty) * 0.5, 3.15, 0.5);
+    this.spawnLightningLance(muzzle.x, z + 0.62, muzzle.z, tx, tz + 0.18, ty, 0.55, 0.17, true);
+    this.spawnCyanStarburst(tx, tz, ty, 2.15, 0.75);
+    this.spawnCyanCrack(tx, tz, ty, 3.35, 1.15);
+    this.spawnPlateDecal('crackAxiom', tx, tz, ty, 3.7, 1.15);
+    this.spawnPlateBillboard('lightningBolt', (muzzle.x + tx) * 0.5, (z + tz) * 0.5 + 0.55, (muzzle.z + ty) * 0.5, 3.35, 0.5);
     this.spawnParticle(tx, tz + 0.14, ty, 0x7af6ff, 0.22, 0.4, 0.24, true);
     this.spawnMuzzle(muzzle.x, z + 0.58, muzzle.z, false, 0.72);
     this.spawnPlateBillboard('muzzleCyan', muzzle.x, z + 0.58, muzzle.z, 1.15, 0.32);
@@ -286,11 +288,11 @@ export class T12VfxSystem {
 
   spawnTesseraShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const tmuzzle = this.offsetAlong(x, y, tx, ty, 0.85);
-    this.spawnLightningLance(tmuzzle.x, z + 0.78, tmuzzle.z, tx, tz + 0.4, ty, 0.55, 0.1, true);
-    this.spawnCyanStarburst(tx, tz, ty, 2.15, 0.75);
-    this.spawnCyanCrack(tx, tz, ty, 3.2, 1.15);
+    this.spawnLightningLance(tmuzzle.x, z + 0.78, tmuzzle.z, tx, tz + 0.4, ty, 0.55, 0.16, true);
+    this.spawnCyanStarburst(tx, tz, ty, 2.05, 0.75);
+    this.spawnCyanCrack(tx, tz, ty, 3.4, 1.15);
     this.spawnPlateDecal('crackTessera', tx, tz, ty, 3.4, 1.15);
-    this.spawnPlateBillboard('lightningBolt', (tmuzzle.x + tx) * 0.5, z + 0.62, (tmuzzle.z + ty) * 0.5, 3.05, 0.5);
+    this.spawnPlateBillboard('lightningBolt', (tmuzzle.x + tx) * 0.5, z + 0.62, (tmuzzle.z + ty) * 0.5, 3.25, 0.5);
     this.spawnParticle(tx, tz + 0.14, ty, 0x7af6ff, 0.22, 0.4, 0.24, true);
     this.spawnMuzzle(tmuzzle.x, z + 0.72, tmuzzle.z, false, 0.78);
     this.spawnPlateBillboard('muzzleCyan', tmuzzle.x, z + 0.72, tmuzzle.z, 1.2, 0.32);
@@ -411,19 +413,18 @@ export class T12VfxSystem {
 
   spawnVesperImpact(x: number, z: number, y: number, radius: number): void {
     const r = Math.max(1.25, radius * 1.2);
-    this.spawnCyanCrack(x, z, y, r * 2.05, 1.05);
-    this.spawnCyanStarburst(x, z, y, r * 1.35, 0.7);
-    this.spawnPlateDecal('starburstCyan', x, z, y, r * 2.15, 1.05);
-    this.spawnPlateBillboard('starburstCyan', x, z + 0.28, y, r * 1.55, 0.7);
-    this.spawnTendrilSplash(x, z, y, r * 0.55, false, 0.8);
-    this.spawnParticleBurst(x, z + 0.28, y, 0x4ad8f0, 8, 0.32, 0.42, true);
-    this.spawnMuzzle(x, z + 0.22, y, false, 0.55);
+    this.spawnCyanCrack(x, z, y, r * 1.35, 1.05);
+    this.spawnCyanStarburst(x, z, y, r * 0.92, 0.7);
+    this.spawnPlateDecal('impactCyan', x, z, y, r * 2.35, 1.05);
+    this.spawnPlateBillboard('impactCyan', x, z + 0.32, y, r * 2.05, 0.7);
+    this.spawnTendrilSplash(x, z, y, r * 0.42, false, 0.8);
+    this.spawnParticleBurst(x, z + 0.28, y, 0x4ad8f0, 6, 0.28, 0.42, true);
   }
 
   spawnMawShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     this.spawnMagentaBeam(x, z + 0.95, y, tx, tz + 0.55, ty, 0.42);
-    this.spawnMawHalo(x - 0.55, z, y, 2.72, 0.85);
-    this.spawnPlateDecal('mawRing', x - 0.55, z, y, 3.15, 0.85);
+    this.spawnMawHalo(x - 0.72, z, y, 2.72, 0.85);
+    this.spawnPlateDecal('mawRing', x - 0.72, z, y, 3.15, 0.85);
     this.spawnPlateBillboard('mawBeam', (x + tx) * 0.5, z + 0.75, (y + ty) * 0.5, 2.35, 0.4);
     this.spawnParticle(x, z + 1.05, y, 0xff4ad4, 0.42, 0.7, 0.35, true);
     this.spawnSparks(tx, tz + 0.5, ty, 0xff4ad4, 10);
@@ -878,14 +879,35 @@ export class T12VfxSystem {
   private spawnLightningLance(
     x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, life: number, width: number, forks = true,
   ): void {
-    const pts = this.jaggedPoints(x0, y0, z0, x1, y1, z1, 14, forks ? 0.3 : 0.08);
-    this.spawnRibbon(pts, width, life);
+    const pts = this.jaggedPoints(x0, y0, z0, x1, y1, z1, 16, forks ? 0.36 : 0.08);
+    this.spawnRibbon(pts, width, life, true);
     if (forks) {
-      const mid = pts[7];
-      const forkA = this.jaggedPoints(mid.x, mid.y, mid.z, mid.x + 0.72, mid.y + 0.32, mid.z - 0.52, 6, 0.18);
-      const forkB = this.jaggedPoints(pts[10].x, pts[10].y, pts[10].z, pts[10].x - 0.58, pts[10].y - 0.18, pts[10].z + 0.48, 6, 0.16);
-      this.spawnRibbon(forkA, width * 0.55, life * 0.85);
-      this.spawnRibbon(forkB, width * 0.48, life * 0.8);
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.max(0.01, Math.hypot(dx, dz));
+      const nx = -dz / len;
+      const nz = dx / len;
+      const mid = pts[8];
+      const forkA = this.jaggedPoints(
+        mid.x, mid.y, mid.z,
+        mid.x + nx * 0.58 + (dx / len) * 0.26, mid.y + 0.2, mid.z + nz * 0.58 + (dz / len) * 0.26,
+        6, 0.16,
+      );
+      const tip = pts[12];
+      const forkB = this.jaggedPoints(
+        tip.x, tip.y, tip.z,
+        tip.x - nx * 0.48 + (dx / len) * 0.2, tip.y - 0.1, tip.z - nz * 0.48 + (dz / len) * 0.2,
+        6, 0.14,
+      );
+      this.spawnRibbon(forkA, width * 0.5, life * 0.85, true);
+      this.spawnRibbon(forkB, width * 0.42, life * 0.8, true);
+      const midB = pts[5];
+      const forkC = this.jaggedPoints(
+        midB.x, midB.y, midB.z,
+        midB.x - nx * 0.42 + (dx / len) * 0.18, midB.y + 0.16, midB.z - nz * 0.42 + (dz / len) * 0.18,
+        5, 0.12,
+      );
+      this.spawnRibbon(forkC, width * 0.36, life * 0.75, true);
     }
     this.spawnParticle(x1, y1, z1, 0x7af6ff, 0.16, 0.28, 0.2, true);
   }
@@ -913,12 +935,17 @@ export class T12VfxSystem {
     return pts;
   }
 
-  private spawnRibbon(points: THREE.Vector3[], width: number, life: number): void {
+  private spawnRibbon(points: THREE.Vector3[], width: number, life: number, jagged = false): void {
     const slot = this.acquireRibbon();
     if (!slot) return;
-    const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.08);
-    this.writeClawRibbon(slot.geo, curve, width);
-    this.writeClawRibbon(slot.coreGeo, curve, width * 0.34);
+    if (jagged) {
+      this.writePolylineRibbon(slot.geo, points, width);
+      this.writePolylineRibbon(slot.coreGeo, points, width * 0.34);
+    } else {
+      const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.08);
+      this.writeClawRibbon(slot.geo, curve, width);
+      this.writeClawRibbon(slot.coreGeo, curve, width * 0.34);
+    }
     slot.mat.uniforms.uOpacity.value = 0.88;
     slot.coreMat.uniforms.uOpacity.value = 0.98;
     slot.mat.uniforms.uTime.value = this.elapsed;
@@ -942,14 +969,14 @@ export class T12VfxSystem {
         x + Math.cos(a1) * radius, z + 0.08, y + Math.sin(a1) * radius,
         5, 0.18,
       );
-      this.spawnRibbon(pts, 0.075, life);
+      this.spawnRibbon(pts, 0.12, life, true);
       if (i % 2 === 0) {
         const inward = this.jaggedPoints(
           x + Math.cos(a0) * radius, z + 0.1, y + Math.sin(a0) * radius,
           x + Math.cos(a0) * radius * 0.38, z + 0.18, y + Math.sin(a0) * radius * 0.38,
           5, 0.14,
         );
-        this.spawnRibbon(inward, 0.045, life * 0.9);
+        this.spawnRibbon(inward, 0.062, life * 0.9, true);
       }
     }
   }
@@ -1169,8 +1196,8 @@ export class T12VfxSystem {
     const curve = new THREE.CatmullRomCurve3(pts);
     const slot = this.acquireClaw();
     if (!slot) return;
-    this.writeClawRibbon(slot.geo, curve, 0.48, true);
-    this.writeClawRibbon(slot.coreGeo, curve, 0.08, true);
+    this.writeClawRibbon(slot.geo, curve, 0.46, true, true);
+    this.writeClawRibbon(slot.coreGeo, curve, 0.08, true, true);
     slot.mat.uniforms.uOpacity.value = 0.92;
     slot.coreMat.uniforms.uOpacity.value = 0.7;
     slot.mesh.visible = true;
@@ -1677,34 +1704,116 @@ export class T12VfxSystem {
     return geo;
   }
 
-  private writeClawRibbon(geo: THREE.BufferGeometry, curve: THREE.CatmullRomCurve3, width: number, lead = false): void {
+  private writePolylineRibbon(geo: THREE.BufferGeometry, points: THREE.Vector3[], width: number): void {
     const segs = 28;
     const positions = geo.getAttribute('position') as THREE.BufferAttribute;
     const normals = geo.getAttribute('normal') as THREE.BufferAttribute;
     const uvs = geo.getAttribute('uv') as THREE.BufferAttribute;
-    const frames = curve.computeFrenetFrames(segs, false);
+    const last = Math.max(1, points.length - 1);
+    const lens = new Float32Array(points.length);
+    for (let i = 1; i < points.length; i++) {
+      lens[i] = lens[i - 1] + points[i].distanceTo(points[i - 1]);
+    }
+    const total = Math.max(1e-4, lens[last]);
+    for (let i = 0; i <= segs; i++) {
+      const dist = (i / segs) * total;
+      let s = 1;
+      while (s < last && lens[s] < dist) s++;
+      const a = points[s - 1];
+      const b = points[s];
+      const span = Math.max(1e-4, lens[s] - lens[s - 1]);
+      const u = (dist - lens[s - 1]) / span;
+      this.tmpPos.set(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u);
+      this.tmpTan.set(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (this.tmpTan.lengthSq() < 1e-8) this.tmpTan.set(1, 0, 0);
+      this.tmpTan.normalize();
+      this.tmpSide.crossVectors(this.tmpTan, this.up);
+      if (this.tmpSide.lengthSq() < 1e-6) this.tmpSide.set(1, 0, 0);
+      this.tmpSide.normalize();
+      const t = i / segs;
+      const w = width * (0.35 + 0.65 * Math.sin(Math.min(1, t * 1.15) * Math.PI));
+      const i6 = i * 6;
+      positions.array[i6] = this.tmpPos.x + this.tmpSide.x * w;
+      positions.array[i6 + 1] = this.tmpPos.y + this.tmpSide.y * w;
+      positions.array[i6 + 2] = this.tmpPos.z + this.tmpSide.z * w;
+      positions.array[i6 + 3] = this.tmpPos.x - this.tmpSide.x * w;
+      positions.array[i6 + 4] = this.tmpPos.y - this.tmpSide.y * w;
+      positions.array[i6 + 5] = this.tmpPos.z - this.tmpSide.z * w;
+      normals.array[i6] = this.up.x;
+      normals.array[i6 + 1] = this.up.y;
+      normals.array[i6 + 2] = this.up.z;
+      normals.array[i6 + 3] = this.up.x;
+      normals.array[i6 + 4] = this.up.y;
+      normals.array[i6 + 5] = this.up.z;
+      uvs.array[i * 4] = 0;
+      uvs.array[i * 4 + 1] = t;
+      uvs.array[i * 4 + 2] = 1;
+      uvs.array[i * 4 + 3] = t;
+    }
+    positions.needsUpdate = true;
+    normals.needsUpdate = true;
+    uvs.needsUpdate = true;
+  }
+
+  private writeClawRibbon(
+    geo: THREE.BufferGeometry,
+    curve: THREE.CatmullRomCurve3,
+    width: number,
+    lead = false,
+    blade = false,
+  ): void {
+    const segs = 28;
+    const positions = geo.getAttribute('position') as THREE.BufferAttribute;
+    const normals = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const uvs = geo.getAttribute('uv') as THREE.BufferAttribute;
+    const frames = blade ? null : curve.computeFrenetFrames(segs, false);
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       curve.getPointAt(t, this.tmpPos);
-      const B = frames.binormals[i];
+      let bx: number;
+      let by: number;
+      let bz: number;
+      let nx: number;
+      let ny: number;
+      let nz: number;
+      if (blade) {
+        curve.getTangentAt(t, this.tmpTan);
+        this.tmpSide.crossVectors(this.tmpTan, this.up);
+        if (this.tmpSide.lengthSq() < 1e-6) this.tmpSide.set(1, 0, 0);
+        this.tmpSide.normalize();
+        bx = this.tmpSide.x;
+        by = this.tmpSide.y;
+        bz = this.tmpSide.z;
+        nx = this.up.x;
+        ny = this.up.y;
+        nz = this.up.z;
+      } else {
+        const B = frames!.binormals[i];
+        const N = frames!.normals[i];
+        bx = B.x;
+        by = B.y;
+        bz = B.z;
+        nx = N.x;
+        ny = N.y;
+        nz = N.z;
+      }
       const taper = lead
-        ? 0.22 + 0.78 * t
+        ? (blade ? 0.12 + 0.88 * t : 0.22 + 0.78 * t)
         : 0.35 + 0.65 * Math.sin(Math.min(1, t * 1.15) * Math.PI);
       const w = width * taper;
       const i6 = i * 6;
-      positions.array[i6] = this.tmpPos.x + B.x * w;
-      positions.array[i6 + 1] = this.tmpPos.y + B.y * w;
-      positions.array[i6 + 2] = this.tmpPos.z + B.z * w;
-      positions.array[i6 + 3] = this.tmpPos.x - B.x * w;
-      positions.array[i6 + 4] = this.tmpPos.y - B.y * w;
-      positions.array[i6 + 5] = this.tmpPos.z - B.z * w;
-      const N = frames.normals[i];
-      normals.array[i6] = N.x;
-      normals.array[i6 + 1] = N.y;
-      normals.array[i6 + 2] = N.z;
-      normals.array[i6 + 3] = N.x;
-      normals.array[i6 + 4] = N.y;
-      normals.array[i6 + 5] = N.z;
+      positions.array[i6] = this.tmpPos.x + bx * w;
+      positions.array[i6 + 1] = this.tmpPos.y + by * w;
+      positions.array[i6 + 2] = this.tmpPos.z + bz * w;
+      positions.array[i6 + 3] = this.tmpPos.x - bx * w;
+      positions.array[i6 + 4] = this.tmpPos.y - by * w;
+      positions.array[i6 + 5] = this.tmpPos.z - bz * w;
+      normals.array[i6] = nx;
+      normals.array[i6 + 1] = ny;
+      normals.array[i6 + 2] = nz;
+      normals.array[i6 + 3] = nx;
+      normals.array[i6 + 4] = ny;
+      normals.array[i6 + 5] = nz;
       uvs.array[i * 4] = 0;
       uvs.array[i * 4 + 1] = t;
       uvs.array[i * 4 + 2] = 1;

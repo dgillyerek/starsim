@@ -116,21 +116,27 @@ export function createCyanStarburstMaterial(): THREE.ShaderMaterial {
           rays += ray;
           fringe += smoothstep(width * 2.4, 0.0, abs(dAng - 0.018)) * ray;
         }
-        float core = exp(-r * r * 22.0);
+        float core = exp(-r * r * 64.0);
         float cracks = 0.0;
-        for (int i = 0; i < 14; i++) {
-          float ca = float(i) * 0.448 + 0.13;
+        for (int i = 0; i < 16; i++) {
+          float ca = float(i) * 0.393 + 0.11;
           vec2 dir = vec2(cos(ca), sin(ca));
-          vec2 q = p + 0.03 * vec2(sin(p.y * 18.0 + float(i)), cos(p.x * 15.0 - float(i)));
+          vec2 q = p + 0.038 * vec2(sin(p.y * 20.0 + float(i)), cos(p.x * 16.0 - float(i)));
           float d = abs(dot(q, vec2(-dir.y, dir.x)));
           float along = dot(q, dir);
-          float clen = 0.4 + fract(sin(float(i) * 19.1) * 43758.5) * 0.52;
-          cracks += smoothstep(0.011, 0.0, d) * smoothstep(0.03, 0.11, along) * smoothstep(clen, clen * 0.32, along);
+          float clen = 0.44 + fract(sin(float(i) * 19.1) * 43758.5) * 0.5;
+          cracks += smoothstep(0.013, 0.0, d) * smoothstep(0.035, 0.11, along) * smoothstep(clen, clen * 0.3, along);
+          float ba = ca + 0.34;
+          vec2 bdir = vec2(cos(ba), sin(ba));
+          vec2 bq = q - dir * 0.2;
+          float bd = abs(dot(bq, vec2(-bdir.y, bdir.x)));
+          float balong = dot(bq, bdir);
+          cracks += 0.55 * smoothstep(0.011, 0.0, bd) * smoothstep(0.0, 0.04, balong) * smoothstep(0.24, 0.07, balong);
         }
         float pulse = 0.92 + 0.08 * sin(uTime * 18.0);
         vec3 prism = vec3(0.55 + fringe * 0.55, 0.94, 1.0);
-        vec3 col = uColor * (core * 1.25 + rays * 1.15 + cracks * 1.05 * uCrack) * pulse + prism * fringe * 0.4;
-        float alpha = uOpacity * clamp(core * 0.72 + rays * 0.88 + cracks * 0.85 * uCrack + fringe * 0.24, 0.0, 0.92);
+        vec3 col = uColor * (core * 0.62 + rays * 1.28 + cracks * 1.28 * uCrack) * pulse + prism * fringe * 0.42;
+        float alpha = uOpacity * clamp(core * 0.28 + rays * 0.95 + cracks * 1.02 * uCrack + fringe * 0.26, 0.0, 0.93);
         if (r > 1.0) alpha = 0.0;
         gl_FragColor = vec4(col, alpha);
       }
@@ -522,8 +528,8 @@ export function createMawHaloMaterial(): THREE.ShaderMaterial {
       float r = length(p);
       float ang = atan(p.y, p.x);
       float jag = 0.024 * sin(ang * 16.0 + uTime * 6.0) + 0.012 * sin(ang * 37.0 - uTime * 9.0);
-      float ring = exp(-pow((r - 0.8 - jag) * 10.5, 2.0));
-      float glow = exp(-pow((r - 0.8) * 5.0, 2.0));
+      float ring = exp(-pow((r - 0.8 - jag) * 9.2, 2.0));
+      float glow = exp(-pow((r - 0.8) * 4.6, 2.0));
       float ticks = 0.72 + 0.28 * sin(ang * 22.0 - uTime * 4.0);
       float shards = 0.0;
       for (int i = 0; i < 12; i++) {
@@ -614,14 +620,14 @@ export function createClawTrailMaterial(): THREE.ShaderMaterial {
       void main() {
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.2);
         float lead = smoothstep(0.62, 1.0, vUv.y);
-        float taper = smoothstep(0.0, 0.08, vUv.y) * (0.18 + 0.82 * lead);
+        float taper = smoothstep(0.0, 0.06, vUv.y) * (0.12 + 0.88 * lead);
         float lat = abs(vUv.x - 0.5) * 2.0;
-        float core = pow(1.0 - lat, 1.35);
-        float edge = smoothstep(0.35, 0.98, lat);
+        float core = pow(1.0 - lat, 1.55);
+        float edge = smoothstep(0.42, 0.98, lat);
         float flicker = 0.88 + 0.12 * sin(uTime * 18.0 + vUv.y * 14.0);
-        vec3 col = mix(vec3(0.06, 0.72, 0.98), vec3(0.28, 0.92, 1.0), core) * flicker;
-        col += vec3(0.16, 0.86, 1.0) * (fres * 0.4 + edge * 0.85 + lead * 0.35);
-        float alpha = uOpacity * taper * (0.28 + core * 0.22 + edge * 0.72 + lead * 0.28);
+        vec3 col = mix(vec3(0.08, 0.62, 0.92), vec3(0.42, 0.96, 1.0), core) * flicker;
+        col += vec3(0.22, 0.9, 1.0) * (fres * 0.35 + edge * 0.7 + lead * 0.55);
+        float alpha = uOpacity * taper * (0.18 + core * 0.38 + edge * 0.52 + lead * 0.42);
         gl_FragColor = vec4(col, alpha);
       }
     `,
