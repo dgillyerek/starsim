@@ -152,6 +152,9 @@ export class T12VfxSystem {
   private readonly statusById = new Map<number, StatusRig>();
   private readonly seenProj = new Set<number>();
   private readonly seenStatus = new Set<number>();
+  private readonly lastShieldRatio = new Map<number, number>();
+  private readonly shieldFlashUntil = new Map<number, number>();
+  private readonly seenUnits = new Set<number>();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
@@ -514,6 +517,7 @@ export class T12VfxSystem {
 
   syncStatus(unitData: Float32Array, unitCount: number, alpha: number, elapsedSec: number): void {
     this.seenStatus.clear();
+    this.seenUnits.clear();
     for (let i = 0; i < unitCount; i++) {
       const off = i * UNIT_STRIDE;
       const id = Math.round(unitData[off]);
@@ -526,16 +530,23 @@ export class T12VfxSystem {
       const pz = unitData[off + 8];
       const radius = unitData[off + 12];
       const buff = unitData[off + 15] > 0.5;
-      const meshLinks = Math.round(unitData[off + 19]);
       const flags = Math.round(unitData[off + 21] ?? 0);
       const shieldRatio = unitData[off + 11];
+      this.seenUnits.add(id);
+      const prevShield = this.lastShieldRatio.get(id);
+      if (prevShield !== undefined && shieldRatio < prevShield - 0.005) {
+        this.shieldFlashUntil.set(id, elapsedSec + 0.45);
+      }
+      this.lastShieldRatio.set(id, shieldRatio);
+      const flashRem = (this.shieldFlashUntil.get(id) ?? -1) - elapsedSec;
+      const shieldFlashing = flashRem > 0 && flashRem <= 0.5;
+      const inSanctuary = (flags & STATUS_SANCTUARY) !== 0;
       const slowed = (flags & (STATUS_SLOW | STATUS_ENEMY_BLOOM)) !== 0;
       const dotted = (flags & STATUS_DOT) !== 0;
-      const shielded = (flags & STATUS_SHIELD) !== 0 && shieldRatio > 0.02;
+      const shielded = (flags & STATUS_SHIELD) !== 0 && shieldRatio > 0.02 && (shieldFlashing || inSanctuary);
       const phalanx = (flags & STATUS_PHALANX) !== 0 || (buff && kind === UnitKind.Aegis);
       const overclock = buff && (kind === UnitKind.VectorDrone || kind === UnitKind.Tessera || kind === UnitKind.Ranger);
-      const mesh = meshLinks > 0;
-      if (!slowed && !dotted && !shielded && !phalanx && !overclock && !mesh) continue;
+      if (!slowed && !dotted && !shielded && !phalanx && !overclock) continue;
       this.seenStatus.add(id);
       let rig = this.statusById.get(id);
       if (!rig) {
@@ -552,10 +563,11 @@ export class T12VfxSystem {
       rig.shield.visible = shielded && !phalanx;
       rig.phalanx.visible = phalanx;
       if (rig.shield.visible) {
-        rig.shield.scale.setScalar(scale * 0.95);
-        rig.shield.position.y = scale * 0.55;
+        rig.shield.scale.setScalar(scale * 0.62);
+        rig.shield.position.y = scale * 0.42;
         rig.shieldMat.uniforms.uTime.value = elapsedSec;
-        rig.shieldMat.uniforms.uOpacity.value = 0.48 + shieldRatio * 0.28;
+        const flashFade = shieldFlashing ? Math.max(0, Math.min(1, flashRem / 0.45)) : 0;
+        rig.shieldMat.uniforms.uOpacity.value = shieldFlashing ? 0.18 + flashFade * 0.42 : 0.24;
       }
       if (rig.phalanx.visible) {
         rig.phalanx.scale.set(scale * 1.05, scale * 1.32, scale * 0.92);
@@ -576,13 +588,13 @@ export class T12VfxSystem {
         }
         rig.tendrils.scale.setScalar(scale);
       }
-      rig.arcs.visible = overclock || mesh;
+      rig.arcs.visible = overclock;
       if (rig.arcs.visible) {
         for (const mat of rig.arcMats) {
           mat.uniforms.uTime.value = elapsedSec;
-          mat.uniforms.uOpacity.value = 0.85;
+          mat.uniforms.uOpacity.value = 0.55;
         }
-        rig.arcs.scale.setScalar(scale * 1.18);
+        rig.arcs.scale.setScalar(scale * 0.78);
         rig.arcs.position.y = 0.12;
         rig.arcs.rotation.y = elapsedSec * 1.4;
       }
@@ -610,6 +622,12 @@ export class T12VfxSystem {
       if (this.seenStatus.has(id)) continue;
       this.releaseStatusRig(rig);
       this.statusById.delete(id);
+    }
+    for (const id of this.lastShieldRatio.keys()) {
+      if (!this.seenUnits.has(id)) this.lastShieldRatio.delete(id);
+    }
+    for (const id of this.shieldFlashUntil.keys()) {
+      if (!this.seenUnits.has(id)) this.shieldFlashUntil.delete(id);
     }
   }
 
@@ -707,6 +725,8 @@ export class T12VfxSystem {
     this.liveProj.clear();
     for (const rig of this.statusById.values()) this.releaseStatusRig(rig);
     this.statusById.clear();
+    this.lastShieldRatio.clear();
+    this.shieldFlashUntil.clear();
   }
 
   isLiveKind(kind: number): boolean {
@@ -1302,18 +1322,18 @@ export class T12VfxSystem {
     tendrils.visible = false;
     const arcs = new THREE.Group();
     const arcMats: THREE.ShaderMaterial[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       const mat = createWrapArcMaterial();
       mat.uniforms.uSeed.value = i * 1.7;
       arcMats.push(mat);
-      const a0 = (i / 5) * Math.PI * 2;
+      const a0 = (i / 3) * Math.PI * 2;
       const pts = [
         new THREE.Vector3(Math.cos(a0) * 0.46, 0.28, Math.sin(a0) * 0.46),
         new THREE.Vector3(Math.cos(a0 + 1.2) * 0.62, 0.68, Math.sin(a0 + 1.2) * 0.62),
         new THREE.Vector3(Math.cos(a0 + 2.3) * 0.58, 1.08, Math.sin(a0 + 2.3) * 0.58),
         new THREE.Vector3(Math.cos(a0 + 3.3) * 0.42, 1.48, Math.sin(a0 + 3.3) * 0.42),
       ];
-      arcs.add(new THREE.Mesh(this.makeTendrilTube(new THREE.CatmullRomCurve3(pts), 0.068), mat));
+      arcs.add(new THREE.Mesh(this.makeTendrilTube(new THREE.CatmullRomCurve3(pts), 0.032), mat));
     }
     arcs.visible = false;
     const orbits = new THREE.Group();
@@ -1404,6 +1424,7 @@ export class T12VfxSystem {
 
   private makeShieldSlot(): ShieldSlot {
     const mat = createHexShieldMaterial();
+    mat.side = THREE.DoubleSide;
     mat.userData.pooled = true;
     const mesh = new THREE.Mesh(this.shieldPlateGeo, mat);
     mesh.userData.pooledShield = true;

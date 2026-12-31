@@ -266,7 +266,7 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
@@ -299,11 +299,11 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
         vec3 hg = hexGrid(uv);
         float edge = smoothstep(0.38, 0.49, hg.z);
         float pulse = 0.88 + 0.12 * sin(uTime * 3.6 + vUv.y * 8.0);
-        vec3 fill = vec3(0.06, 0.38, 0.78);
-        vec3 rim = vec3(0.28, 0.84, 1.0);
-        vec3 col = fill * (0.08 + fres * 0.28) * pulse + rim * edge * 1.7;
-        col += rim * fres * 0.85;
-        float alpha = uOpacity * (0.04 + fres * 0.34 + edge * 0.88);
+        vec3 fill = vec3(0.04, 0.28, 0.62);
+        vec3 rim = vec3(0.18, 0.72, 0.95);
+        vec3 col = fill * (0.06 + fres * 0.22) * pulse + rim * edge * 0.72;
+        col += rim * fres * 0.45;
+        float alpha = uOpacity * (0.03 + fres * 0.26 + edge * 0.58);
         if (vWorldPos.y < 0.02) alpha *= 0.18;
         gl_FragColor = vec4(col, alpha);
       }
@@ -591,9 +591,9 @@ export function createWrapArcMaterial(): THREE.ShaderMaterial {
         float body = smoothstep(1.0, 0.08, lat);
         float flicker = 0.74 + 0.26 * sin(uTime * 22.0 + vUv.x * 18.0 + uSeed);
         float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.35);
-        vec3 col = vec3(0.18, 0.82, 1.0) * flicker + vec3(0.62, 0.96, 1.0) * (1.0 - lat);
-        col += vec3(0.35, 0.9, 1.0) * fres * 0.55;
-        gl_FragColor = vec4(col, uOpacity * body * 0.96);
+        vec3 col = vec3(0.12, 0.62, 0.88) * flicker + vec3(0.28, 0.78, 0.95) * (1.0 - lat) * 0.45;
+        col += vec3(0.2, 0.7, 0.92) * fres * 0.3;
+        gl_FragColor = vec4(col, uOpacity * body * 0.65);
       }
     `,
   });
