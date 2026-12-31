@@ -21,7 +21,8 @@ export function installFactionTooltips(root: HTMLElement): void {
 
   const showFor = (el: HTMLElement, x: number, y: number) => {
     const text = el.getAttribute('data-tip') || el.getAttribute('title') || '';
-    if (!text) {
+    const img = el.getAttribute('data-tip-img') || '';
+    if (!text && !img) {
       hide();
       return;
     }
@@ -29,7 +30,8 @@ export function installFactionTooltips(root: HTMLElement): void {
       el.setAttribute('data-tip', text);
       el.removeAttribute('title');
     }
-    tooltipEl.textContent = text;
+    tooltipEl.classList.toggle('has-art', Boolean(img));
+    tooltipEl.innerHTML = `${img ? `<img src="${img}" alt="" />` : ''}<div>${text}</div>`;
     tooltipEl.hidden = false;
     const pad = 14;
     const rect = tooltipEl.getBoundingClientRect();
@@ -43,7 +45,7 @@ export function installFactionTooltips(root: HTMLElement): void {
   };
 
   root.addEventListener('pointerover', (e) => {
-    const target = (e.target as HTMLElement | null)?.closest?.('[title], [data-tip]') as HTMLElement | null;
+    const target = (e.target as HTMLElement | null)?.closest?.('[title], [data-tip], [data-tip-img]') as HTMLElement | null;
     if (!target || !root.contains(target)) return;
     showFor(target, e.clientX, e.clientY);
   });

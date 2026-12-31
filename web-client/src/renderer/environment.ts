@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKYBOX_URL } from './config';
+import { BIOMES, type BiomeDef, type BiomeId } from '../ui/biomes';
 
 export class EnvironmentManager {
   private readonly scene: THREE.Scene;
@@ -7,7 +8,13 @@ export class EnvironmentManager {
   relayLight?: THREE.PointLight;
   skyDome?: THREE.Mesh;
   skyReady: Promise<void> = Promise.resolve();
+  currentBiome: BiomeId = 'sector09';
+  private hemiLight!: THREE.HemisphereLight;
+  private rimLight!: THREE.DirectionalLight;
   private dustPoints!: THREE.Points;
+  private dustMat!: THREE.PointsMaterial;
+  private skyMat!: THREE.MeshBasicMaterial;
+  private previewSkyMat: THREE.ShaderMaterial | null = null;
   private basinMistMeshes: THREE.Mesh[] = [];
   gridTerrainMesh: THREE.Mesh | null = null;
   private gridWireframe: THREE.LineSegments | null = null;
@@ -156,16 +163,125 @@ export class EnvironmentManager {
     skyTex.magFilter = THREE.LinearFilter;
     this.skyReady = this.pendingTextureLoads[this.pendingTextureLoads.length - 1] ?? Promise.resolve();
 
-    const mat = new THREE.MeshBasicMaterial({
+    this.skyMat = new THREE.MeshBasicMaterial({
       map: skyTex,
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(410, 40, 24), mat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(410, 48, 28), this.skyMat);
     // Align planetary ring arc squarely across the northern horizon (-Z)
     this.skyDome.rotation.y = Math.PI * 0.5;
     this.scene.add(this.skyDome);
+  }
+
+  applyBiome(id: BiomeId): Promise<void> {
+    const biome = BIOMES[id] ?? BIOMES.sector09;
+    this.currentBiome = biome.id;
+    this.applyAtmosphere(biome);
+    return this.loadSkyTexture(biome.skyUrl);
+  }
+
+  setSkyPreview(enabled: boolean, biome: BiomeDef): void {
+    if (!this.skyDome) return;
+    if (!enabled) {
+      this.skyDome.material = this.skyMat;
+      this.dustPoints.visible = true;
+      for (const mist of this.basinMistMeshes) mist.visible = true;
+      return;
+    }
+    this.dustPoints.visible = false;
+    for (const mist of this.basinMistMeshes) mist.visible = false;
+    const plate = this.loadTrackedTexture(biome.plateUrl);
+    plate.colorSpace = THREE.SRGBColorSpace;
+    plate.minFilter = THREE.LinearFilter;
+    plate.magFilter = THREE.LinearFilter;
+    if (this.previewSkyMat) this.previewSkyMat.dispose();
+    this.previewSkyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        map: { value: plate },
+        uHfov: { value: THREE.MathUtils.degToRad(70) },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D map;
+        uniform float uHfov;
+        varying vec3 vDir;
+        void main() {
+          vec3 n = normalize(vDir);
+          // Reconstruct the concept plate from the northern look direction.
+          vec3 fwd = vec3(0.0, 0.0, -1.0);
+          vec3 right = vec3(1.0, 0.0, 0.0);
+          vec3 up = vec3(0.0, 1.0, 0.0);
+          float z = dot(n, fwd);
+          vec3 col = texture2D(map, vec2(0.5 + 0.5 * n.x, 0.55)).rgb;
+          if (z > 0.04) {
+            float aspect = 1344.0 / 756.0;
+            float vfov = 2.0 * atan(tan(uHfov * 0.5) / aspect);
+            float ndcX = (dot(n, right) / z) / tan(uHfov * 0.5);
+            float ndcY = (dot(n, up) / z) / tan(vfov * 0.5);
+            vec2 uv = vec2(ndcX * 0.5 + 0.5, ndcY * 0.5 + 0.5);
+            if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+              col = texture2D(map, uv).rgb;
+            }
+          }
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyDome.material = this.previewSkyMat;
+    this.skyDome.rotation.y = 0;
+  }
+
+  private applyAtmosphere(biome: BiomeDef): void {
+    this.hemiLight.color.setHex(biome.hemiSky);
+    this.hemiLight.groundColor.setHex(biome.hemiGround);
+    this.hemiLight.intensity = biome.hemiIntensity;
+    this.sunLight.color.setHex(biome.sunColor);
+    this.sunLight.intensity = biome.sunIntensity;
+    this.rimLight.color.setHex(biome.rimColor);
+    this.rimLight.intensity = biome.rimIntensity;
+    this.dustMat.color.setHex(biome.dustColor);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(biome.fogColor);
+      this.scene.fog.density = biome.fogDensity;
+    }
+    this.scene.background = new THREE.Color(biome.fogColor);
+  }
+
+  private loadSkyTexture(url: string): Promise<void> {
+    return new Promise((resolve) => {
+      new THREE.TextureLoader().load(
+        url,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          const prev = this.skyMat.map;
+          this.skyMat.map = tex;
+          this.skyMat.needsUpdate = true;
+          if (prev && prev !== tex) prev.dispose();
+          if (this.skyDome) {
+            this.skyDome.material = this.skyMat;
+            this.skyDome.rotation.y = Math.PI * 0.5;
+          }
+          resolve();
+        },
+        undefined,
+        () => resolve(),
+      );
+    });
   }
 
   fbmPixel(x: number, y: number, seed: number): number {
@@ -199,8 +315,8 @@ export class EnvironmentManager {
 
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0x7f9ad0, 0x10141e, 0.30);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x7f9ad0, 0x10141e, 0.30);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xd4e4ff, 1.58);
     this.sunLight.position.set(30, 38, 24);
@@ -219,9 +335,9 @@ export class EnvironmentManager {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rim = new THREE.DirectionalLight(0x78a4ee, 0.84);
-    rim.position.set(-48, 22, -38);
-    this.scene.add(rim);
+    this.rimLight = new THREE.DirectionalLight(0x78a4ee, 0.84);
+    this.rimLight.position.set(-48, 22, -38);
+    this.scene.add(this.rimLight);
 
     // Central Orbital Relay Core cyan glow (tight localized pool — keeps outer octagon dark charcoal slate)
     this.relayLight = new THREE.PointLight(0x22d2ff, 7.5, 28, 1.8);
@@ -252,13 +368,13 @@ export class EnvironmentManager {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({
+    this.dustMat = new THREE.PointsMaterial({
       color: 0x7acbff,
       size: 0.14,
       transparent: true,
       opacity: 0.38,
     });
-    this.dustPoints = new THREE.Points(geo, mat);
+    this.dustPoints = new THREE.Points(geo, this.dustMat);
     this.scene.add(this.dustPoints);
   }
 

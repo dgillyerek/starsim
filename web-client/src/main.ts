@@ -1,6 +1,7 @@
 import './style.css';
 import './ui/hudChrome.css';
 import './ui/mainMenu.css';
+import './ui/conceptScreens.css';
 import { SoundEngine } from './audio';
 import { MapModEditor } from './editor';
 import { HudController } from './hud';
@@ -11,6 +12,8 @@ import { RtsRenderer } from './renderer/RtsRenderer';
 import type { AssetLoadTick } from './renderer/types';
 import { EVENT_STRIDE, Faction, SimBridge, SimEventKind } from './simBridge';
 import { MainMenu } from './ui/mainMenu';
+import { parseBiomeId, type BiomeId } from './ui/biomes';
+import { mountConceptPreview, parseConceptPreview } from './ui/conceptPreview';
 
 const TICK_SEC = 1 / 60;
 const loadingScreen = new LoadingScreen();
@@ -35,6 +38,9 @@ async function bootstrap(): Promise<void> {
 
   let playerFaction: number = Faction.Vanguard;
   let enemyFaction: number = Faction.Xenovir;
+  const bootQuery = new URLSearchParams(window.location.search);
+  let biome: BiomeId = parseBiomeId(bootQuery.get('biome'));
+  const conceptPreview = parseConceptPreview(bootQuery);
 
   const wasmPromise = SimBridge.load('/sim_core.wasm', (loaded, total) => {
     const ratio = total > 0 ? loaded / total : 0;
@@ -171,10 +177,12 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const startMatch = async (pf: number, ef: number) => {
+  const startMatch = async (pf: number, ef: number, nextBiome: BiomeId = biome) => {
     playerFaction = pf;
     enemyFaction = ef;
+    biome = nextBiome;
     hud.setMatchupSelectors(pf, ef);
+    await renderer.applyBiome(biome);
     await loadMatchup(pf, ef);
     matchStarted = true;
     paused = false;
@@ -427,7 +435,7 @@ async function bootstrap(): Promise<void> {
 
   const menu = new MainMenu({
     onDeploy: (setup) => {
-      void startMatch(setup.playerFaction, setup.enemyFaction);
+      void startMatch(setup.playerFaction, setup.enemyFaction, setup.biome);
     },
     onOpenEditor: () => {
       window.setTimeout(() => editor.toggle(true), 50);
@@ -440,10 +448,21 @@ async function bootstrap(): Promise<void> {
   }) as EventListener);
 
   loadingScreen.setProgress(0.90, 'Compiling scene');
+  if (bootQuery.get('biome')) menu.setBiome(biome, true);
+  await renderer.applyBiome(biome);
   await loadMatchup(playerFaction, enemyFaction);
   paused = true;
   hud.setPaused(true);
-  if (previewFaction !== null) {
+  if (conceptPreview) {
+    mountConceptPreview(conceptPreview);
+    if (conceptPreview.kind === 'sky') {
+      const skyBiome = conceptPreview.biome === 'sector09' ? 'mars' : conceptPreview.biome;
+      await renderer.applyBiome(skyBiome);
+      renderer.enterSkyPreview(skyBiome);
+      matchStarted = true;
+    }
+    await loadingScreen.hide();
+  } else if (previewFaction !== null) {
     document.body.classList.add('chrome-preview');
     document.body.dataset.faction =
       previewFaction === Faction.Axiom ? 'axiom' : previewFaction === Faction.Xenovir ? 'xenovir' : 'vanguard';

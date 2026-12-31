@@ -1,10 +1,13 @@
 import { Faction } from '../simBridge';
 import { emblemImg, FACTION_LABELS } from './factionAssets';
+import { BIOME_ORDER, BIOMES, biomeForFaction, type BiomeId } from './biomes';
+import { factionSelectPlate } from './conceptPreview';
 import { CODEX_FACTIONS, LOADING_PLATES } from './storyContent';
 
 export interface MatchSetup {
   playerFaction: number;
   enemyFaction: number;
+  biome: BiomeId;
 }
 
 export interface MainMenuCallbacks {
@@ -21,6 +24,8 @@ export class MainMenu {
   private view: MenuView = 'home';
   private playerFaction: number = Faction.Vanguard;
   private enemyFaction: number = Faction.Xenovir;
+  private biome: BiomeId = 'sector09';
+  private biomeLocked = false;
   private muted = false;
 
   constructor(private cb: MainMenuCallbacks) {
@@ -49,7 +54,13 @@ export class MainMenu {
   }
 
   getSetup(): MatchSetup {
-    return { playerFaction: this.playerFaction, enemyFaction: this.enemyFaction };
+    return { playerFaction: this.playerFaction, enemyFaction: this.enemyFaction, biome: this.biome };
+  }
+
+  setBiome(biome: BiomeId, locked = false): void {
+    this.biome = biome;
+    this.biomeLocked = locked;
+    this.syncPicks();
   }
 
   setMuted(muted: boolean): void {
@@ -98,19 +109,33 @@ export class MainMenu {
 
         <section class="menu-stage">
           <div class="menu-view" data-stage="setup">
-            <div class="setup-plate">
-              <h2>SKIRMISH SETUP</h2>
-              <p class="menu-sub">Choose your faction and the opposing matchup. Existing in-match faction selectors remain available after deploy.</p>
-              <div class="menu-kicker">YOU</div>
-              <div class="faction-pick-row" id="pick-player">
-                ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'player')).join('')}
-              </div>
-              <div class="menu-kicker">OPPONENT</div>
-              <div class="faction-pick-row" id="pick-enemy">
-                ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'enemy')).join('')}
-              </div>
-              <div class="setup-actions">
-                <button type="button" class="menu-btn" id="menu-deploy">Deploy</button>
+            <div class="faction-select-stage">
+              <img class="faction-select-art" id="faction-select-art" src="${factionSelectPlate(this.playerFaction)}" alt="" />
+              <div class="faction-select-ui">
+                <button type="button" class="menu-btn faction-back" data-menu="home">Back</button>
+                <h2>FACTION SELECT</h2>
+                <p class="menu-sub">Choose your faction and the opposing matchup. Existing in-match faction selectors remain available after deploy.</p>
+                <div class="menu-kicker">YOU</div>
+                <div class="faction-hero-row" id="pick-player">
+                  ${FACTION_ORDER.map((id) => this.factionHeroHtml(id, 'player')).join('')}
+                </div>
+                <div class="menu-kicker">OPPONENT</div>
+                <div class="faction-pick-row" id="pick-enemy">
+                  ${FACTION_ORDER.map((id) => this.factionPickHtml(id, 'enemy')).join('')}
+                </div>
+                <div class="menu-kicker">BIOME SKY</div>
+                <div class="biome-pick-row" id="pick-biome">
+                  ${BIOME_ORDER.map(
+                    (id) => `
+                    <button type="button" class="biome-pick" data-biome="${id}">
+                      <span>${BIOMES[id].label}</span>
+                      <small>${BIOMES[id].kicker}</small>
+                    </button>`,
+                  ).join('')}
+                </div>
+                <div class="setup-actions">
+                  <button type="button" class="menu-btn" id="menu-deploy">Deploy</button>
+                </div>
               </div>
             </div>
           </div>
@@ -160,6 +185,15 @@ export class MainMenu {
     this.syncPicks();
   }
 
+  private factionHeroHtml(id: number, side: 'player' | 'enemy'): string {
+    return `
+      <button type="button" class="faction-hero faction-pick" data-side="${side}" data-faction="${id}">
+        ${emblemImg(id)}
+        <span>${FACTION_LABELS[id]}</span>
+      </button>
+    `;
+  }
+
   private factionPickHtml(id: number, side: 'player' | 'enemy'): string {
     return `
       <button type="button" class="faction-pick" data-side="${side}" data-faction="${id}">
@@ -194,11 +228,19 @@ export class MainMenu {
         window.dispatchEvent(new CustomEvent('starsim-menu-mute', { detail: this.muted }));
         return;
       }
+      if (btn.dataset.biome) {
+        this.biome = btn.dataset.biome as BiomeId;
+        this.biomeLocked = true;
+        this.syncPicks();
+        return;
+      }
       const side = btn.dataset.side as 'player' | 'enemy' | undefined;
       if (side && btn.dataset.faction) {
         const faction = Number(btn.dataset.faction);
-        if (side === 'player') this.playerFaction = faction;
-        else this.enemyFaction = faction;
+        if (side === 'player') {
+          this.playerFaction = faction;
+          if (!this.biomeLocked) this.biome = biomeForFaction(faction);
+        } else this.enemyFaction = faction;
         this.syncPicks();
       }
     });
@@ -221,5 +263,10 @@ export class MainMenu {
       const selected = side === 'player' ? faction === this.playerFaction : faction === this.enemyFaction;
       btn.classList.toggle('is-selected', selected);
     });
+    this.root.querySelectorAll<HTMLButtonElement>('.biome-pick').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.biome === this.biome);
+    });
+    const art = this.root.querySelector('#faction-select-art') as HTMLImageElement | null;
+    if (art) art.src = factionSelectPlate(this.playerFaction);
   }
 }
