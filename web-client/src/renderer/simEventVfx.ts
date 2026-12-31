@@ -52,7 +52,7 @@ export function ingestSimEvents(
         }
         if (uk === TURRET_SHOT_SPINE) {
           vfx.t12.spawnSpineShot(x, y, z0);
-          vfx.triggerLight(x, z0 + 1.4, y, 0xd45aff, 2.6, 0.12);
+          vfx.triggerLight(x, z0 + 1.76, y, 0xd45aff, 2.6, 0.12);
           continue;
         }
         const faction = factionForUnitKind(uk);
