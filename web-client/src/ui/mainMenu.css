@@ -1,10 +1,18 @@
+@font-face {
+  font-family: 'StarSim Plate';
+  src: url('/assets/fonts/Orbitron-Bold.ttf') format('truetype');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
 #main-menu {
   position: fixed;
   inset: 0;
   z-index: 180;
   display: none;
   color: #e8f4ff;
-  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family: 'StarSim Plate', Inter, system-ui, sans-serif;
+  --plate-scale: 1;
 }
 
 #main-menu.is-open {
@@ -13,10 +21,12 @@
 
 .menu-cover {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  left: 50%;
+  top: 50%;
+  width: 1344px;
+  height: 756px;
+  transform: translate(-50%, -50%) scale(var(--plate-scale));
+  object-fit: fill;
   background: #0b1018;
 }
 
@@ -70,8 +80,119 @@
   display: none;
 }
 
+#main-menu[data-view='home'] .menu-shell {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1344px;
+  height: 756px;
+  transform: translate(-50%, -50%) scale(var(--plate-scale));
+  display: block;
+}
+
 #main-menu[data-view='home'] .menu-rail {
-  padding: 108px 70px 36px 62px;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  padding: 0;
+  gap: 0;
+  background: none;
+}
+
+#main-menu[data-view='home'] .menu-rail::before,
+#main-menu[data-view='home'] .menu-rail::after {
+  display: none;
+}
+
+#main-menu[data-view='home'] .menu-title-plate {
+  position: absolute;
+  left: 42px;
+  top: 92px;
+  width: 446px;
+  height: 108px;
+  min-height: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+#main-menu[data-view='home'] .menu-kicker,
+#main-menu[data-view='home'] .menu-sub {
+  display: none;
+}
+
+#main-menu[data-view='home'] .menu-title {
+  margin: 0;
+  font-family: 'StarSim Plate', sans-serif;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  color: rgba(168, 228, 246, 0.72);
+  mix-blend-mode: screen;
+  text-shadow:
+    0 0 10px rgba(80, 210, 255, 0.38),
+    0 1px 0 rgba(230, 250, 255, 0.28),
+    0 -1px 1px rgba(4, 16, 28, 0.7);
+}
+
+#main-menu[data-view='home'] .menu-nav {
+  position: absolute;
+  left: 116px;
+  top: 274px;
+  width: 294px;
+  margin: 0;
+  gap: 20px;
+}
+
+#main-menu[data-view='home'] .menu-btn {
+  min-height: 56px;
+  height: 56px;
+  font-family: 'StarSim Plate', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  color: rgba(176, 230, 246, 0.7);
+  mix-blend-mode: screen;
+  text-shadow:
+    0 0 8px rgba(80, 210, 255, 0.32),
+    0 1px 0 rgba(230, 250, 255, 0.22),
+    0 -1px 1px rgba(4, 16, 28, 0.65);
+}
+
+#main-menu[data-view='home'] .menu-foot {
+  position: absolute;
+  left: 46px;
+  top: 660px;
+  width: 202px;
+  height: 70px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 16px;
+  background: none;
+  justify-content: center;
+  font-family: 'StarSim Plate', sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  white-space: nowrap;
+  color: rgba(168, 220, 236, 0.62);
+  mix-blend-mode: screen;
+  text-shadow:
+    0 0 7px rgba(80, 210, 255, 0.28),
+    0 1px 0 rgba(220, 245, 255, 0.18),
+    0 -1px 1px rgba(4, 16, 28, 0.6);
+}
+
+#main-menu[data-view='home'] .menu-foot span:last-child {
+  display: none;
+}
+
+#main-menu[data-view='home'] .menu-foot span:first-of-type {
+  font-size: 0;
+}
+
+#main-menu[data-view='home'] .menu-foot span:first-of-type::after {
+  content: 'SECTOR 09';
+  font-size: 11px;
+  letter-spacing: 0.22em;
 }
 
 #main-menu[data-view='home'] .menu-title-plate {

@@ -39,6 +39,8 @@ export class CameraController {
   private readonly _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly _hit = new THREE.Vector3();
   private readonly _proj = new THREE.Vector3();
+  private readonly _lookPos = new THREE.Vector3();
+  private readonly _lookTarget = new THREE.Vector3();
   private readonly _corners: readonly THREE.Vector2[] = [
     new THREE.Vector2(-1, -1),
     new THREE.Vector2(1, -1),
@@ -143,6 +145,73 @@ export class CameraController {
   zoomCamera(delta: number): void {
     this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 11, 95);
     this.updateCameraTransform();
+  }
+
+  setGameplayPose(): void {
+    this.camPitch = THREE.MathUtils.degToRad(56);
+    this.camDist = 28;
+    this.camYaw = 0;
+    this.camTarget.set(-46, 2.0, 0);
+    this.updateCameraTransform();
+  }
+
+  setPose(pitch: number, dist: number, yaw: number, target: THREE.Vector3): void {
+    this.camPitch = pitch;
+    this.camDist = dist;
+    this.camYaw = yaw;
+    this.camTarget.copy(target);
+    this.updateCameraTransform();
+  }
+
+  lerpPose(
+    fromPitch: number,
+    fromDist: number,
+    fromYaw: number,
+    fromTarget: THREE.Vector3,
+    toPitch: number,
+    toDist: number,
+    toYaw: number,
+    toTarget: THREE.Vector3,
+    t: number,
+  ): void {
+    const u = THREE.MathUtils.clamp(t, 0, 1);
+    this.camPitch = THREE.MathUtils.lerp(fromPitch, toPitch, u);
+    this.camDist = THREE.MathUtils.lerp(fromDist, toDist, u);
+    this.camYaw = THREE.MathUtils.lerp(fromYaw, toYaw, u);
+    this.camTarget.lerpVectors(fromTarget, toTarget, u);
+    this.updateCameraTransform();
+  }
+
+  gameplayEye(out = new THREE.Vector3()): THREE.Vector3 {
+    const pitch = THREE.MathUtils.degToRad(56);
+    const dist = 28;
+    const horiz = Math.cos(pitch) * dist;
+    const vert = Math.sin(pitch) * dist;
+    return out.set(-46, 2.0 + vert, horiz);
+  }
+
+  lookFrom(position: THREE.Vector3, target: THREE.Vector3): void {
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
+    this.camera.updateMatrixWorld();
+    if (this.skyDome) {
+      this.skyDome.position.copy(position);
+    }
+    this.boundsDirty = true;
+    this.frustumDirty = true;
+  }
+
+  lerpLook(
+    fromPos: THREE.Vector3,
+    fromTarget: THREE.Vector3,
+    toPos: THREE.Vector3,
+    toTarget: THREE.Vector3,
+    t: number,
+  ): void {
+    const u = THREE.MathUtils.clamp(t, 0, 1);
+    this._lookPos.lerpVectors(fromPos, toPos, u);
+    this._lookTarget.lerpVectors(fromTarget, toTarget, u);
+    this.lookFrom(this._lookPos, this._lookTarget);
   }
 
   toggleShowcaseAngle(_focus?: { x: number; y: number }): void {

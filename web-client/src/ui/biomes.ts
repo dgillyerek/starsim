@@ -6,6 +6,7 @@ export interface BiomeDef {
   kicker: string;
   skyUrl: string;
   plateUrl: string;
+  skyYaw: number;
   fogColor: number;
   fogDensity: number;
   sunColor: number;
@@ -27,6 +28,7 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     kicker: 'Orbital Relay Basin',
     skyUrl: '/assets/textures/sector09/sector09_skybox.png',
     plateUrl: '/assets/textures/sector09/sector09_skybox.png',
+    skyYaw: Math.PI * 0.5,
     fogColor: 0x192238,
     fogDensity: 0.0038,
     sunColor: 0xd4e4ff,
@@ -46,8 +48,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     kicker: 'Vanguard · Mars',
     skyUrl: '/assets/textures/biomes/mars_skybox.png',
     plateUrl: '/assets/concept/env/biome_mars_ares_prime_skybox.jpg',
-    fogColor: 0xc4846a,
-    fogDensity: 0.0044,
+    skyYaw: 0,
+    fogColor: 0xc9a090,
+    fogDensity: 0.0034,
     sunColor: 0xffc4a0,
     sunIntensity: 1.46,
     hemiSky: 0xd4a090,
@@ -65,8 +68,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     kicker: 'Axiom · Earth',
     skyUrl: '/assets/textures/biomes/preserve_skybox.png',
     plateUrl: '/assets/concept/env/biome_earth_preserve_skybox.jpg',
-    fogColor: 0x7a96b4,
-    fogDensity: 0.0036,
+    skyYaw: 0,
+    fogColor: 0xb7c4c8,
+    fogDensity: 0.0032,
     sunColor: 0xffe2b8,
     sunIntensity: 1.52,
     hemiSky: 0x8eb4d4,
@@ -84,8 +88,9 @@ export const BIOMES: Record<BiomeId, BiomeDef> = {
     kicker: 'Xenovir · Living Chorus',
     skyUrl: '/assets/textures/biomes/biobloom_skybox.png',
     plateUrl: '/assets/concept/env/biome_biobloom_trench_skybox.jpg',
-    fogColor: 0x1a2438,
-    fogDensity: 0.0068,
+    skyYaw: Math.PI * 0.5,
+    fogColor: 0x2a3848,
+    fogDensity: 0.0042,
     sunColor: 0x88d0e8,
     sunIntensity: 0.88,
     hemiSky: 0x4a6a88,

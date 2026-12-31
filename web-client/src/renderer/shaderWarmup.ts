@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPlateSkyMaterial } from './environment';
 import {
   createBuildingHologramShader,
   createGrowthPulseShader,
@@ -71,7 +72,11 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   const gold = new THREE.Color(0xffd27a);
   const dark = new THREE.Color(0x161c24);
 
+  const plateTex = new THREE.DataTexture(new Uint8Array([8, 12, 20, 255]), 1, 1);
+  plateTex.needsUpdate = true;
+
   const materials: THREE.Material[] = [
+    createPlateSkyMaterial(plateTex),
     // buildingStates
     createBuildingHologramShader(0),
     createBuildingHologramShader(1),

@@ -201,24 +201,22 @@ function buildingIconSrc(kind: number, faction: number): string {
   if (kind === BuildingKind.StriderGantry) return '/assets/icons/bldg_strider_gantry.png';
   if (kind === BuildingKind.ChassisCompiler) return '/assets/icons/bldg_chassis_compiler.png';
   if (kind === BuildingKind.SingularityForge) return '/assets/icons/bldg_singularity_forge.png';
-  if (kind === BuildingKind.SiphonPylon) return '/assets/icons/bldg_siphon_pylon.png';
+  if (kind === BuildingKind.SiphonPylon) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
   if (kind === BuildingKind.GestationPolyp) return '/assets/icons/bldg_gestation_polyp.png';
   if (kind === BuildingKind.ChrysalisPit) return '/assets/icons/bldg_chrysalis_pit.png';
-  if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_bloom_tendril.png';
-  if (kind === BuildingKind.AxiomSentinel) return '/assets/icons/bldg_axiom_sentinel.png';
-  if (kind === BuildingKind.VanguardBastion) return '/assets/icons/bldg_vanguard_bastion.png';
-  if (kind === BuildingKind.XenovirSpine) return '/assets/icons/bldg_xenovir_spine.png';
-  if (kind === BuildingKind.SiphonPylon) return '/assets/icons/bldg_axiom_supply_capacitor.png';
-  if (kind === BuildingKind.BloomTendril) return '/assets/icons/bldg_xenovir_supply_node.png';
-  if (faction === Faction.Axiom) return '/assets/icons/bldg_axiom_supply_capacitor.png';
-  if (faction === Faction.Xenovir) return '/assets/icons/bldg_xenovir_supply_node.png';
-  return '/assets/icons/bldg_supply_depot.png';
+  if (kind === BuildingKind.BloomTendril) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
+  if (kind === BuildingKind.AxiomSentinel) return '/assets/concept/ui/hud/bldg_axiom_sentinel.png';
+  if (kind === BuildingKind.VanguardBastion) return '/assets/concept/ui/hud/bldg_vanguard_bastion.png';
+  if (kind === BuildingKind.XenovirSpine) return '/assets/concept/ui/hud/bldg_xenovir_spine.png';
+  if (faction === Faction.Axiom) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
+  if (faction === Faction.Xenovir) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
+  return '/assets/concept/ui/hud/vanguard_supply_depot.webp';
 }
 
 function supplyIconSrc(faction: number): string {
-  if (faction === Faction.Axiom) return '/assets/icons/bldg_axiom_supply_capacitor.png';
-  if (faction === Faction.Xenovir) return '/assets/icons/bldg_xenovir_supply_node.png';
-  return '/assets/icons/bldg_supply_depot.png';
+  if (faction === Faction.Axiom) return '/assets/concept/ui/hud/bldg_axiom_supply_capacitor.png';
+  if (faction === Faction.Xenovir) return '/assets/concept/ui/hud/bldg_xenovir_supply_node.png';
+  return '/assets/concept/ui/hud/vanguard_supply_depot.webp';
 }
 
 function supplyBuildingTip(faction: number): string {
@@ -349,7 +347,7 @@ export class HudController {
         <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Res <b id="res-res">400</b></span></span>
         <div class="res-meta-bar">
           <span class="res-meta" id="res-workers">3 Workers</span>
-          <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/icons/bldg_supply_depot.png" alt="" />Supply 0/0</span>
+          <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/concept/ui/hud/vanguard_supply_depot.webp" alt="" />Supply 0/0</span>
           <span class="res-style" id="res-style">Modular Rigs</span>
         </div>
       </div>
