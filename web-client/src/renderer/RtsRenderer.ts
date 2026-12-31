@@ -320,6 +320,7 @@ export class RtsRenderer {
     );
     this.projectiles.syncProjectiles(projData, projCount, alpha, elapsedSec, this.camera.quaternion);
     this.vfx.syncT3Projectiles(projData, projCount, alpha);
+    this.vfx.syncT12Status(unitData, unitCount, alpha, elapsedSec);
 
     this.overlays.updateGroundZones(zoneData, zoneCount, elapsedSec);
     this.vfx.syncT3Zones(zoneData, zoneCount, ZONE_STRIDE, elapsedSec);

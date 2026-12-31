@@ -96,7 +96,16 @@ export class ProjectileManager {
       const isWeaver = kind === UnitKind.NaniteWeaver;
       const isCantor = kind === UnitKind.VeilCantor;
       const isAxiom = faction === Faction.Axiom;
-      if (isObelisk || isVulcan || isBombard) continue;
+      if (
+        isObelisk ||
+        isVulcan ||
+        isBombard ||
+        kind === UnitKind.VectorDrone ||
+        kind === UnitKind.Tessera ||
+        kind === UnitKind.VesperSlinger ||
+        kind === 210 ||
+        kind === 211
+      ) continue;
 
       this.tmpPos.set(px + (x - px) * alpha, pz + (z - pz) * alpha, py + (y - py) * alpha);
       this.tmpDir.set(x - px, z - pz, y - py);

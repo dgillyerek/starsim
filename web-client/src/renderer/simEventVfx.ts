@@ -40,58 +40,46 @@ export function ingestSimEvents(
       if (kind === SimEventKind.ShotFired) {
         const uk = Math.round(rad);
         if (uk === TURRET_SHOT_SENTINEL) {
-          vfx.t3.spawnObeliskShot(x, y, z0, tx, ty, z1);
-          vfx.spawnRailBeam(x, z0 + 1.55, y, tx, z1 + 0.55, ty, 0x62f4ff);
+          vfx.t12.spawnSentinelShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 1.6, y, 0x52f4ff, 3.6, 0.16);
           continue;
         }
         if (uk === TURRET_SHOT_BASTION) {
-          vfx.spawnFlashSprite(x, z0 + 1.05, y, 0xffe2a0, 0.38, 1.45, 0.12);
-          vfx.spawnFlashSprite(x, z0 + 1.12, y, 0xff9a32, 0.22, 0.9, 0.08);
+          vfx.t12.spawnBastionShot(x, y, z0, tx, ty);
           vfx.triggerLight(x, z0 + 1.15, y, 0xffc45a, 3.2, 0.1);
           callbacks.addScreenShake(0.03);
           continue;
         }
         if (uk === TURRET_SHOT_SPINE) {
-          vfx.spawnFlashSprite(x, z0 + 1.35, y, 0xd45aff, 0.32, 1.2, 0.14);
-          vfx.spawnSmokePuff(x, z0 + 1.2, y, 0x7a2cff, 0.24, 0.75, 0.22, 0.35);
+          vfx.t12.spawnSpineShot(x, y, z0);
           vfx.triggerLight(x, z0 + 1.4, y, 0xd45aff, 2.6, 0.12);
           continue;
         }
         const faction = factionForUnitKind(uk);
         if (uk === UnitKind.Ranger) {
-          vfx.spawnFlashSprite(x, z0 + 0.68, y, 0xfff1c8, 0.22, 0.95, 0.08);
-          vfx.spawnTracer(x, z0 + 0.65, y, tx, z1 + 0.55, ty, 0xffc45a, 0.11, 1.0);
+          vfx.t12.spawnRangerShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 0.8, y, 0xffc45a, 2.2, 0.07);
         } else if (uk === UnitKind.Aegis) {
-          vfx.spawnFlashSprite(x, z0 + 0.72, y, 0xffe2a0, 0.32, 1.35, 0.10);
-          const dx = tx - x;
-          const dz = ty - y;
-          const len = Math.max(0.01, Math.hypot(dx, dz));
-          const px = (-dz / len) * 0.42;
-          const pz = (dx / len) * 0.42;
-          for (const s of [-1, 0, 1]) {
-            vfx.spawnTracer(x, z0 + 0.66, y, tx + px * s, z1 + 0.52, ty + pz * s, s === 0 ? 0xfff0c0 : 0xffb24a, 0.12, 1.25);
-          }
+          vfx.t12.spawnAegisShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(x, z0 + 0.85, y, 0xffcc66, 2.8, 0.09);
         } else if (uk === UnitKind.NyxLasher) {
-          vfx.spawnSlashArc(x, z0 + 0.62, y, tx, z1 + 0.55, ty, 0xe84aff, 1.25, 0.19);
-          vfx.spawnSparkBurst(tx, z1 + 0.5, ty, 0x2df5c8, 5, 3.6, 10, 0.9);
-          vfx.spawnSmokePuff(tx, z1 + 0.42, ty, 0x7a2cff, 0.28, 0.72, 0.28, 0.35);
+          vfx.t12.spawnNyxSlash(x, y, z0, tx, ty, z1);
         } else if (uk === UnitKind.MawLeviathan) {
-          vfx.spawnSlashArc(x, z0 + 0.82, y, tx, z1 + 0.6, ty, 0xff3ab8, 1.95, 0.24);
-          vfx.spawnRing(tx, z1, ty, 1.65, 0xff42b8, 0.28);
-          vfx.spawnSparkBurst(tx, z1 + 0.55, ty, 0xd45aff, 10, 5.2, 12, 1.2);
-          vfx.spawnSmokePuff(tx, z1 + 0.5, ty, 0x8a2cff, 0.4, 1.15, 0.34, 0.28);
+          vfx.t12.spawnMawShot(x, y, z0, tx, ty, z1);
           vfx.triggerLight(tx, z1 + 0.9, ty, 0xff3ab8, 3.4, 0.16);
           callbacks.addScreenShake(0.045);
         } else if (uk === UnitKind.RazorMite) {
           vfx.spawnLightningArc(x, z0 + 0.35, y, tx, z1 + 0.45, ty, 0x4ef6ff, 0.10);
           vfx.spawnSparkBurst(tx, z1 + 0.42, ty, 0x72ffff, 3, 2.8, 12, 0.65);
         } else if (uk === UnitKind.VesperSlinger) {
-          vfx.spawnFlashSprite(x, z0 + 0.78, y, 0xd45aff, 0.28, 1.15, 0.14);
-          vfx.spawnSmokePuff(x, z0 + 0.7, y, 0x2df5c8, 0.22, 0.7, 0.22, 0.4);
-          vfx.triggerLight(x, z0 + 0.85, y, 0xd45aff, 2.2, 0.12);
+          vfx.t12.spawnVesperShot(x, y, z0);
+          vfx.triggerLight(x, z0 + 0.85, y, 0x5ef0dc, 2.2, 0.12);
+        } else if (uk === UnitKind.VectorDrone) {
+          vfx.t12.spawnVectorShot(x, y, z0, tx, ty, z1);
+          vfx.triggerLight(x, z0 + 0.7, y, 0x52f4ff, 2.2, 0.1);
+        } else if (uk === UnitKind.Tessera) {
+          vfx.t12.spawnTesseraShot(x, y, z0, tx, ty, z1);
+          vfx.triggerLight(x, z0 + 0.85, y, 0x52f4ff, 2.6, 0.12);
         } else if (uk === UnitKind.Vulcan) {
           vfx.t3.spawnVulcanShot(x, y, z0, tx, ty);
           vfx.triggerLight(x, z0 + 1.15, y, 0xffb24a, 3.6, 0.16);
@@ -131,9 +119,8 @@ export function ingestSimEvents(
         }
         callbacks.triggerAttackFromEvent(team, x, y, uk, tx, ty);
       } else if (kind === SimEventKind.RailBeam) {
-        vfx.spawnRailBeam(x, rad, y, tx, z1 + 0.6, ty, 0xffc45a);
-        vfx.spawnSmokeTrail(x, rad, y, tx, z1 + 0.55, ty, 0x8a8478, 5);
-        vfx.triggerLight(x, rad + 0.6, y, 0xffc45a, 5.2, 0.26);
+        vfx.t12.spawnValkyrieShot(x, y, z0, tx, ty, z1);
+        vfx.triggerLight(x, rad + 0.6, y, 0x9af8ff, 5.2, 0.26);
         callbacks.addScreenShake(0.10);
         callbacks.triggerAttackFromEvent(team, x, y, UnitKind.Valkyrie, tx, ty);
       } else if (kind === SimEventKind.HitImpact) {
@@ -153,6 +140,16 @@ export function ingestSimEvents(
         } else if (srcKind === UnitKind.VeilCantor) {
           vfx.t3.spawnCantorImpact(x, z0, y, rad);
           vfx.triggerLight(x, z0 + 0.7, y, 0x2df5c8, 2.8, 0.18);
+        } else if (srcKind === TURRET_SHOT_BASTION) {
+          vfx.t12.spawnBastionImpact(x, z0, y, rad);
+          vfx.triggerLight(x, z0 + 0.8, y, 0xff9a32, 4.6, 0.26);
+          callbacks.addScreenShake(0.05);
+        } else if (srcKind === TURRET_SHOT_SPINE) {
+          vfx.t12.spawnSpineImpact(x, z0, y, rad);
+          vfx.triggerLight(x, z0 + 0.6, y, 0xd45aff, 3.4, 0.2);
+        } else if (srcKind === UnitKind.VesperSlinger) {
+          vfx.t12.spawnVesperImpact(x, z0, y, rad);
+          vfx.triggerLight(x, z0 + 0.6, y, 0x5ef0dc, 3.2, 0.18);
         } else {
         const faction = callbacks.getFactionForTeam(team);
         if (faction === Faction.Vanguard) {
@@ -212,7 +209,7 @@ export function ingestSimEvents(
           diedKind >= UnitKind.Ranger && diedKind <= UnitKind.UmbraBombard
             ? factionForUnitKind(diedKind)
             : callbacks.getFactionForTeam(team);
-        vfx.spawnFactionDeath(faction, x, tx, y, rad);
+        vfx.t12.spawnFactionDeath(faction, x, tx, y, rad);
       } else if (kind === SimEventKind.DashOrBuff) {
         const abilityVal = Math.round(data[off + 7] ?? 0);
         if (abilityVal === 5) {
@@ -229,17 +226,24 @@ export function ingestSimEvents(
         } else if (abilityVal === 10) {
           vfx.t3.spawnBombardShot(x, y, z0);
           vfx.spawnMappedPulse(x, z0, y, rad * 1.15, 0xd45aff, 0.4, textures.getVfxMyceliumTex());
+        } else if (abilityVal === 1 || (x !== tx || y !== ty)) {
+          vfx.t12.spawnDashTrail(x, y, z0, tx, ty, z1);
+        } else if (abilityVal === 2) {
+          vfx.t12.spawnPhalanxPulse(x, z0, y, rad);
+        } else if (abilityVal === 4) {
+          vfx.t12.spawnOverclockPulse(x, z0, y);
         } else {
-        vfx.spawnRing(x, z0, y, rad * 1.15, 0x5be3ff, 0.32);
-        vfx.spawnFlashSprite(x, z0 + 0.5, y, 0x5be3ff, 0.28, 1.25, 0.18);
-        if (x !== tx || y !== ty) {
-          vfx.spawnTracer(x, z0 + 0.5, y, tx, z1 + 0.5, ty, 0x5be3ff, 0.20, 1.9);
-        }
+          vfx.spawnRing(x, z0, y, rad * 1.15, 0x5be3ff, 0.32);
+          vfx.spawnFlashSprite(x, z0 + 0.5, y, 0x5be3ff, 0.28, 1.25, 0.18);
         }
       } else if (kind === SimEventKind.PounceOrShift) {
-        vfx.spawnRing(x, z0, y, 1.15, 0xd45aff, 0.32);
-        vfx.spawnRing(tx, z1, ty, 1.25, 0x2df5c8, 0.32);
-        vfx.spawnFlashSprite(tx, z1 + 0.45, ty, 0xd45aff, 0.28, 1.4, 0.18);
+        if (Math.abs(x - tx) < 0.05 && Math.abs(y - ty) < 0.05) {
+          vfx.t12.spawnTesseraAura(x, z0, y);
+        } else {
+          vfx.spawnRing(x, z0, y, 1.15, 0xd45aff, 0.32);
+          vfx.spawnRing(tx, z1, ty, 1.25, 0x2df5c8, 0.32);
+          vfx.spawnFlashSprite(tx, z1 + 0.45, ty, 0xd45aff, 0.28, 1.4, 0.18);
+        }
       } else if (kind === SimEventKind.HarvestPulse) {
         const val = data[off + 7];
         const encoded = Math.round(rad);
