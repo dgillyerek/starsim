@@ -1,11 +1,12 @@
 
-import bpy, bmesh, math, random, os
+import bpy, bmesh, math, os
 import numpy as np
 from mathutils import Vector, Euler, Matrix
 from pathlib import Path
 
-SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "axiom_weaver.glb")
-OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "axiom_weaver_wreck.glb")
+def smoothstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0 + 1e-8)))
+    return t * t * (3.0 - 2.0 * t)
 
 def regrade_image(img, scale_rgb=(1.0,1.0,1.0), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=42):
     w, h = img.size[0], img.size[1]
@@ -39,229 +40,246 @@ def regrade_image(img, scale_rgb=(1.0,1.0,1.0), sat=1.0, gamma=1.0, noise_char=0
     img.pixels.foreach_set(arr.ravel())
     img.pack()
 
-def make_mat(name, base_color, metallic=0.2, roughness=0.5, emission=None, emission_strength=0.0, alpha=1.0):
+def make_mat(name, base_color, metallic=0.2, roughness=0.5, emission=None, emission_strength=0.0):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*base_color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
-    if alpha < 1.0:
-        bsdf.inputs["Alpha"].default_value = alpha
-        mat.blend_method = 'BLEND'
     if emission is not None and emission_strength > 0:
         bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return mat
 
-def bake_meshes_world():
+def make_ichor_mat(name, core_rgb=(0.06, 0.025, 0.09), vein_rgb=(0.03, 0.16, 0.18), peak_alpha=0.52, seed=11):
+    res = 256
+    img = bpy.data.images.new(name + "_tex", width=res, height=res, alpha=True)
+    yy, xx = np.mgrid[0:res, 0:res].astype(np.float32)
+    u = (xx / (res - 1.0)) * 2.0 - 1.0
+    v = (yy / (res - 1.0)) * 2.0 - 1.0
+    ang = np.arctan2(v, u)
+    r = np.sqrt(u * u + v * v)
+    wob = (0.14 * np.sin(ang * 3.0 + seed)
+         + 0.10 * np.cos(ang * 5.0 - seed * 0.6)
+         + 0.06 * np.sin(ang * 7.0 + seed * 1.4))
+    rw = r / np.maximum(0.45, 0.85 + wob)
+    t = np.clip((0.96 - rw) / 0.58, 0.0, 1.0)
+    alpha = (t * t * (3.0 - 2.0 * t)) * peak_alpha
+    # Subtle organic vein modulation
+    vn = 0.5 + 0.5 * np.sin(u * 9.0 + np.cos(v * 7.0 + seed)) * np.cos(v * 8.0 - u * 5.0)
+    arr = np.zeros((res, res, 4), dtype=np.float32)
+    for c in range(3):
+        arr[:, :, c] = core_rgb[c] * (1.0 - 0.45 * vn) + vein_rgb[c] * (0.45 * vn)
+    arr[:, :, 3] = np.clip(alpha, 0.0, 1.0)
+    img.pixels.foreach_set(arr.ravel())
+    img.pack()
+
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    mat.blend_method = 'BLEND'
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Metallic"].default_value = 0.04
+    bsdf.inputs["Roughness"].default_value = 0.28
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    return mat
+
+def add_ichor_puddle(name, cx, cy, rx, ry, mat, z=0.005, yaw=0.0):
+    bm = bmesh.new()
+    segs = 20
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    center = bm.verts.new((0.0, 0.0, 0.0))
+    ring = []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        ring.append(bm.verts.new((math.cos(a) * rx, math.sin(a) * ry, 0.0)))
+    for i in range(segs):
+        f = bm.faces.new((center, ring[i], ring[(i + 1) % segs]))
+        for loop in f.loops:
+            co = loop.vert.co
+            loop[uv_layer].uv = (0.5 + co.x / (2.0 * rx), 0.5 + co.y / (2.0 * ry))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    o.location = (cx, cy, z)
+    o.rotation_euler = (0.0, 0.0, yaw)
+    o.data.materials.append(mat)
+    return o
+
+def freeze_and_strip_rigs():
     bpy.context.view_layer.update()
     for o in list(bpy.data.objects):
         if o.type == 'MESH':
+            for mod in list(o.modifiers):
+                if mod.type == 'ARMATURE':
+                    o.modifiers.remove(mod)
             mw = o.matrix_world.copy()
             o.parent = None
             o.data.transform(mw)
             o.matrix_world = Matrix.Identity(4)
-            o.data.update()
-
-def freeze_and_strip_rigs():
-    bpy.context.view_layer.update()
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    for obj in list(bpy.data.objects):
-        if obj.type == 'MESH':
-            eval_obj = obj.evaluated_get(depsgraph)
-            new_me = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=depsgraph)
-            mw = obj.matrix_world.copy()
-            obj.modifiers.clear()
-            obj.vertex_groups.clear()
-            obj.parent = None
-            obj.data = new_me
-            obj.data.transform(mw)
-            obj.matrix_world = Matrix.Identity(4)
-            if obj.animation_data:
-                obj.animation_data_clear()
-    for obj in list(bpy.data.objects):
-        if obj.type in ('ARMATURE', 'EMPTY', 'LIGHT', 'CAMERA'):
-            bpy.data.objects.remove(obj, do_unlink=True)
+            o.vertex_groups.clear()
+    for o in list(bpy.data.objects):
+        if o.type in ('ARMATURE', 'EMPTY', 'LIGHT', 'CAMERA'):
+            bpy.data.objects.remove(o, do_unlink=True)
     for act in list(bpy.data.actions):
-        bpy.data.actions.remove(act, do_unlink=True)
+        bpy.data.actions.remove(act)
 
-def world_bbox(objs):
-    mins = Vector((1e9, 1e9, 1e9))
-    maxs = Vector((-1e9, -1e9, -1e9))
-    for o in objs:
-        if o.type != 'MESH': continue
+def strip_loose_verts(o):
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    loose = [v for v in bm.verts if len(v.link_faces) == 0]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context='VERTS')
+        bm.to_mesh(o.data)
+    bm.free()
+    o.data.update()
+
+def bake_and_ground(center_xy=False):
+    bpy.context.view_layer.update()
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
+    for o in meshes:
+        mw = o.matrix_world.copy()
+        if mw != Matrix.Identity(4):
+            o.parent = None
+            o.data.transform(mw)
+            o.matrix_world = Matrix.Identity(4)
+    for o in meshes:
+        strip_loose_verts(o)
+    meshes = [o for o in meshes if len(o.data.polygons) > 0]
+    all_pts = [v.co for o in meshes for v in o.data.vertices]
+    min_x = min(p.x for p in all_pts); max_x = max(p.x for p in all_pts)
+    min_y = min(p.y for p in all_pts); max_y = max(p.y for p in all_pts)
+    min_z = min(p.z for p in all_pts); max_z = max(p.z for p in all_pts)
+    dx = -(min_x + max_x) * 0.5 if center_xy else 0.0
+    dy = -(min_y + max_y) * 0.5 if center_xy else 0.0
+    dz = -min_z
+    for o in meshes:
         for v in o.data.vertices:
-            c = o.matrix_world @ v.co
-            if c.x < mins.x: mins.x = c.x
-            if c.y < mins.y: mins.y = c.y
-            if c.z < mins.z: mins.z = c.z
-            if c.x > maxs.x: maxs.x = c.x
-            if c.y > maxs.y: maxs.y = c.y
-            if c.z > maxs.z: maxs.z = c.z
-    return mins, maxs
-
-def ground_and_center(center_xy=True):
-    bake_meshes_world()
-    objs = [o for o in bpy.data.objects if o.type == 'MESH']
-    mins, maxs = world_bbox(objs)
-    dx = -0.5 * (mins.x + maxs.x) if center_xy else 0.0
-    dy = -0.5 * (mins.y + maxs.y) if center_xy else 0.0
-    dz = -mins.z
-    T = Matrix.Translation((dx, dy, dz))
-    for o in objs:
-        o.data.transform(T)
+            v.co.x += dx
+            v.co.y += dy
+            v.co.z += dz
+            if v.co.z < 0.0:
+                v.co.z = 0.0
         o.data.update()
-    return world_bbox(objs)
-
-def pose_world(arm, bone_name, rx=0.0, ry=0.0, rz=0.0):
-    pb = arm.pose.bones.get(bone_name)
-    if not pb: return
-    bpy.context.view_layer.update()
-    R = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), 'XYZ').to_matrix().to_4x4()
-    head = pb.matrix.translation.copy()
-    pb.matrix = Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ pb.matrix
-    bpy.context.view_layer.update()
+    return Vector((min_x + dx, min_y + dy, 0.0)), Vector((max_x + dx, max_y + dy, max_z + dz))
 
 def decimate_to_budget(max_tris=13500):
-    objs = [o for o in bpy.data.objects if o.type == 'MESH']
-    total = 0; counts = []
-    for o in objs:
-        o.data.calc_loop_triangles()
-        t = len(o.data.loop_triangles)
-        total += t; counts.append((t, o))
-    if total <= max_tris: return total
-    small_tris = sum(t for t, _ in counts if t < 500)
-    big_tris = total - small_tris
-    target_big = max(2000, max_tris - small_tris)
-    ratio = max(0.08, min(0.95, target_big / float(max(1, big_tris))))
-    bpy.ops.object.select_all(action='DESELECT')
-    for t, o in counts:
-        if t >= 500:
-            bpy.context.view_layer.objects.active = o
-            mod = o.modifiers.new("Decimate", 'DECIMATE')
-            mod.ratio = ratio
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-    return sum(len(o.data.loop_triangles) for o in objs if (o.data.calc_loop_triangles() or True))
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    total = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
+    if total <= max_tris:
+        return total
+    # Only decimate heavy meshes (>500 tris) so low-poly puddles/debris stay intact
+    heavy = [o for o in meshes if sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) > 500]
+    light_tris = total - sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in heavy)
+    heavy_tris = max(1, total - light_tris)
+    ratio = max(0.05, min(0.99, (max_tris - light_tris) / float(heavy_tris) * 0.96))
+    for o in heavy:
+        bpy.ops.object.select_all(action='DESELECT')
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        mod = o.modifiers.new(name="Decim", type='DECIMATE')
+        mod.ratio = ratio
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    return sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
 
+SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "axiom_weaver.glb")
+OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "axiom_weaver_wreck.glb")
 
-def add_broken_ring_arc(name, radius, tube_r, start_deg, end_deg, loc, rot, mat_gold, mat_cyan):
-    bm = bmesh.new(); steps = 18; segs = 8; rings = []
-    for i in range(steps + 1):
-        a = math.radians(start_deg + (end_deg - start_deg) * i / steps)
-        p = Vector((math.cos(a) * radius, math.sin(a) * radius, 0.0))
-        rad_dir = Vector((math.cos(a), math.sin(a), 0.0)); up = Vector((0, 0, 1))
-        rings.append([bm.verts.new(p + (rad_dir*math.cos(2*math.pi*s/segs) + up*math.sin(2*math.pi*s/segs))*tube_r) for s in range(segs)])
-    for i in range(steps):
-        for s in range(segs):
-            s2 = (s + 1) % segs
-            bm.faces.new((rings[i][s], rings[i][s2], rings[i+1][s2], rings[i+1][s]))
-    bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    obj = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(obj)
-    obj.location = loc; obj.rotation_euler = rot; obj.data.materials.append(mat_gold)
-
-    mid_a = math.radians(0.5 * (start_deg + end_deg))
-    wp = Matrix.Translation(loc) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Vector((math.cos(mid_a)*radius, math.sin(mid_a)*radius, 0.0))
-    bm2 = bmesh.new(); bmesh.ops.create_icosphere(bm2, subdivisions=2, radius=tube_r * 1.4)
-    me2 = bpy.data.meshes.new(name + "_orb"); bm2.to_mesh(me2); bm2.free()
-    orb = bpy.data.objects.new(name + "_orb", me2); bpy.context.collection.objects.link(orb)
-    orb.location = wp; orb.data.materials.append(mat_cyan)
-
-def add_shard(name, loc, scale, rot, mat, seed=1):
-    rng = random.Random(seed)
-    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-    for v in bm.verts:
-        v.co.x *= scale[0] * rng.uniform(0.7, 1.3)
-        v.co.y *= scale[1] * rng.uniform(0.7, 1.3)
-        v.co.z *= scale[2] * rng.uniform(0.6, 1.2)
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)
+def add_broken_ring_arc(loc, rot, r, tube, arc_deg, mat):
+    bm = bmesh.new()
+    segs = 14
+    rings = []
+    for i in range(segs + 1):
+        a = math.radians(arc_deg * i / float(segs))
+        cx, cy = math.cos(a) * r, math.sin(a) * r
+        nx, ny = math.cos(a), math.sin(a)
+        ring = []
+        for j in range(6):
+            b = 2.0 * math.pi * j / 6.0
+            rx = cx + nx * math.cos(b) * tube
+            ry = cy + ny * math.cos(b) * tube
+            rz = math.sin(b) * tube * 0.7
+            ring.append(bm.verts.new((rx, ry, rz)))
+        rings.append(ring)
+    for i in range(segs):
+        for j in range(6):
+            jn = (j + 1) % 6
+            bm.faces.new((rings[i][j], rings[i][jn], rings[i+1][jn], rings[i+1][j]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    me = bpy.data.meshes.new("BrokenGoldRing"); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new("BrokenGoldRing", me); bpy.context.collection.objects.link(o)
     o.location = loc; o.rotation_euler = rot; o.data.materials.append(mat)
-
-def add_arc(name, pts, radius, mat):
-    bm = bmesh.new(); segs = 6; rings = []
-    for i, p in enumerate(pts):
-        p = Vector(p)
-        t = (Vector(pts[1]) - p).normalized() if i == 0 else ((p - Vector(pts[-2])).normalized() if i == len(pts)-1 else (Vector(pts[i+1]) - Vector(pts[i-1])).normalized())
-        up = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
-        u = t.cross(up).normalized(); v = t.cross(u).normalized()
-        r = radius * (0.6 if (i == 0 or i == len(pts)-1) else 1.0)
-        rings.append([bm.verts.new(p + (u*math.cos(2*math.pi*s/segs) + v*math.sin(2*math.pi*s/segs))*r) for s in range(segs)])
-    for i in range(len(rings)-1):
-        for s in range(segs):
-            s2 = (s + 1) % segs
-            bm.faces.new((rings[i][s], rings[i][s2], rings[i+1][s2], rings[i+1][s]))
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)
-    o.data.materials.append(mat)
+    return o
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=SRC_GLB)
+    for o in list(bpy.data.objects):
+        if o.type == 'MESH' and len(o.data.vertices) < 100 and len(o.vertex_groups) == 0:
+            bpy.data.objects.remove(o, do_unlink=True)
     freeze_and_strip_rigs()
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
 
     for img in bpy.data.images:
         n = img.name.lower()
         if "emissive" in n:
-            regrade_image(img, scale_rgb=(0.68, 0.90, 1.0), sat=1.05, gamma=1.1, noise_char=0.28, max_res=768, seed=21)
+            regrade_image(img, scale_rgb=(0.35, 0.70, 0.88), sat=1.00, gamma=1.24, noise_char=0.25, max_res=768, seed=21)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.84, 0.88), sat=0.84, gamma=1.10, noise_char=0.32, max_res=768, seed=23)
+            regrade_image(img, scale_rgb=(0.82, 0.83, 0.86), sat=0.86, gamma=1.08, noise_char=0.26, max_res=768, seed=23)
         elif "orm" in n or "rough" in n:
-            regrade_image(img, scale_rgb=(1.0, 1.15, 0.90), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=25)
+            regrade_image(img, scale_rgb=(1.0, 1.08, 0.92), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=25)
         else:
             regrade_image(img, max_res=768)
 
-    # Tilt core ~16 deg, sink bottom 32% below ground and cleanly DELETE faces below Z=0 so it embeds like the plate!
-    tilt = Euler((math.radians(16.0), math.radians(-12.0), math.radians(10.0)), 'XYZ').to_matrix().to_4x4()
+    # Collapse outer gold gimbal rings downward around the grounded octahedron, keeping apex upright!
     for o in meshes:
-        o.data.transform(tilt)
+        pts = [v.co for v in o.data.vertices]
+        cz = (min(p.z for p in pts) + max(p.z for p in pts)) * 0.5
+        for v in o.data.vertices:
+            p = v.co.copy()
+            dz = p.z - cz
+            r3 = math.sqrt(p.x*p.x + p.y*p.y + dz*dz)
+            if r3 > 0.46:
+                w = smoothstep(0.46, 0.54, r3)
+                p.z = p.z * (1.0 - 0.42 * w) + 0.06 * w
+            v.co = p
+        # Subtle crash tilt (+8 deg X, -10 deg Y) so pointed octahedral apex stays proudly on top!
+        R_crash = Euler((math.radians(8.0), math.radians(-10.0), 0.0), 'XYZ').to_matrix().to_4x4()
+        o.data.transform(R_crash)
         o.data.update()
 
-    mins, maxs = world_bbox(meshes)
-    cx = 0.5 * (mins.x + maxs.x); cy = 0.5 * (mins.y + maxs.y)
-    sink_z = mins.z + (maxs.z - mins.z) * 0.34
-    T = Matrix.Translation((-cx, -cy, -sink_z))
-    for o in meshes:
-        o.data.transform(T)
-        # Snap open a chunk of the outer ring (r > 0.45 in front-left quadrant) AND trim submerged vertices cleanly
-        bm = bmesh.new(); bm.from_mesh(o.data)
-        to_del = []
-        for f in bm.faces:
-            fc = f.calc_center_median()
-            r_xy = math.hypot(fc.x, fc.y)
-            if fc.z < -0.02 or (r_xy > 0.46 and fc.x > 0.15 and fc.y < 0.0 and fc.z > 0.12):
-                to_del.append(f)
-        if to_del:
-            bmesh.ops.delete(bm, geom=to_del, context='FACES')
-        for v in bm.verts:
-            if v.co.z < 0.0: v.co.z = 0.0
-        bm.to_mesh(o.data); bm.free(); o.data.update()
+    bake_and_ground(True)
 
-    mat_gold = make_mat("BrokenGoldRing", (0.55, 0.44, 0.23), metallic=0.84, roughness=0.40)
-    mat_cyan = make_mat("ShatteredCyanCrystal", (0.35, 0.88, 1.0), metallic=0.1, roughness=0.16, emission=(0.25, 0.88, 1.0), emission_strength=2.4)
-    mat_obs  = make_mat("BrokenObsidian", (0.14, 0.15, 0.18), metallic=0.58, roughness=0.55)
-    mat_arc  = make_mat("CyanArc", (0.5, 0.95, 1.0), metallic=0.0, roughness=0.1, emission=(0.35, 0.92, 1.0), emission_strength=3.2)
+    mat_gold  = make_mat("BrokenRingGold", (0.58, 0.48, 0.26), metallic=0.72, roughness=0.42)
+    mat_shard = make_mat("WeaverShardDark", (0.18, 0.20, 0.23), metallic=0.55, roughness=0.52)
+    mat_crys  = make_mat("WeaverCrystal", (0.20, 0.58, 0.80), metallic=0.10, roughness=0.24, emission=(0.16, 0.55, 0.80), emission_strength=0.35)
 
-    # One broken snapped gold ring arc fallen flat on the ground in front-right (matching the plate!)
-    add_broken_ring_arc("BrokenRing_Ground", 0.56, 0.030, -55, 65, (0.14, -0.10, 0.032), (math.radians(4), math.radians(-5), math.radians(10)), mat_gold, mat_cyan)
+    # Compact broken gold gimbal arc tucked right beside lower-right base
+    add_broken_ring_arc((0.06, 0.04, 0.024), (0.0, 0.0, math.radians(40)), 0.44, 0.028, 95.0, mat_gold)
 
-    # Shattered glowing cyan crystal shards & obsidian chunks scattered around base
-    add_shard("Crystal_1", (0.68, -0.28, 0.035), (0.085, 0.055, 0.045), (0.3, 0.5, 0.8), mat_cyan, 11)
-    add_shard("Crystal_2", (-0.58, -0.32, 0.032), (0.08, 0.05, 0.04), (0.6, 0.2, 1.5), mat_cyan, 12)
-    add_shard("Crystal_3", (0.18, 0.64, 0.035), (0.08, 0.05, 0.04), (0.2, 0.8, 2.2), mat_cyan, 13)
-    add_shard("ObsShard_1", (0.72, 0.14, 0.025), (0.085, 0.055, 0.025), (0.1, 0.2, 0.5), mat_obs, 21)
-    add_shard("ObsShard_2", (-0.52, -0.54, 0.025), (0.08, 0.05, 0.025), (0.2, 0.1, 1.8), mat_obs, 22)
-    add_shard("ObsShard_3", (-0.66, 0.08, 0.025), (0.075, 0.048, 0.025), (0.15, 0.25, 2.7), mat_obs, 23)
-    add_arc("Arc_1", [(0.38, -0.22, 0.12), (0.48, -0.15, 0.06), (0.56, -0.24, 0.03), (0.64, -0.18, 0.015)], 0.007, mat_arc)
+    for i, (loc, rad, mat) in enumerate([
+        ((0.40, -0.32, 0.016), 0.048, mat_shard),
+        ((-0.38, -0.34, 0.014), 0.044, mat_shard),
+        ((0.32, 0.36, 0.015), 0.038, mat_crys),
+    ]):
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=rad)
+        for v in bm.verts: v.co.z *= 0.42
+        me = bpy.data.meshes.new(f"Shard_{i}"); bm.to_mesh(me); bm.free()
+        o = bpy.data.objects.new(f"Shard_{i}", me); bpy.context.collection.objects.link(o)
+        o.location = loc; o.rotation_euler = (0, 0, i * 1.1); o.data.materials.append(mat)
 
-    ground_and_center(False)
+    bake_and_ground(False)
     tris = decimate_to_budget(13500)
-    ground_and_center(False)
+    bake_and_ground(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT axiom_weaver_wreck tris={tris}")
+    print(f"BUILT axiom_weaver_wreck v2b tris={tris}")
 
 if __name__ == "__main__":
     main()
