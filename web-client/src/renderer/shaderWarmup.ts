@@ -104,8 +104,10 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   propGhost.opacity = 0.55;
   propGhost.depthWrite = false;
 
-  // T12 construction/ruin stages add unmapped double-sided PBR: translucent cyan
-  // holograms (BLEND, depthWrite off) and opaque emissive embers/sparks/beacons.
+  // Remaining T12 construction/ruin stages (Axiom holograms, Xenovir sacs, gantry
+  // rings) still add unmapped double-sided PBR: translucent shells (BLEND,
+  // depthWrite off) and opaque emissive embers/sparks/beacons. Vanguard Drop
+  // Armory early/mid stages no longer ship cyan hologram materials.
   const stageHologram = new THREE.MeshStandardMaterial({
     color: 0x083d5c,
     emissive: 0x0a6aa6,
