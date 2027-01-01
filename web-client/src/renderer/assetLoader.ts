@@ -988,6 +988,10 @@ export class AssetLoader {
                 mat.emissiveIntensity = 1.42;
               }
             }
+            if (key.startsWith('vanguard_') && (mat.name === 'Mat_CyanGlow' || mat.name.includes('Cyan'))) {
+              mat.color.setHex(0xff9d2e);
+              mat.emissive.setHex(0xff9d2e);
+            }
           }
         }
       }
@@ -1009,6 +1013,17 @@ export class AssetLoader {
           m.receiveShadow = !translucent;
           for (const mat of mats) {
             this.calibrateLoadedPbrMaterial(mat, 1.38);
+            if (
+              url.includes('vanguard_') &&
+              mat instanceof THREE.MeshStandardMaterial &&
+              (mat.name === 'Mat_CyanGlow' ||
+                mat.name.includes('Cyan') ||
+                mat.name.includes('Holo'))
+            ) {
+              mat.color.setHex(0x4d5560);
+              mat.emissive.setHex(0xff9d2e);
+              mat.emissiveIntensity = Math.min(mat.emissiveIntensity || 1, 0.85);
+            }
           }
         }
       });

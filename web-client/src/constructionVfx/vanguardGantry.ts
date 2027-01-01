@@ -38,7 +38,7 @@ function solveVanguardArmIK(
   arm.turret.rotation.y = Math.atan2(dx, dz);
 
   const l1 = arm.l1;
-  const l2 = arm.l2 + 0.135;
+  const l2 = arm.l2 + 0.155;
   const maxReach = (l1 + l2) * 0.985;
   const minReach = Math.abs(l1 - l2) + 0.06;
   const dist = Math.max(minReach, Math.min(maxReach, Math.hypot(horiz, dy)));
@@ -167,9 +167,9 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       }
     } else {
     const gunmetalMat = new THREE.MeshStandardMaterial({
-      color: 0x46484b,
-      roughness: 0.66,
-      metalness: 0.36,
+      color: 0x3a4048,
+      roughness: 0.62,
+      metalness: 0.42,
     });
     const rimPlateMat = new THREE.MeshStandardMaterial({
       map: cache.vanguardRimTex,
@@ -182,16 +182,31 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       metalness: 0.48,
     });
     const yellowArmMat = new THREE.MeshStandardMaterial({
-      color: 0xb57f22,
-      roughness: 0.54,
-      metalness: 0.40,
+      color: 0xd49b2a,
+      roughness: 0.48,
+      metalness: 0.38,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: cache.vanguardHazardTex,
+      roughness: 0.56,
+      metalness: 0.22,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xb8bec6,
+      roughness: 0.28,
+      metalness: 0.78,
+    });
+    const cableMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1d22,
+      roughness: 0.72,
+      metalness: 0.18,
     });
     const deckMat = new THREE.MeshStandardMaterial({
       map: cache.vanguardDeckTex,
       roughness: 0.64,
       metalness: 0.40,
     });
-    localMats.push(gunmetalMat, rimPlateMat, darkSteelMat, yellowArmMat, deckMat);
+    localMats.push(gunmetalMat, rimPlateMat, darkSteelMat, yellowArmMat, hazardMat, chromeMat, cableMat, deckMat);
 
     // Beveled octagonal armored base
     const padBase = new THREE.Mesh(cache.vanguardPadGeo, gunmetalMat);
@@ -217,6 +232,15 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     rim.position.y = 0.042;
     root.add(rim);
 
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+      const chevron = new THREE.Mesh(cache.vanguardLugGeo, hazardMat);
+      chevron.scale.set(1.35, 0.55, 0.7);
+      chevron.position.set(Math.cos(a) * padR * 0.90, 0.050, Math.sin(a) * padR * 0.90);
+      chevron.rotation.y = -a;
+      root.add(chevron);
+    }
+
     for (let i = 0; i < 8; i++) {
       const a = Math.PI / 8 + (i * Math.PI) / 4;
       const lug = new THREE.Mesh(cache.vanguardLugGeo, darkSteelMat);
@@ -226,8 +250,22 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       root.add(lug);
     }
 
+    const boltCount = 24;
+    const bolts = new THREE.InstancedMesh(cache.vanguardBoltGeo, chromeMat, boltCount);
+    const boltDummy = new THREE.Object3D();
+    for (let i = 0; i < boltCount; i++) {
+      const a = (i / boltCount) * Math.PI * 2 + Math.PI / 8;
+      boltDummy.position.set(Math.cos(a) * padR * 0.90, 0.052, Math.sin(a) * padR * 0.90);
+      boltDummy.rotation.set(0, -a, 0);
+      boltDummy.updateMatrix();
+      bolts.setMatrixAt(i, boltDummy.matrix);
+    }
+    bolts.instanceMatrix.needsUpdate = true;
+    bolts.castShadow = true;
+    root.add(bolts);
+
     // Flush recessed circular amber floor progress arc (rich fiery amber-orange!)
-    const progInner = padR * 0.60;
+    const progInner = padR * 0.585;
     const progOuter = padR * 0.655;
     const progGeo = new THREE.RingGeometry(progInner, progOuter, 64);
     localGeos.push(progGeo);
@@ -294,23 +332,12 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     // 2 Compact Heavy-Industrial Robotic Welding Arms
     const l1 = Math.max(0.40, modelHeight * 0.34);
     const l2 = Math.max(0.38, modelHeight * 0.32);
-    const lowerBoomGeo = new THREE.BoxGeometry(0.098, l1, 0.098);
-    lowerBoomGeo.translate(0, l1 * 0.5, 0);
-    const sleeveGeo = new THREE.BoxGeometry(0.106, l1 * 0.32, 0.106);
-    sleeveGeo.translate(0, l1 * 0.45, 0);
-    const pistonGeo = new THREE.CylinderGeometry(0.022, 0.022, l1 * 0.85, 6);
-    pistonGeo.translate(0, l1 * 0.45, -0.065);
-    const upperBoomGeo = new THREE.BoxGeometry(0.076, l2, 0.076);
-    upperBoomGeo.translate(0, l2 * 0.5, 0);
-    const torchGeo = new THREE.CylinderGeometry(0.018, 0.038, 0.14, 8);
-    torchGeo.translate(0, l2 + 0.065, 0);
-    localGeos.push(lowerBoomGeo, sleeveGeo, pistonGeo, upperBoomGeo, torchGeo);
 
     const flashMat = new THREE.SpriteMaterial({
       map: cache.starburstTex,
-      color: 0xffc870,
+      color: 0xffd27a,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -324,36 +351,87 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
 
       const baseMesh = new THREE.Mesh(cache.vanguardArmTurretGeo, darkSteelMat);
       baseMesh.position.y = 0.04;
+      baseMesh.castShadow = true;
       turret.add(baseMesh);
+      const baseBand = new THREE.Mesh(cache.vanguardHazardBandGeo, hazardMat);
+      baseBand.position.y = 0.09;
+      baseBand.scale.set(1.15, 0.7, 1.15);
+      turret.add(baseBand);
 
       const lowerPivot = new THREE.Group();
       lowerPivot.position.y = 0.09;
-      const lowerMesh = new THREE.Mesh(lowerBoomGeo, yellowArmMat);
+      const lowerMesh = new THREE.Mesh(cache.vanguardBoomGeo, yellowArmMat);
+      lowerMesh.scale.set(1, l1, 1);
       lowerMesh.castShadow = true;
       lowerPivot.add(lowerMesh);
-      lowerPivot.add(new THREE.Mesh(sleeveGeo, darkSteelMat));
-      lowerPivot.add(new THREE.Mesh(pistonGeo, darkSteelMat));
+      const lowerBand = new THREE.Mesh(cache.vanguardHazardBandGeo, hazardMat);
+      lowerBand.position.y = l1 * 0.28;
+      lowerPivot.add(lowerBand);
+      const piston = new THREE.Mesh(cache.vanguardPistonGeo, darkSteelMat);
+      piston.scale.set(1.15, l1 * 0.70, 1.15);
+      piston.position.set(side * 0.118, l1 * 0.10, 0.0);
+      lowerPivot.add(piston);
+      const rod = new THREE.Mesh(cache.vanguardPistonRodGeo, chromeMat);
+      rod.scale.set(1.1, l1 * 0.46, 1.1);
+      rod.position.set(side * 0.118, l1 * 0.46, 0.0);
+      lowerPivot.add(rod);
+      const frontPiston = new THREE.Mesh(cache.vanguardPistonGeo, chromeMat);
+      frontPiston.scale.set(0.85, l1 * 0.58, 0.85);
+      frontPiston.position.set(0.0, l1 * 0.16, 0.078);
+      lowerPivot.add(frontPiston);
+      for (const cableZ of [-0.022, 0.0, 0.022]) {
+        const cable = new THREE.Mesh(cache.vanguardCableGeo, cableMat);
+        cable.scale.set(1.15, l1 * 0.90, 1.15);
+        cable.position.set(-side * 0.108, l1 * 0.05, cableZ);
+        lowerPivot.add(cable);
+      }
       lowerPivot.add(new THREE.Mesh(cache.vanguardArmJointGeo, darkSteelMat));
 
       const upperPivot = new THREE.Group();
       upperPivot.position.y = l1;
       const elbowJoint = new THREE.Mesh(cache.vanguardArmJointGeo, darkSteelMat);
-      elbowJoint.scale.setScalar(0.84);
+      elbowJoint.scale.setScalar(0.92);
       upperPivot.add(elbowJoint);
+      const elbowBand = new THREE.Mesh(cache.vanguardHazardBandGeo, hazardMat);
+      elbowBand.scale.set(0.82, 0.7, 0.82);
+      upperPivot.add(elbowBand);
 
-      const upperMesh = new THREE.Mesh(upperBoomGeo, yellowArmMat);
+      const upperMesh = new THREE.Mesh(cache.vanguardUpperBoomGeo, yellowArmMat);
+      upperMesh.scale.set(1, l2, 1);
       upperMesh.castShadow = true;
       upperPivot.add(upperMesh);
+      const upperBand = new THREE.Mesh(cache.vanguardHazardBandGeo, hazardMat);
+      upperBand.scale.set(0.78, 0.85, 0.78);
+      upperBand.position.y = l2 * 0.42;
+      upperPivot.add(upperBand);
+      const upperPiston = new THREE.Mesh(cache.vanguardPistonGeo, darkSteelMat);
+      upperPiston.scale.set(0.95, l2 * 0.52, 0.95);
+      upperPiston.position.set(side * 0.096, l2 * 0.16, 0.0);
+      upperPivot.add(upperPiston);
+      const upperRod = new THREE.Mesh(cache.vanguardPistonRodGeo, chromeMat);
+      upperRod.scale.set(0.95, l2 * 0.34, 0.95);
+      upperRod.position.set(side * 0.096, l2 * 0.48, 0.0);
+      upperPivot.add(upperRod);
+      for (const cableZ of [-0.018, 0.0, 0.018]) {
+        const cable = new THREE.Mesh(cache.vanguardCableGeo, cableMat);
+        cable.scale.set(1.0, l2 * 0.78, 1.0);
+        cable.position.set(-side * 0.090, l2 * 0.10, cableZ);
+        upperPivot.add(cable);
+      }
 
-      const torchMesh = new THREE.Mesh(torchGeo, darkSteelMat);
-      upperPivot.add(torchMesh);
+      const torchBody = new THREE.Mesh(cache.vanguardTorchBodyGeo, darkSteelMat);
+      torchBody.position.y = l2 + 0.046;
+      upperPivot.add(torchBody);
+      const torchNozzle = new THREE.Mesh(cache.vanguardTorchNozzleGeo, chromeMat);
+      torchNozzle.position.y = l2 + 0.088;
+      upperPivot.add(torchNozzle);
 
       const torchTip = new THREE.Object3D();
-      torchTip.position.set(0, l2 + 0.135, 0);
+      torchTip.position.set(0, l2 + 0.155, 0);
       upperPivot.add(torchTip);
 
       const flashSprite = new THREE.Sprite(flashMat);
-      flashSprite.scale.setScalar(0.38);
+      flashSprite.scale.setScalar(0.52);
       torchTip.add(flashSprite);
 
       lowerPivot.add(upperPivot);
@@ -379,7 +457,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     state.weldSeamRing = weldSeamRing;
 
     // Directional amber sparks
-    const sparkCount = 32;
+    const sparkCount = 72;
     const sparkPos = new Float32Array(sparkCount * 3);
     const sparkSeeds = new Float32Array(sparkCount * 4);
     for (let i = 0; i < sparkCount; i++) {
@@ -393,8 +471,8 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     localGeos.push(sparkGeo);
     const sparkMat = new THREE.PointsMaterial({
       map: cache.softGlowTex,
-      color: 0xffa832,
-      size: 0.10,
+      color: 0xffb43a,
+      size: 0.20,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
@@ -418,6 +496,13 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       vent.position.set(Math.cos(a) * padR * 0.62, 0.055, Math.sin(a) * padR * 0.62);
       vent.rotation.y = -a;
       root.add(vent);
+      for (let s = -1; s <= 1; s++) {
+        const slat = new THREE.Mesh(cache.vanguardVentSlatGeo, ventDarkMat);
+        slat.position.set(Math.cos(a) * padR * 0.62, 0.072, Math.sin(a) * padR * 0.62);
+        slat.rotation.y = -a;
+        slat.translateZ(s * 0.028);
+        root.add(slat);
+      }
     }
 
     }
@@ -509,7 +594,7 @@ export function updateVanguardGantryRig(
 
         const flicker = 0.80 + 0.20 * Math.sin(elapsedSec * 31.0 + arm.side * 4.0);
         arm.flashSprite.visible = weldingActive;
-        arm.flashSprite.scale.setScalar(0.36 * flicker);
+        arm.flashSprite.scale.setScalar(0.68 * flicker);
       }
     }
 
@@ -525,9 +610,9 @@ export function updateVanguardGantryRig(
           const side = st.sparkSeeds[i * 4 + 1];
           const spread = st.sparkSeeds[i * 4 + 2];
           const spd = st.sparkSeeds[i * 4 + 3];
-          arr[i * 3 + 0] = side * unitRad + side * Math.cos(spread) * phase * 0.34 * spd;
-          arr[i * 3 + 1] = seamLocalY + (0.24 * phase - 0.58 * phase * phase) * spd;
-          arr[i * 3 + 2] = 0.12 + Math.sin(spread) * phase * 0.30 * spd;
+          arr[i * 3 + 0] = side * unitRad + side * Math.cos(spread) * phase * 0.62 * spd;
+          arr[i * 3 + 1] = seamLocalY + (0.38 * phase - 0.78 * phase * phase) * spd;
+          arr[i * 3 + 2] = 0.10 + Math.sin(spread) * phase * 0.54 * spd;
         }
         posAttr.needsUpdate = true;
       }
@@ -568,12 +653,12 @@ export function updateVanguardGantryRig(
 
     if (weldingActive && params.spawnSpark) {
       st.sparkTimer += dt;
-      if (st.sparkTimer >= 0.11) {
+      if (st.sparkTimer >= 0.07) {
         st.sparkTimer = 0;
         if (st.arms) {
           for (const arm of st.arms) {
             arm.torchTip.getWorldPosition(_scratchTipWorld);
-            params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 3);
+            params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 10);
           }
         }
       }

@@ -8,6 +8,7 @@ import type {
   UnitConstructionUpdateParams,
 } from './types';
 import { getSharedCache } from './sharedAssets';
+import { applyVanguardFinishedArmorTint } from './shaders';
 import { buildVanguardGantryRig, updateVanguardGantryRig } from './vanguardGantry';
 import { buildVanguardDropPodRig, updateVanguardDropPodRig } from './vanguardDropPod';
 import { buildAxiomHologramRig, updateAxiomHologramRig } from './axiomHologram';
@@ -101,7 +102,9 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
       const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const cloned = srcMats.map((m) => {
         const cm = m.clone();
-        if (style === 'gantry' || style === 'hologram') {
+        if (style === 'gantry') {
+          applyVanguardFinishedArmorTint(cm, clipPlane);
+        } else if (style === 'hologram') {
           cm.clippingPlanes = [clipPlane];
           cm.clipShadows = true;
         }

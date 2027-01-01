@@ -254,11 +254,11 @@ export function createVanguardPrimerFrameShader(upperClipPlane: THREE.Plane): TH
            primerGridLine(vPrimerWorldPos.yz, 5.8, 1.05) * pw.x +
            primerGridLine(vPrimerWorldPos.xz, 5.8, 1.05) * pw.y +
            primerGridLine(vPrimerWorldPos.xy, 5.8, 1.05) * pw.z;
-         vec3 gunmetalShadow = vec3(0.090, 0.102, 0.122);
-         vec3 primerMid = vec3(0.196, 0.220, 0.255);
+         vec3 gunmetalShadow = vec3(0.072, 0.082, 0.098);
+         vec3 primerMid = vec3(0.168, 0.188, 0.216);
          float hemi = pn.y * 0.5 + 0.5;
-         vec3 primerCol = mix(gunmetalShadow, primerMid, clamp(0.28 + hemi * 0.55, 0.0, 1.0));
-         primerCol *= (1.0 - panelGroove * 0.38);
+         vec3 primerCol = mix(gunmetalShadow, primerMid, clamp(0.22 + hemi * 0.48, 0.0, 1.0));
+         primerCol *= (1.0 - panelGroove * 0.42);
          diffuseColor.rgb = primerCol;`,
       )
       .replace(
@@ -268,15 +268,76 @@ export function createVanguardPrimerFrameShader(upperClipPlane: THREE.Plane): TH
          float seamHeat = exp(-seamDist * 16.0);
          float seamCore = exp(-seamDist * 46.0);
          float weldPulse = 0.94 + 0.06 * sin(uTime * 11.0);
-         totalEmissiveRadiance += vec3(1.15, 0.40, 0.06) * seamHeat * 0.28 * weldPulse;
-         totalEmissiveRadiance += vec3(1.55, 1.22, 0.68) * seamCore * 0.36;`,
+         totalEmissiveRadiance += vec3(1.15, 0.40, 0.06) * seamHeat * 0.18 * weldPulse;
+         totalEmissiveRadiance += vec3(1.55, 1.22, 0.68) * seamCore * 0.42;`,
       );
   };
-  mat.customProgramCacheKey = () => 'vanguard-primer-frame-v3';
+  mat.customProgramCacheKey = () => 'vanguard-primer-frame-v4';
   return mat;
 }
 
 export const createVanguardBlueprintShader = createVanguardPrimerFrameShader;
+
+export function applyVanguardFinishedArmorTint(mat: THREE.Material, clipPlane: THREE.Plane): void {
+  const std = mat as THREE.MeshStandardMaterial;
+  std.clippingPlanes = [clipPlane];
+  std.clipShadows = true;
+  std.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       vec3 srcArmor = diffuseColor.rgb;
+       float armorLum = dot(srcArmor, vec3(0.2126, 0.7152, 0.0722));
+       float cobaltMask = smoothstep(0.010, 0.060, srcArmor.b - max(srcArmor.r * 0.92, srcArmor.g * 0.78));
+       vec3 ceramic = vec3(0.847, 0.863, 0.878);
+       vec3 cobalt = vec3(0.220, 0.408, 0.659);
+       vec3 joint = vec3(0.145, 0.157, 0.176);
+       float plate = smoothstep(0.025, 0.16, armorLum);
+       vec3 finished = mix(joint, ceramic, plate);
+       finished = mix(finished, cobalt, cobaltMask);
+       finished *= 0.92 + 0.16 * armorLum;
+       diffuseColor.rgb = mix(srcArmor, finished, 0.97);`,
+    );
+  };
+  std.customProgramCacheKey = () => 'vanguard-finished-armor-v4';
+  std.needsUpdate = true;
+}
+
+export function createVanguardFinishedArmorWarmupMaterial(clipPlane: THREE.Plane): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x3a4048,
+    roughness: 0.55,
+    metalness: 0.35,
+  });
+  applyVanguardFinishedArmorTint(mat, clipPlane);
+  return mat;
+}
+
+export function applyVanguardDropPodHullPanels(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPodLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPodLocal = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying vec3 vPodLocal;
+         float podSeam(float v, float scale) {
+           float g = abs(fract(v * scale - 0.5) - 0.5);
+           return 1.0 - smoothstep(0.0, 0.045, g);
+         }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         float seam = max(podSeam(vPodLocal.y, 8.4), podSeam(atan(vPodLocal.z, vPodLocal.x), 1.27));
+         float hatch = smoothstep(0.10, 0.16, vPodLocal.z) * (1.0 - smoothstep(0.02, 0.08, abs(vPodLocal.x))) * smoothstep(-0.02, 0.06, vPodLocal.y);
+         diffuseColor.rgb *= 1.0 - seam * 0.36 - hatch * 0.10;`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'vanguard-drop-pod-hull-v2';
+}
 
 export function setVanguardPrimerUniforms(mat: THREE.Material | undefined, seamY: number, time: number): void {
   if (!mat) return;
