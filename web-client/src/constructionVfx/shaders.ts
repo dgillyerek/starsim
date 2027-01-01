@@ -207,10 +207,10 @@ export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
   });
 }
 
-export function createVanguardBlueprintShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
+export function createVanguardPrimerFrameShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
+    transparent: false,
+    depthWrite: true,
     blending: THREE.NormalBlending,
     side: THREE.FrontSide,
     clipping: true,
@@ -250,46 +250,50 @@ export function createVanguardBlueprintShader(upperClipPlane: THREE.Plane): THRE
         vec3 n = normalize(vWorldNormal);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float ndv = abs(dot(n, viewDir));
-        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65);
+        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.4);
+
+        // Hemisphere + key directional lighting for solid gunmetal / matte-grey primer steel
+        vec3 keyDir = normalize(vec3(0.55, 0.78, 0.42));
+        float ndl = max(dot(n, keyDir), 0.0);
+        float hemi = n.y * 0.5 + 0.5;
+        vec3 halfDir = normalize(keyDir + viewDir);
+        float spec = pow(max(dot(n, halfDir), 0.0), 28.0);
 
         vec3 w = pow(abs(n), vec3(4.0));
         w /= max(0.001, w.x + w.y + w.z);
 
-        float fine =
-          gridLine(vWorldPos.yz, 12.0, 1.05) * w.x +
-          gridLine(vWorldPos.xz, 12.0, 1.05) * w.y +
-          gridLine(vWorldPos.xy, 12.0, 1.05) * w.z;
+        float panelGroove =
+          gridLine(vWorldPos.yz, 5.5, 1.0) * w.x +
+          gridLine(vWorldPos.xz, 5.5, 1.0) * w.y +
+          gridLine(vWorldPos.xy, 5.5, 1.0) * w.z;
 
-        float major =
-          gridLine(vWorldPos.yz, 3.8, 1.30) * w.x +
-          gridLine(vWorldPos.xz, 3.8, 1.30) * w.y +
-          gridLine(vWorldPos.xy, 3.8, 1.30) * w.z;
-
-        float scan = 0.90 + 0.10 * sin(vWorldPos.y * 56.0 - uTime * 4.5);
         float seamDist = abs(vWorldPos.y - uSeamY);
-        float seamHot = exp(-seamDist * 19.0);
-        float seamCore = exp(-seamDist * 48.0);
+        float seamHeat = exp(-seamDist * 14.0);
+        float seamCore = exp(-seamDist * 42.0);
+        float weldPulse = 0.94 + 0.06 * sin(uTime * 11.0);
 
-        // Sleek translucent holo-blue blueprint (matches Vanguard concept plate)
-        vec3 deepHolo = vec3(0.04, 0.22, 0.42);
-        vec3 lineCyan = vec3(0.28, 0.78, 1.02);
-        vec3 rimCyan = vec3(0.46, 0.88, 1.08);
-        vec3 amberHot = vec3(1.65, 0.62, 0.08);
-        vec3 whiteHot = vec3(2.1, 1.75, 1.05);
+        // Solid dark gunmetal steel (#262b33) shadowed to raw matte-grey primer (#4d5560) lit
+        vec3 gunmetalShadow = vec3(0.149, 0.169, 0.200);
+        vec3 primerMid = vec3(0.302, 0.333, 0.376);
+        vec3 steelRim = vec3(0.46, 0.50, 0.55);
+        vec3 amberHot = vec3(1.65, 0.58, 0.08);
+        vec3 whiteHot = vec3(2.2, 1.72, 1.02);
 
-        vec3 col = deepHolo * (0.58 + 0.35 * ndv);
-        col = mix(col, lineCyan, clamp(fine * 0.45 + major * 0.75, 0.0, 1.0));
-        col += rimCyan * fresnel * 0.72;
-        col *= scan;
-        col = mix(col, amberHot, clamp(seamHot * 0.95, 0.0, 1.0));
-        col += whiteHot * seamCore * 0.65;
+        vec3 baseCol = mix(gunmetalShadow, primerMid, clamp(hemi * 0.55 + ndl * 0.65, 0.0, 1.0));
+        baseCol *= (1.0 - panelGroove * 0.28);
+        baseCol += steelRim * (spec * 0.35 + fresnel * 0.22);
 
-        float alpha = clamp(0.22 + fresnel * 0.52 + fine * 0.22 + major * 0.34 + seamHot * 0.55, 0.0, 0.92);
-        gl_FragColor = vec4(col, alpha);
+        // Molten warm orange-amber / white-hot heat band along the active weld seam
+        baseCol = mix(baseCol, amberHot * weldPulse, clamp(seamHeat * 0.90, 0.0, 1.0));
+        baseCol += whiteHot * seamCore * 0.65;
+
+        gl_FragColor = vec4(baseCol, 1.0);
       }
     `,
   });
 }
+
+export const createVanguardBlueprintShader = createVanguardPrimerFrameShader;
 
 export function createVanguardWeldSeamShader(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({

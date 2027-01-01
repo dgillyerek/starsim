@@ -23,7 +23,7 @@ In `crates/sim-core/src/economy.rs` (lines 1335–1420) and `crates/sim-abi/src/
 - Completion fires `SimEventKind.UnitTrained` (`renderer.ts:4016`), and newly spawned units emerge from inside the building bay via `choose_building_exit()` (`exiting_building_id`).
 
 ### 1.2 Gaps in Current `renderer.ts` (`BuildingTrainPreview`, lines 422–465 & 1621–2095)
-1. **Vanguard (`style: 'gantry'`)**: Clips the unit bottom-up with a flat dark-grey primer upper half (`0x2b333e`) and emits disembodied tracer lines from empty air (`armX, armY, armZ`). Missing: physical articulated robotic welding arms, octagonal steel grating pad rim, cyan holographic blueprint wireframe upper shader, glowing orange-hot horizontal weld seam, diegetic amber floor progress arc, and hydraulic floor exhaust steam on completion.
+1. **Vanguard (`style: 'gantry'` & `style: 'drop_pod'`)**: Previously clipped the gantry unit with a translucent cyan blueprint hologram (`createVanguardBlueprintShader`), which looked too similar to Axiom's holographic phase-lattice. **Walkers & Rigs** (`Valkyrie`, `Vulcan`, `Argus`, `Scavenger`) are assembled physically on the gantry with **solid dark gunmetal / matte-grey primer sub-plating + warm amber arc-welding** (zero blue/cyan hologram), while **Infantry** (`Ranger`, `Aegis`) arrive via **orbital call-down drop pods** into the Drop Armory chute.
 2. **Axiom (`style: 'hologram'`)**: Uses a flat quad `scanRing`, flat `scanCoreDisc`, and simple `CylinderGeometry` beam. Missing: counter-rotating brushed-gold & obsidian gyroscopic projection rings, Voronoi/hexagonal crystalline tessellation shader on the upper half and horizontal scan plane, floating obsidian crystal pylons, diegetic electric-cyan outer plinth progress arc, and resonant cyan-gold completion shockwave.
 3. **Xenovir (`style: 'cocoon'`)**: Wraps the unit in a smooth primitive dome (`this.domeGeo`) with flat `0x2a143e` / `0x16b88e` material that merely fades opacity. Missing: curved violet-obsidian chitin rib-cage cradle, swelling organic chrysalis shader with animated opalescent-cyan → pressurized vivid-magenta veins, embryonic unit reveal inside the membrane, 16 perimeter BioBloom progress spore-nodes that illuminate clockwise from 0→100%, and torn opalescent membrane petals + jellyfish spore-mote burst on hatching.
 4. **Diegetic Progress & Queue Readability**: Zero in-world progress arc or queue pips around production bays—players cannot read 20% / 65% / 98% progress or queued unit count at RTS camera distance without selecting the building.
@@ -34,21 +34,21 @@ In `crates/sim-core/src/economy.rs` (lines 1335–1420) and `crates/sim-abi/src/
 
 All three systems live in a dedicated module `web-client/src/unitConstructionVfx.ts` invoked from `Renderer.syncBuildingTrainPreview()` and `Renderer.handleSimEvent(SimEventKind.UnitTrained)` in `web-client/src/renderer.ts`, keeping `renderer.ts` clean and modular.
 
-### 2.1 Vanguard Coalition — Robotic Gantry & Weld-Bay Assembly
-- **Palette (Art Bible Match):** Weathered ceramic-white (`#d8dce0`), cobalt-blue (`#3868a8`), dark gunmetal steel (`#2c3138`), industrial yellow-black hazard trim (`#d49b2a`), warm amber beacons & progress arc (`#ff9d2e`), cyan holographic blueprint (`#48d8ff`).
-- **Pad & Rig Meshes (shared cached BufferGeometries):**
-  - Octagonal gunmetal grating bay pad rim scaled to `targetW * 1.15` with 4 corner amber beacon sprites and recessed floor exhaust vents.
-  - **2 Articulated Robotic Welding Arms** mounted at `±X` pad rim (`base → lowerBoom → upperBoom → torchTip`, yellow/gunmetal PBR). Simple 2-bone analytic IK targets the active weld seam height `seamLocalY` and sweeps sinusoidally around the unit perimeter during `0.05 < p < 0.94`, then smoothly retracts outward to stowed pose at `p >= 0.94`.
-- **Unit Materialization Shader:**
-  - Lower clipped `solidModel` (`clipPlane: y <= seamWorldY`) renders full PBR unit GLB.
-  - Upper clipped `upperModel` (`upperClipPlane: y >= seamWorldY`) uses a custom **Cyan Blueprint Hologram `ShaderMaterial`** (Fresnel rim + world-space triplanar grid wireframe + subtle vertical scanlines, additive-blended `#48d8ff`, `depthWrite: false`).
-  - **Hot Weld Seam Ring:** Thin glowing torus/ribbon at `y = seamLocalY` (`#ff9d2e` core → `#fff2cc` hot spot where the welding arms touch), fading out above `p = 0.94`.
-- **Diegetic Floor Progress Arc & Queue Pips:**
-  - Flush recessed circular `RingGeometry` on pad floor using a custom radial-sweep `ShaderMaterial` (`uProgress = p`) lighting clockwise in bright amber `#ff9d2e` over a dark recessed gunmetal track `#1c2026`.
-  - Up to 5 tiny amber LED queue pips tucked along the front bevel when `queueLen > 1`.
-- **Particles & Completion (`UnitTrained`):**
-  - Active welding: brief cyan-white arc flash sprite + warm amber directional spark bursts at the torch tip contact points on `seamWorldY`.
-  - Completion (`p >= 0.95` & `UnitTrained`): 4 upward white hydraulic steam plumes from the pad floor exhaust grates + subtle amber floor ring ready-pulse.
+### 2.1 Vanguard Coalition — Two Physical Arrival Paths (Zero Holograms)
+- **Palette (Art Bible Match — Strictly ZERO blue/cyan hologram):** Weathered ceramic-white (`#d8dce0`), cobalt-blue (`#3868a8`), dark gunmetal steel (`#2c3138`), raw matte-grey primer (`#4d5560`), industrial yellow-black hazard trim (`#d49b2a`), warm amber beacons, weld sparks & progress arc (`#ff9d2e`).
+
+#### A. Walkers & Rigs — Robotic Gantry & Arc-Weld Assembly (`style: 'gantry'`, `vanguard_unit_construction.png`)
+- **Applies to:** `Valkyrie Walker`, `Vulcan Siege Strider`, `Argus Faraday Strider`, `Scavenger Rig`.
+- **Pad & Rig Meshes:** Octagonal gunmetal grating bay pad rim scaled to `targetW * 1.15` (or integrated rectangular Strider Gantry pit) with 4 corner amber beacon sprites, recessed floor exhaust vents, and **2 articulated yellow/gunmetal robotic welding arms** tracking `seamLocalY` via 2-bone analytic IK.
+- **Unit Materialization Shader (`createVanguardPrimerFrameShader`):**
+  - Lower clipped `solidModel` (`y <= seamWorldY`) renders the full scuffed PBR unit GLB (finished ceramic-white/cobalt armor).
+  - Upper clipped `upperModel` (`y >= seamWorldY`) renders **solid, opaque dark gunmetal steel / raw matte-grey primer** (`#262b33`–`#4d5560`, casting real shadows) with subtle dark triplanar panel seam grooves — **NO translucent blue/cyan wireframe hologram**.
+  - **Hot Weld Seam Ring:** Glowing torus/ribbon at `y = seamLocalY` (`#ff9d2e` core → `#fff2cc` hot spot) paired with amber arc-flash sparks at torch tips.
+- **Diegetic Floor Progress Arc & Completion:** Recessed amber radial-sweep ring (`#ff9d2e`) + up to 5 amber queue LEDs + 4 upward white hydraulic steam plumes on `UnitTrained`.
+
+#### B. Infantry — Orbital Drop-Pod Call-Down (`style: 'drop_pod'`, `vanguard_drop_pod_arrival.png`)
+- **Applies to:** `Ranger`, `Aegis Enforcer` (at the `Orbital Drop-Pod Armory`).
+- **3-Stage Sequence:** Compact ceramic-white/cobalt octagonal drop pod descends into the Armory's rear vertical chute on warm orange-amber retro-thruster flames → locks into the hydraulic clamp cradle amidst billowing white cooling steam → front armored blast doors open as the combat-ready soldier strides out down the concrete rollout ramp.
 
 ### 2.2 The Axiom Collective — Phase-Lattice Crystalline Materialization
 - **Palette (Art Bible Match — Strictly NO white armor):** Matte obsidian-black (`#1b1f26`), brushed antique gold (`#cfa85b`), glowing electric cyan (`#42eeff`), warm gold crystal motes (`#ffd875`).

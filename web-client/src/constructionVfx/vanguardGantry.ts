@@ -12,7 +12,7 @@ import {
   createProgressArcShader,
   createRectProgressStripShader,
   createUnderGrateGlowShader,
-  createVanguardBlueprintShader,
+  createVanguardPrimerFrameShader,
   createVanguardWeldSeamShader,
 } from './shaders';
 
@@ -76,9 +76,9 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     state.embeddedGantry = isEmbeddedGantry;
     const padR = Math.max(0.82, targetW * 1.04);
 
-    const blueprintMat = createVanguardBlueprintShader(upperClipPlane);
-    localMats.push(blueprintMat);
-    state.upperShaderMat = blueprintMat;
+    const primerFrameMat = createVanguardPrimerFrameShader(upperClipPlane);
+    localMats.push(primerFrameMat);
+    state.upperShaderMat = primerFrameMat;
 
     upperModel = SkeletonUtils.clone(prefab);
     upperModel.scale.setScalar(s);
@@ -87,9 +87,9 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     upperModel.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-        mesh.material = blueprintMat;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.material = primerFrameMat;
       }
     });
     root.add(upperModel);
