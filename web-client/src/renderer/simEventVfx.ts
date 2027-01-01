@@ -210,6 +210,8 @@ export function ingestSimEvents(
             ? factionForUnitKind(diedKind)
             : callbacks.getFactionForTeam(team);
         vfx.t12.spawnFactionDeath(faction, x, tx, y, rad);
+        const yaw = callbacks.getDeathYaw ? callbacks.getDeathYaw(diedKind, x, y) : 0;
+        callbacks.spawnUnitWreck?.(diedKind, x, z0, y, yaw);
       } else if (kind === SimEventKind.DashOrBuff) {
         const abilityVal = Math.round(data[off + 7] ?? 0);
         if (abilityVal === 5) {

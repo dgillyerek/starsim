@@ -148,6 +148,22 @@ export function muzzleColorForKind(kind: number): number {
   return 0x2df5c8;
 }
 
+export const WRECK_MODEL_PATHS: Partial<Record<number, string>> = {
+  [UnitKind.Ranger]: '/assets/models/vanguard_ranger_wreck.glb',
+  [UnitKind.Aegis]: '/assets/models/vanguard_aegis_wreck.glb',
+  [UnitKind.Valkyrie]: '/assets/models/vanguard_valkyrie_wreck.glb',
+  [UnitKind.VectorDrone]: '/assets/models/axiom_vector_wreck.glb',
+  [UnitKind.Tessera]: '/assets/models/axiom_tessera_wreck.glb',
+  [UnitKind.NaniteWeaver]: '/assets/models/axiom_weaver_wreck.glb',
+  [UnitKind.NyxLasher]: '/assets/models/xenovir_nyx_wreck.glb',
+  [UnitKind.VesperSlinger]: '/assets/models/xenovir_vesper_wreck.glb',
+  [UnitKind.MawLeviathan]: '/assets/models/xenovir_maw_wreck.glb',
+};
+
+export function isHeavyWreckKind(kind: number): boolean {
+  return kind === UnitKind.Valkyrie || kind === UnitKind.NaniteWeaver || kind === UnitKind.MawLeviathan;
+}
+
 export const MODEL_PATHS: Record<number, string> = {
   [UnitKind.Ranger]: '/assets/models/vanguard_ranger.glb',
   [UnitKind.Aegis]: '/assets/models/vanguard_aegis.glb',

@@ -37,6 +37,8 @@ export class UnitManager {
 
   readonly unitVisuals = new Map<number, UnitVisual>();
   readonly lastRenderedUnits = new Map<number, RenderedUnitInfo>();
+  /** Last known pose, retained after dead IDs are pruned so UnitDied can recover facing. */
+  readonly lastPoseByUnitId = new Map<number, { kind: number; x: number; y: number; yaw: number; consumed: boolean }>();
 
   private mitePool: {
     meshes: Array<{ im: THREE.InstancedMesh; localMatrix: THREE.Matrix4 }>;
@@ -616,6 +618,7 @@ export class UnitManager {
         } else {
           this.hpBars.updateBar(id, team, false, false, 0, 0, 0, 0, 0);
         }
+        this.lastPoseByUnitId.set(id, { kind, x: ix, y: iy, yaw: facing, consumed: false });
         continue;
       }
 
@@ -713,6 +716,7 @@ export class UnitManager {
         vis.visualFacing = lerpAngle(vis.visualFacing, aimFacing, 1 - Math.exp(-turnRate * dt));
       }
       vis.modelRoot.rotation.y = -vis.visualFacing;
+      this.lastPoseByUnitId.set(id, { kind, x: ix, y: iy, yaw: vis.visualFacing, consumed: false });
 
       const isSelected = selectedIds.has(id);
       const inView = this.cameraCtrl.isSphereVisible(
@@ -959,5 +963,30 @@ export class UnitManager {
     }
     this.unitVisuals.clear();
     this.lastRenderedUnits.clear();
+    this.lastPoseByUnitId.clear();
+  }
+
+  /**
+   * Recover the last facing for a death at (x, y). Events arrive before dead
+   * visuals are pruned, but the pose cache also survives that prune.
+   */
+  lookupDeathYaw(diedKind: number, x: number, y: number): number {
+    let bestId = -1;
+    let bestDist = 2.8;
+    for (const [id, pose] of this.lastPoseByUnitId) {
+      if (pose.consumed || pose.kind !== diedKind) continue;
+      const dist = Math.hypot(pose.x - x, pose.y - y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = id;
+      }
+    }
+    if (bestId >= 0) {
+      const pose = this.lastPoseByUnitId.get(bestId)!;
+      pose.consumed = true;
+      return pose.yaw;
+    }
+    const hashed = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+    return (hashed - Math.floor(hashed)) * Math.PI * 2;
   }
 }
