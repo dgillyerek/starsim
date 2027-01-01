@@ -488,6 +488,23 @@ export function getSharedCache(): SharedCache {
     axiomDeckTex,
     xenovirRootTex,
     xenovirChitinTex,
+    vanguardPadGeo: new THREE.CylinderGeometry(1, 1.07, 0.14, 8),
+    vanguardDeckGeo: new THREE.CircleGeometry(1, 32),
+    vanguardRimGeo: new THREE.RingGeometry(0.83, 1.0, 8),
+    vanguardLugGeo: new THREE.BoxGeometry(0.11, 0.045, 0.09),
+    vanguardBeaconPostGeo: new THREE.CylinderGeometry(0.030, 0.042, 0.07, 6),
+    vanguardArmTurretGeo: new THREE.CylinderGeometry(0.115, 0.145, 0.13, 10),
+    vanguardArmJointGeo: (() => {
+      const geo = new THREE.CylinderGeometry(0.072, 0.072, 0.125, 10);
+      geo.rotateX(Math.PI / 2);
+      return geo;
+    })(),
+    vanguardVentGeo: new THREE.BoxGeometry(0.16, 0.04, 0.12),
+    dropPodBodyGeo: new THREE.CylinderGeometry(0.16, 0.22, 0.52, 8),
+    dropPodBandGeo: new THREE.CylinderGeometry(0.188, 0.198, 0.09, 8),
+    dropPodCapGeo: new THREE.CylinderGeometry(0.11, 0.16, 0.10, 8),
+    dropPodNoseGeo: new THREE.CylinderGeometry(0.225, 0.14, 0.12, 8),
+    dropPodFlameGeo: new THREE.ConeGeometry(0.18, 0.82, 10, 1, true),
     sporeGeo: new THREE.SphereGeometry(1, 16, 12),
     beaconGeo: new THREE.SphereGeometry(1, 10, 8),
     pipBoxGeo: new THREE.BoxGeometry(1, 1, 1),

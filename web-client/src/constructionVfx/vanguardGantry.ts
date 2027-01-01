@@ -14,6 +14,7 @@ import {
   createUnderGrateGlowShader,
   createVanguardPrimerFrameShader,
   createVanguardWeldSeamShader,
+  setVanguardPrimerUniforms,
 } from './shaders';
 
 const _scratchTipWorld = new THREE.Vector3();
@@ -74,11 +75,16 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
   let upperModel = ctx.upperModel;
     const isEmbeddedGantry = options.buildingKey === 'vanguard_gantry';
     state.embeddedGantry = isEmbeddedGantry;
-    const padR = Math.max(0.82, targetW * 1.04);
+    const padR = Math.max(0.88, targetW * 1.15);
 
     const primerFrameMat = createVanguardPrimerFrameShader(upperClipPlane);
     localMats.push(primerFrameMat);
     state.upperShaderMat = primerFrameMat;
+    const primerDepthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      clippingPlanes: [upperClipPlane],
+    });
+    localMats.push(primerDepthMat);
 
     upperModel = SkeletonUtils.clone(prefab);
     upperModel.scale.setScalar(s);
@@ -90,6 +96,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.material = primerFrameMat;
+        mesh.customDepthMaterial = primerDepthMat;
       }
     });
     root.add(upperModel);
@@ -187,38 +194,35 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     localMats.push(gunmetalMat, rimPlateMat, darkSteelMat, yellowArmMat, deckMat);
 
     // Beveled octagonal armored base
-    const padBaseGeo = new THREE.CylinderGeometry(padR, padR * 1.07, 0.14, 8);
-    localGeos.push(padBaseGeo);
-    const padBase = new THREE.Mesh(padBaseGeo, gunmetalMat);
+    const padBase = new THREE.Mesh(cache.vanguardPadGeo, gunmetalMat);
+    padBase.scale.set(padR, 1, padR);
     padBase.rotation.y = Math.PI / 8;
     padBase.position.y = -0.035;
     padBase.receiveShadow = true;
+    padBase.castShadow = true;
     root.add(padBase);
 
-    const deckGeo = new THREE.CircleGeometry(padR * 0.85, 32);
-    localGeos.push(deckGeo);
-    const deck = new THREE.Mesh(deckGeo, deckMat);
+    const deck = new THREE.Mesh(cache.vanguardDeckGeo, deckMat);
+    deck.scale.setScalar(padR * 0.85);
     deck.rotation.x = -Math.PI / 2;
     deck.position.y = 0.036;
     deck.receiveShadow = true;
     root.add(deck);
 
     // Textured armored octagonal curb ring + 8 corner lug brackets
-    const rimGeo = new THREE.RingGeometry(padR * 0.83, padR * 1.0, 8);
-    localGeos.push(rimGeo);
-    const rim = new THREE.Mesh(rimGeo, rimPlateMat);
+    const rim = new THREE.Mesh(cache.vanguardRimGeo, rimPlateMat);
+    rim.scale.setScalar(padR);
     rim.rotation.x = -Math.PI / 2;
     rim.rotation.z = Math.PI / 8;
     rim.position.y = 0.042;
     root.add(rim);
 
-    const lugGeo = new THREE.BoxGeometry(0.11, 0.045, 0.09);
-    localGeos.push(lugGeo);
     for (let i = 0; i < 8; i++) {
       const a = Math.PI / 8 + (i * Math.PI) / 4;
-      const lug = new THREE.Mesh(lugGeo, darkSteelMat);
+      const lug = new THREE.Mesh(cache.vanguardLugGeo, darkSteelMat);
       lug.position.set(Math.cos(a) * padR * 0.94, 0.045, Math.sin(a) * padR * 0.94);
       lug.rotation.y = -a;
+      lug.castShadow = true;
       root.add(lug);
     }
 
@@ -230,7 +234,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     const progMat = createProgressArcShader(
       new THREE.Color(0xff8414),
       new THREE.Color(0xffd878),
-      new THREE.Color(0x16191e),
+      new THREE.Color(0x2a2118),
       -Math.PI * 0.62,
       progInner,
       progOuter,
@@ -254,14 +258,11 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     });
     localMats.push(beaconMat, beaconGlowMat);
     const beaconSprites: THREE.Sprite[] = [];
-    const postGeo = new THREE.CylinderGeometry(0.030, 0.042, 0.07, 6);
-    localGeos.push(postGeo);
-
     for (let i = 0; i < 4; i++) {
       const a = Math.PI * 0.25 + i * Math.PI * 0.5;
       const bx = Math.cos(a) * padR * 0.85;
       const bz = Math.sin(a) * padR * 0.85;
-      const post = new THREE.Mesh(postGeo, darkSteelMat);
+      const post = new THREE.Mesh(cache.vanguardBeaconPostGeo, darkSteelMat);
       post.position.set(bx, 0.062, bz);
       root.add(post);
 
@@ -283,15 +284,14 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     localMats.push(pipMat);
     for (let i = 0; i < 5; i++) {
       const pip = new THREE.Mesh(cache.pipBoxGeo, pipMat);
-      pip.scale.set(0.06, 0.022, 0.026);
-      pip.position.set((i - 2) * 0.095, 0.052, padR * 0.90);
+      pip.scale.set(0.07, 0.028, 0.03);
+      pip.position.set((i - 2) * 0.10, 0.058, padR * 0.88);
       pip.visible = false;
       root.add(pip);
       state.queuePips.push(pip);
     }
 
     // 2 Compact Heavy-Industrial Robotic Welding Arms
-    const armTurretGeo = new THREE.CylinderGeometry(0.115, 0.145, 0.13, 10);
     const l1 = Math.max(0.40, modelHeight * 0.34);
     const l2 = Math.max(0.38, modelHeight * 0.32);
     const lowerBoomGeo = new THREE.BoxGeometry(0.098, l1, 0.098);
@@ -300,13 +300,11 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     sleeveGeo.translate(0, l1 * 0.45, 0);
     const pistonGeo = new THREE.CylinderGeometry(0.022, 0.022, l1 * 0.85, 6);
     pistonGeo.translate(0, l1 * 0.45, -0.065);
-    const jointGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.125, 10);
-    jointGeo.rotateX(Math.PI / 2);
     const upperBoomGeo = new THREE.BoxGeometry(0.076, l2, 0.076);
     upperBoomGeo.translate(0, l2 * 0.5, 0);
     const torchGeo = new THREE.CylinderGeometry(0.018, 0.038, 0.14, 8);
     torchGeo.translate(0, l2 + 0.065, 0);
-    localGeos.push(armTurretGeo, lowerBoomGeo, sleeveGeo, pistonGeo, jointGeo, upperBoomGeo, torchGeo);
+    localGeos.push(lowerBoomGeo, sleeveGeo, pistonGeo, upperBoomGeo, torchGeo);
 
     const flashMat = new THREE.SpriteMaterial({
       map: cache.starburstTex,
@@ -324,7 +322,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       const turret = new THREE.Group();
       turret.position.copy(basePos);
 
-      const baseMesh = new THREE.Mesh(armTurretGeo, darkSteelMat);
+      const baseMesh = new THREE.Mesh(cache.vanguardArmTurretGeo, darkSteelMat);
       baseMesh.position.y = 0.04;
       turret.add(baseMesh);
 
@@ -335,11 +333,11 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       lowerPivot.add(lowerMesh);
       lowerPivot.add(new THREE.Mesh(sleeveGeo, darkSteelMat));
       lowerPivot.add(new THREE.Mesh(pistonGeo, darkSteelMat));
-      lowerPivot.add(new THREE.Mesh(jointGeo, darkSteelMat));
+      lowerPivot.add(new THREE.Mesh(cache.vanguardArmJointGeo, darkSteelMat));
 
       const upperPivot = new THREE.Group();
       upperPivot.position.y = l1;
-      const elbowJoint = new THREE.Mesh(jointGeo, darkSteelMat);
+      const elbowJoint = new THREE.Mesh(cache.vanguardArmJointGeo, darkSteelMat);
       elbowJoint.scale.setScalar(0.84);
       upperPivot.add(elbowJoint);
 
@@ -369,7 +367,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     }
 
     // Tight glowing orange-hot weld seam belt hugging torso during mid-assembly (p > 0.35)
-    const seamGeo = new THREE.TorusGeometry(targetW * 0.135, 0.013, 8, 32);
+    const seamGeo = new THREE.TorusGeometry(targetW * 0.145, 0.0065, 8, 48);
     seamGeo.rotateX(Math.PI / 2);
     localGeos.push(seamGeo);
     const seamMat = createVanguardWeldSeamShader();
@@ -414,11 +412,11 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     if (!isEmbeddedGantry) {
       const ventDarkMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.64, metalness: 0.48 });
       localMats.push(ventDarkMat);
-    const ventGeo = new THREE.BoxGeometry(0.16, 0.04, 0.12);
-    localGeos.push(ventGeo);
-    for (const side of [-1, 1]) {
-      const vent = new THREE.Mesh(ventGeo, ventDarkMat);
-      vent.position.set(side * padR * 0.74, 0.055, 0.06);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+      const vent = new THREE.Mesh(cache.vanguardVentGeo, ventDarkMat);
+      vent.position.set(Math.cos(a) * padR * 0.62, 0.055, Math.sin(a) * padR * 0.62);
+      vent.rotation.y = -a;
       root.add(vent);
     }
 
@@ -430,7 +428,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     for (let i = 0; i < steamCount; i++) {
       const sm = new THREE.SpriteMaterial({
         map: cache.steamTex,
-        color: 0xe6eef6,
+        color: 0xf4f1ea,
         transparent: true,
         opacity: 0.0,
         depthWrite: false,
@@ -440,7 +438,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
       sp.visible = false;
       root.add(sp);
       steamSprites.push(sp);
-      steamSeeds[i * 3 + 0] = i % 2 === 0 ? -1 : 1;
+      steamSeeds[i * 3 + 0] = i % 4;
       steamSeeds[i * 3 + 1] = i / steamCount;
       steamSeeds[i * 3 + 2] = (Math.random() - 0.5) * 0.07;
     }
@@ -456,7 +454,7 @@ export function updateVanguardGantryRig(
   const st = rig._state;
   const { progress, elapsedSec, dt, worldBaseY } = params;
   const p = THREE.MathUtils.clamp(progress, 0, 1);
-    const padR = Math.max(0.82, rig.targetW * 1.04);
+    const padR = Math.max(0.88, rig.targetW * 1.15);
     const seamLocalY = p * rig.modelHeight;
     const seamWorldY = worldBaseY + seamLocalY;
 
@@ -465,10 +463,7 @@ export function updateVanguardGantryRig(
     st.upperClipPlane.normal.set(0, 1, 0);
     st.upperClipPlane.constant = -seamWorldY;
 
-    if (st.upperShaderMat) {
-      st.upperShaderMat.uniforms.uSeamY.value = seamWorldY;
-      st.upperShaderMat.uniforms.uTime.value = elapsedSec;
-    }
+    setVanguardPrimerUniforms(st.upperShaderMat, seamWorldY, elapsedSec);
     if (st.progressRingMat) {
       st.progressRingMat.uniforms.uProgress.value = p;
       st.progressRingMat.uniforms.uTime.value = elapsedSec;
@@ -485,21 +480,20 @@ export function updateVanguardGantryRig(
     }
 
     const weldingActive = p > 0.04 && p < 0.94;
-    const retractT = p >= 0.91 ? Math.min(1, (p - 0.91) / 0.05) : 0;
+    const retractT = p >= 0.94 ? Math.min(1, (p - 0.94) / 0.035) : 0;
 
-    // Hot weld seam belt visible cleanly around torso during mid-assembly (not floating between ankles at 20%)
     if (st.weldSeamRing && st.weldSeamMat) {
-      const midFade = Math.min(1, Math.max(0, (p - 0.30) / 0.14)) * Math.min(1, Math.max(0, (0.93 - p) / 0.07));
-      st.weldSeamRing.visible = weldingActive && midFade > 0.02;
-      st.weldSeamRing.position.y = seamLocalY;
-      const taper = 0.85 + 0.18 * Math.sin(p * Math.PI);
+      const seamFade = Math.min(1, Math.max(0, (p - 0.04) / 0.06)) * Math.min(1, Math.max(0, (0.94 - p) / 0.06));
+      st.weldSeamRing.visible = weldingActive && seamFade > 0.02;
+      st.weldSeamRing.position.y = Math.max(0.04, seamLocalY);
+      const taper = 0.78 + 0.28 * Math.sin(Math.max(0.08, p) * Math.PI);
       st.weldSeamRing.scale.set(taper, 1.0, taper);
       st.weldSeamMat.uniforms.uTime.value = elapsedSec;
-      st.weldSeamMat.uniforms.uIntensity.value = midFade;
+      st.weldSeamMat.uniforms.uIntensity.value = seamFade;
     }
 
     if (st.arms) {
-      const unitRad = rig.targetW * (0.24 + 0.08 * Math.sin(p * Math.PI));
+      const unitRad = rig.targetW * (0.20 + 0.06 * Math.sin(p * Math.PI));
       for (const arm of st.arms) {
         if (retractT >= 0.99) {
           arm.turret.visible = false;
@@ -509,8 +503,8 @@ export function updateVanguardGantryRig(
         arm.turret.position.y = arm.basePos.y - retractT * 0.35;
         const sweep = Math.sin(elapsedSec * 2.2 + (arm.side === -1 ? 0 : 1.9));
         const tx = arm.side * (unitRad + retractT * 0.42);
-        const ty = Math.max(0.14, seamLocalY + sweep * 0.035 * (1 - retractT));
-        const tz = 0.12 + sweep * 0.14 * (1 - retractT);
+        const ty = Math.max(0.16, seamLocalY + sweep * 0.03 * (1 - retractT));
+        const tz = 0.06 + sweep * 0.10 * (1 - retractT);
         solveVanguardArmIK(arm, tx, ty, tz);
 
         const flicker = 0.80 + 0.20 * Math.sin(elapsedSec * 31.0 + arm.side * 4.0);
@@ -556,15 +550,18 @@ export function updateVanguardGantryRig(
         const side = st.steamSeeds[i * 3 + 0];
         const phase = (st.steamSeeds[i * 3 + 1] + elapsedSec * 0.58) % 1.0;
         const drift = st.steamSeeds[i * 3 + 2];
-        const ventX = st.embeddedGantry ? 0.84 : padR * 0.74;
+        const ventR = st.embeddedGantry ? 0.78 : padR * 0.62;
+        const ventAng = Math.PI * 0.25 + side * Math.PI * 0.5;
+        const ventX = Math.cos(ventAng) * ventR;
+        const ventZ = Math.sin(ventAng) * ventR;
         sp.position.set(
-          side * ventX + drift * phase * 1.1 + side * phase * 0.05,
-          0.08 + phase * rig.modelHeight * 0.62,
-          0.06 + Math.sin(elapsedSec * 2.5 + i) * 0.03 * phase,
+          ventX + drift * phase * 0.55,
+          0.08 + phase * rig.modelHeight * 0.72,
+          ventZ + Math.sin(elapsedSec * 2.5 + i) * 0.04 * phase,
         );
-        const sc = (0.14 + phase * 0.34) * rig.targetW * 0.86;
+        const sc = (0.12 + phase * 0.28) * rig.targetW * 0.78;
         sp.scale.setScalar(sc);
-        const alpha = Math.sin(phase * Math.PI) * 0.68 * steamFactor;
+        const alpha = Math.sin(phase * Math.PI) * 0.78 * steamFactor;
         (sp.material as THREE.SpriteMaterial).opacity = alpha;
       }
     }
@@ -573,9 +570,11 @@ export function updateVanguardGantryRig(
       st.sparkTimer += dt;
       if (st.sparkTimer >= 0.11) {
         st.sparkTimer = 0;
-        if (st.arms && st.arms[0]) {
-          st.arms[0].torchTip.getWorldPosition(_scratchTipWorld);
-          params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 3);
+        if (st.arms) {
+          for (const arm of st.arms) {
+            arm.torchTip.getWorldPosition(_scratchTipWorld);
+            params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 3);
+          }
         }
       }
     }

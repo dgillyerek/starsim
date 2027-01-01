@@ -139,12 +139,20 @@ export function attachBuildingStateRig(
     shader.clippingPlanes = [holoClipPlane];
     holoMats.push(shader);
     ownedMats.push(shader);
+    const holoDepth = faction === Faction.Vanguard
+      ? new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking,
+          clippingPlanes: [holoClipPlane],
+        })
+      : null;
+    if (holoDepth) ownedMats.push(holoDepth);
     holo.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
+      mesh.castShadow = faction === Faction.Vanguard;
+      mesh.receiveShadow = faction === Faction.Vanguard;
       mesh.material = shader;
+      if (holoDepth) mesh.customDepthMaterial = holoDepth;
     });
     holo.visible = false;
     root.add(holo);
@@ -243,8 +251,8 @@ export function updateBuildingStateRig(
   const clipY = worldY + Math.max(0.02, height * reveal);
   rig.clipPlane.constant = constructing && reveal < 0.995 ? clipY : 1e6;
   rig.holoClipPlane.constant =
-    rig.faction === Faction.Axiom && reveal > 0.22
-      ? -(worldY + height * Math.max(0.12, reveal - 0.08))
+    (rig.faction === Faction.Axiom && reveal > 0.22) || (rig.faction === Faction.Vanguard && reveal > 0.02)
+      ? -(worldY + height * Math.max(0.12, reveal - 0.04))
       : 1e6;
 
   const stageKey =
@@ -291,7 +299,7 @@ export function updateBuildingStateRig(
 
   const holoOp = constructing ? hologramOpacity(rig.faction, constructProgress) : 0;
   if (rig.holo) {
-    rig.holo.visible = holoOp > 0.03;
+    rig.holo.visible = holoOp > 0.03 && !stageModel;
     for (const mat of rig.holoMats) {
       mat.uniforms.uTime.value = elapsedSec;
       mat.uniforms.uOpacity.value = holoOp;

@@ -87,7 +87,7 @@ export interface VanguardArmRig {
 export interface RigInternalState {
   clipPlane: THREE.Plane;
   upperClipPlane: THREE.Plane;
-  upperShaderMat?: THREE.ShaderMaterial;
+  upperShaderMat?: THREE.Material;
   progressRingMat?: THREE.ShaderMaterial;
   queuePips: THREE.Mesh[];
   // Vanguard
@@ -162,6 +162,9 @@ export interface RigInternalState {
   orbitalRings?: THREE.Mesh[];
   roofBeacons?: THREE.Sprite[];
   bayGlow?: THREE.Sprite;
+  dropPodClamps?: THREE.Group;
+  dropPodSteam?: THREE.Sprite[];
+  dropPodSteamSeeds?: Float32Array;
   podImpactFired?: boolean;
   localGeos: THREE.BufferGeometry[];
   localMats: THREE.Material[];
@@ -176,6 +179,19 @@ export interface SharedCache {
   axiomDeckTex: THREE.CanvasTexture;
   xenovirRootTex: THREE.CanvasTexture;
   xenovirChitinTex: THREE.CanvasTexture;
+  vanguardPadGeo: THREE.BufferGeometry;
+  vanguardDeckGeo: THREE.BufferGeometry;
+  vanguardRimGeo: THREE.BufferGeometry;
+  vanguardLugGeo: THREE.BufferGeometry;
+  vanguardBeaconPostGeo: THREE.BufferGeometry;
+  vanguardArmTurretGeo: THREE.BufferGeometry;
+  vanguardArmJointGeo: THREE.BufferGeometry;
+  vanguardVentGeo: THREE.BufferGeometry;
+  dropPodBodyGeo: THREE.BufferGeometry;
+  dropPodBandGeo: THREE.BufferGeometry;
+  dropPodCapGeo: THREE.BufferGeometry;
+  dropPodNoseGeo: THREE.BufferGeometry;
+  dropPodFlameGeo: THREE.BufferGeometry;
   sporeGeo: THREE.BufferGeometry;
   beaconGeo: THREE.BufferGeometry;
   pipBoxGeo: THREE.BufferGeometry;

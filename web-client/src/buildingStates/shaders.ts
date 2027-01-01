@@ -110,9 +110,9 @@ export function createBuildingHologramShader(faction: number): THREE.ShaderMater
   const axiom = faction === Faction.Axiom;
   return new THREE.ShaderMaterial({
     transparent: true,
-    depthWrite: false,
+    depthWrite: vanguard,
     blending: THREE.NormalBlending,
-    side: THREE.DoubleSide,
+    side: vanguard ? THREE.FrontSide : THREE.DoubleSide,
     clipping: true,
     uniforms: {
       uTime: { value: 0 },
@@ -176,18 +176,20 @@ export function createBuildingHologramShader(faction: number): THREE.ShaderMater
         float scan = 0.88 + 0.12 * sin(vWorldPos.y * 48.0 - uTime * 4.2);
         float seam = exp(-abs(h - uReveal) * 28.0);
 
-        vec3 deep = ${vanguard ? 'vec3(0.05, 0.24, 0.46)' : axiom ? 'vec3(0.04, 0.28, 0.42)' : 'vec3(0.10, 0.28, 0.34)'};
-        vec3 line = ${vanguard ? 'vec3(0.32, 0.82, 1.05)' : axiom ? 'vec3(0.38, 0.92, 1.08)' : 'vec3(0.28, 0.95, 0.88)'};
-        vec3 rim = ${vanguard ? 'vec3(0.50, 0.90, 1.10)' : axiom ? 'vec3(0.62, 0.96, 1.12)' : 'vec3(0.72, 0.42, 1.05)'};
+        vec3 deep = ${vanguard ? 'vec3(0.149, 0.169, 0.200)' : axiom ? 'vec3(0.04, 0.28, 0.42)' : 'vec3(0.10, 0.28, 0.34)'};
+        vec3 line = ${vanguard ? 'vec3(0.302, 0.333, 0.376)' : axiom ? 'vec3(0.38, 0.92, 1.08)' : 'vec3(0.28, 0.95, 0.88)'};
+        vec3 rim = ${vanguard ? 'vec3(0.42, 0.46, 0.51)' : axiom ? 'vec3(0.62, 0.96, 1.12)' : 'vec3(0.72, 0.42, 1.05)'};
         vec3 hot = ${axiom ? 'vec3(1.15, 0.92, 0.42)' : 'vec3(1.55, 0.72, 0.18)'};
 
         vec3 col = deep * (0.55 + 0.38 * ndv);
         col = mix(col, line, clamp(fine * 0.42 + major * 0.78, 0.0, 1.0));
-        col += rim * fresnel * 0.78;
-        col *= scan;
+        col += rim * fresnel * ${vanguard ? '0.28' : '0.78'};
+        col *= ${vanguard ? '1.0' : 'scan'};
         col = mix(col, hot, clamp(seam * 0.85, 0.0, 1.0));
 
-        float alpha = clamp(0.28 + fresnel * 0.55 + fine * 0.24 + major * 0.42 + seam * 0.42, 0.0, 0.95) * uOpacity;
+        float alpha = ${vanguard
+          ? 'uOpacity'
+          : 'clamp(0.28 + fresnel * 0.55 + fine * 0.24 + major * 0.42 + seam * 0.42, 0.0, 0.95) * uOpacity'};
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
       }
