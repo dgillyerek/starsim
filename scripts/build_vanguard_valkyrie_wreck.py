@@ -204,7 +204,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.85, 0.55, 0.18), sat=1.05, gamma=1.10, noise_char=0.12, max_res=768, seed=61)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.94, 0.93, 0.91), sat=0.88, gamma=1.00, noise_char=0.26, max_res=768, seed=63)
+            regrade_image(img, scale_rgb=(0.80, 0.80, 0.79), sat=0.86, gamma=1.08, noise_char=0.30, max_res=768, seed=63)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.12, 0.88), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=65)
         else:
@@ -215,8 +215,11 @@ def main():
         for v in o.data.vertices:
             p = v.co.copy()
             # Slightly compact tall dorsal fin tips (Z > 1.32) to match concept fin height
-            if p.z > 1.32:
-                p.z = 1.32 + (p.z - 1.32) * 0.65
+            if p.z > 1.28:
+                p.z = 1.28 + (p.z - 1.28) * 0.60
+            # Slightly tuck long shoulder autocannon tips (X > 0.38, Z > 0.95) to match concept silhouette
+            if p.x > 0.38 and p.z > 0.95:
+                p.x = 0.38 + (p.x - 0.38) * 0.72
             # Squat legs cleanly
             if p.z < 0.82:
                 if p.z > 0.14:

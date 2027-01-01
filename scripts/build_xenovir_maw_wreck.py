@@ -221,7 +221,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.72, 0.38, 0.85), sat=1.10, gamma=1.15, noise_char=0.18, max_res=768, seed=81)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.74, 0.86), sat=1.00, gamma=1.08, noise_char=0.25, max_res=768, seed=83)
+            regrade_image(img, scale_rgb=(0.76, 0.68, 0.80), sat=1.00, gamma=1.10, noise_char=0.28, max_res=768, seed=83)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 0.92, 0.94), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=85)
         else:
@@ -240,7 +240,7 @@ def main():
                 if p.z < 0.62:
                     wc = smoothstep(0.62, 0.15, p.z)
                     p.x += 0.34 * wc * wa
-                    p.y += side * 0.28 * wc * wa
+                    p.y += side * (0.36 if side < 0 else 0.28) * wc * wa
                     p.z *= (1.0 - 0.45 * wc * wa)
             # 2) Drop heavy torso/head down toward floor while keeping dorsal chimneys proud
             if p.x > -0.55:
@@ -267,8 +267,8 @@ def main():
     mat_horn = make_mat("MawBrokenHorn", (0.045, 0.035, 0.058), metallic=0.06, roughness=0.72)
     add_broken_horn((0.82, -0.24, 0.018), (math.radians(4), math.radians(2), math.radians(-115)), mat_horn)
 
-    mat_ichor = make_ichor_mat("MawIchor", core_rgb=(0.04, 0.02, 0.07), vein_rgb=(0.02, 0.13, 0.16), peak_alpha=0.42, seed=19)
-    add_ichor_puddle("Ichor_Chest", 0.50, 0.02, 0.34, 0.26, mat_ichor, z=0.005, yaw=0.1)
+    mat_ichor = make_ichor_mat("MawIchor", core_rgb=(0.04, 0.02, 0.07), vein_rgb=(0.02, 0.13, 0.16), peak_alpha=0.48, seed=19)
+    add_ichor_puddle("Ichor_Chest", 0.46, 0.00, 0.42, 0.34, mat_ichor, z=0.005, yaw=0.1)
 
     bake_and_ground(False)
     tris = decimate_to_budget(13500)
