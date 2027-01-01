@@ -27,6 +27,7 @@ import {
 } from '../constructionVfx/dropArmoryStairs';
 import { BuildingKind } from '../simBridge';
 import { createShaderKeepAliveGroup } from './shaderWarmup';
+import { configureWreckPuddleMesh, isWreckPuddleMesh } from './wreckPool';
 
 /** Authored Vanguard construction palette that must survive the cyan safety remap. */
 const VANGUARD_KEEP_PALETTE = /amber|ceramic|cobalt|primer|gunmetal|weld|beacon|hazard|baylight|bayglow|baywall/i;
@@ -1166,9 +1167,11 @@ uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.castShadow = true;
-        m.receiveShadow = true;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const puddle = isWreckPuddleMesh(m);
+        m.castShadow = !puddle;
+        m.receiveShadow = !puddle;
+        if (puddle) configureWreckPuddleMesh(m);
         for (const mat of mats) {
           this.calibrateLoadedPbrMaterial(mat, 1.22);
           if (mat instanceof THREE.MeshStandardMaterial) {
