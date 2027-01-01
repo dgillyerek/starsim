@@ -1,5 +1,7 @@
 import { SoundEngine } from './audio';
 import { RtsRenderer } from './renderer/RtsRenderer';
+import { applyGameCursor } from './ui/cursors';
+import { isPlacementValid, resolveGameCursor, sampleHoverState } from './ui/cursorContext';
 import {
   BuildingKind,
   buildingTrainsUnit,
@@ -8,7 +10,6 @@ import {
   producerKindForUnit,
   turretKindForFaction,
   turretTechRequirement,
-  ResourceKind,
   SimBridge,
   UnitKind,
 } from './simBridge';
@@ -77,6 +78,7 @@ export class RtsInput {
     private onToggleHp: () => void,
   ) {
     this.bindEvents();
+    applyGameCursor(this.canvas, 'select');
   }
 
   getApm(): number {
@@ -303,13 +305,13 @@ export class RtsInput {
 
   beginPlacement(kind: number): void {
     this.placingBuildingKind = kind;
-    this.canvas.style.cursor = 'crosshair';
+    this.refreshCursor();
   }
 
   cancelPlacement(): void {
     this.placingBuildingKind = null;
     this.renderer.clearPlacementGhost();
-    this.canvas.style.cursor = this.cursorMode === 'attack' ? 'crosshair' : this.cursorMode === 'patrol' ? 'cell' : 'default';
+    this.refreshCursor();
   }
 
   selectAllPlayerUnits(): void {
@@ -425,7 +427,7 @@ export class RtsInput {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
     this.sim.cmdMove(ids, x, y, 0, queued);
-    this.renderer.spawnGroundPing(x, y, 0x3eff8b, this.sim.getTerrainHeight(x, y));
+    this.renderer.spawnOrderPing('move', x, y, this.sim.getTerrainHeight(x, y));
     this.audio.playCommand('move');
     this.recordAction();
   }
@@ -434,7 +436,7 @@ export class RtsInput {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
     this.sim.cmdAttackMove(ids, x, y, 0, queued);
-    this.renderer.spawnGroundPing(x, y, 0xff4655, this.sim.getTerrainHeight(x, y));
+    this.renderer.spawnOrderPing('attack', x, y, this.sim.getTerrainHeight(x, y));
     this.audio.playCommand('attack');
     this.recordAction();
   }
@@ -443,7 +445,7 @@ export class RtsInput {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
     this.sim.cmdPatrol(ids, x, y, 0);
-    this.renderer.spawnGroundPing(x, y, 0x4ca6ff, this.sim.getTerrainHeight(x, y));
+    this.renderer.spawnOrderPing('move', x, y, this.sim.getTerrainHeight(x, y));
     this.audio.playCommand('move');
     this.recordAction();
   }
@@ -503,6 +505,7 @@ export class RtsInput {
       if (this.placingBuildingKind !== null) {
         this.placementGhostDirty = true;
       }
+      this.refreshCursor();
 
       if (this.dragStart) {
         const dist = Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y);
@@ -672,7 +675,20 @@ export class RtsInput {
 
   private setCursorMode(mode: CursorCommandMode): void {
     this.cursorMode = mode;
-    this.canvas.style.cursor = mode === 'attack' ? 'crosshair' : mode === 'patrol' ? 'cell' : 'default';
+    this.refreshCursor();
+  }
+
+  refreshCursor(): void {
+    if (this.editorCaptureLeftClick) return;
+    const hover = sampleHoverState(this.renderer, this.mouseClient.x, this.mouseClient.y, {
+      placingBuildingKind: this.placingBuildingKind,
+      placementRadius: this.placingBuildingKind !== null ? this.placementRadiusFor(this.placingBuildingKind) : 1.5,
+      cursorMode: this.cursorMode,
+      selectedIds: this.selectedIds,
+      selectedBuildingIds: this.selectedBuildingIds,
+      terrainHeight: (x, y) => this.sim.getTerrainHeight(x, y),
+    });
+    applyGameCursor(this.canvas, resolveGameCursor(hover));
   }
 
   toggleShowcaseOnSelection(): void {
@@ -846,7 +862,9 @@ export class RtsInput {
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
     const radius = this.placementRadiusFor(this.placingBuildingKind);
-    this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, true);
+    const valid = isPlacementValid(this.renderer, world.x, world.y, radius, (x, y) => this.sim.getTerrainHeight(x, y));
+    this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, valid);
+    this.refreshCursor();
   }
 
   private finishPlacement(clientX: number, clientY: number): void {
@@ -854,6 +872,11 @@ export class RtsInput {
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
     const kind = this.placingBuildingKind;
+    const radius = this.placementRadiusFor(kind);
+    if (!isPlacementValid(this.renderer, world.x, world.y, radius, (x, y) => this.sim.getTerrainHeight(x, y))) {
+      this.refreshCursor();
+      return;
+    }
     if (this.sim.cmdBuild(kind, world.x, world.y, 0, Array.from(this.selectedIds))) {
       this.audio.playCommand('move');
       this.recordAction();
@@ -1010,7 +1033,7 @@ export class RtsInput {
             if (this.sim.cmdSetRally(b.id, resNode.x, resNode.y, resNode.id, 0)) anyOk = true;
           }
           if (anyOk) {
-            this.renderer.spawnGroundPing(resNode.x, resNode.y, 0x7ad7ff, resNode.z);
+            this.renderer.spawnOrderPing('rally', resNode.x, resNode.y, resNode.z);
             this.audio.playCommand('move');
             this.recordAction();
           }
@@ -1021,7 +1044,7 @@ export class RtsInput {
           if (this.sim.cmdSetRally(b.id, world.x, world.y, 0, 0)) anyOk = true;
         }
         if (anyOk) {
-          this.renderer.spawnGroundPing(world.x, world.y, 0x7ad7ff, this.sim.getTerrainHeight(world.x, world.y));
+          this.renderer.spawnOrderPing('rally', world.x, world.y, this.sim.getTerrainHeight(world.x, world.y));
           this.audio.playCommand('move');
           this.recordAction();
         }
@@ -1040,7 +1063,7 @@ export class RtsInput {
           return u && isHarvesterKind(u.kind);
         });
         if (harvIds.length > 0 && this.sim.cmdResumeBuild(harvIds, friendlyBldg.id, 0, queued)) {
-          this.renderer.spawnGroundPing(friendlyBldg.x, friendlyBldg.y, 0xffd24c, friendlyBldg.z);
+          this.renderer.spawnOrderPing('move', friendlyBldg.x, friendlyBldg.y, friendlyBldg.z);
           this.audio.playCommand('move');
           this.recordAction();
           return;
@@ -1052,7 +1075,7 @@ export class RtsInput {
     if (enemyId !== null) {
       this.sim.cmdAttackTarget(ids, enemyId, 0, queued);
       const target = this.renderer.lastRenderedUnits.get(enemyId);
-      if (target) this.renderer.spawnGroundPing(target.x, target.y, 0xff4655, target.z);
+      if (target) this.renderer.spawnOrderPing('attack', target.x, target.y, target.z);
       this.audio.playCommand('attack');
       this.recordAction();
       return;
@@ -1061,7 +1084,7 @@ export class RtsInput {
     const enemyBldg = this.pickBuildingAtWorld(world, 1);
     if (enemyBldg !== null) {
       this.sim.cmdAttackBuilding(ids, enemyBldg.id, 0, queued);
-      this.renderer.spawnGroundPing(enemyBldg.x, enemyBldg.y, 0xff4655, enemyBldg.z);
+      this.renderer.spawnOrderPing('attack', enemyBldg.x, enemyBldg.y, enemyBldg.z);
       this.audio.playCommand('attack');
       this.recordAction();
       return;
@@ -1082,13 +1105,7 @@ export class RtsInput {
       if (armyIds.length > 0) {
         this.sim.cmdMove(armyIds, resNode.x, resNode.y, 0, queued);
       }
-      const pingCol =
-        resNode.kind === ResourceKind.Alloy
-          ? 0xffb845
-          : resNode.kind === ResourceKind.Flux
-            ? 0x32e6ff
-            : 0xd85eff;
-      this.renderer.spawnGroundPing(resNode.x, resNode.y, pingCol, resNode.z);
+      this.renderer.spawnOrderPing('move', resNode.x, resNode.y, resNode.z);
       this.audio.playCommand('move');
       this.recordAction();
       return;
@@ -1106,7 +1123,7 @@ export class RtsInput {
       if (enemyId !== null) {
         this.sim.cmdAttackTarget(ids, enemyId, 0, queued);
         const target = this.renderer.lastRenderedUnits.get(enemyId);
-        if (target) this.renderer.spawnGroundPing(target.x, target.y, 0xff4655, target.z);
+        if (target) this.renderer.spawnOrderPing('attack', target.x, target.y, target.z);
         this.audio.playCommand('attack');
         this.recordAction();
       } else {

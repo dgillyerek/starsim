@@ -35,7 +35,6 @@ export class OverlayManager {
   private thinRingGeo = new THREE.RingGeometry(0.92, 1.04, 24);
   private quadGeo = new THREE.PlaneGeometry(2, 2);
   private getTeamFactions: () => [number, number];
-  private readonly _dummy = new THREE.Object3D();
   private readonly _color = new THREE.Color();
 
   constructor(scene: THREE.Scene, textures: VfxTextureCache, getTeamFactions: () => [number, number]) {
@@ -103,7 +102,6 @@ export class OverlayManager {
     const linePos = this.overlayLines.geometry.getAttribute('position') as THREE.BufferAttribute;
     const lineCol = this.overlayLines.geometry.getAttribute('color') as THREE.BufferAttribute;
     let segCount = 0;
-    let markerCount = 0;
 
     const addLine = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, hex: number) => {
       if (segCount >= MAX_OVERLAY_SEGS) return;
@@ -115,23 +113,11 @@ export class OverlayManager {
       lineCol.setXYZ(v + 1, this._color.r, this._color.g, this._color.b);
       segCount++;
     };
-    const addMarker = (x: number, y: number, z: number, hex: number, scale = 0.28) => {
-      if (markerCount >= MAX_OVERLAY_MARKERS) return;
-      this._dummy.position.set(x, z + 0.1, y);
-      this._dummy.rotation.set(-Math.PI / 2, 0, 0);
-      this._dummy.scale.setScalar(scale);
-      this._dummy.updateMatrix();
-      this.overlayMarkers.setMatrixAt(markerCount, this._dummy.matrix);
-      this._color.setHex(hex);
-      this.overlayMarkers.setColorAt(markerCount, this._color);
-      markerCount++;
-    };
 
     if (selectedBuildingId !== null) {
       const b = lastBuildings.get(selectedBuildingId);
       if (b && b.rallySet) {
         addLine(b.x, b.y, b.z, b.rallyX, b.rallyY, b.z, 0x7ad7ff);
-        addMarker(b.rallyX, b.rallyY, b.z, b.rallyNodeId > 0 ? 0xffd24c : 0x7ad7ff, 0.42);
       }
     }
 
@@ -165,7 +151,6 @@ export class OverlayManager {
         for (const wp of waypoints) {
           const col = wp.kind === 2 || wp.kind === 3 || wp.kind === 5 ? 0xff6b78 : wp.kind === 4 ? 0xffd24c : 0x7dffb0;
           addLine(px, py, pz, wp.x, wp.y, pz, col);
-          addMarker(wp.x, wp.y, pz, col, 0.26);
           px = wp.x;
           py = wp.y;
         }
@@ -177,13 +162,7 @@ export class OverlayManager {
       lineCol.needsUpdate = true;
       this.overlayLines.geometry.setDrawRange(0, segCount * 2);
     }
-    this.overlayMarkers.count = markerCount;
-    if (markerCount > 0) {
-      this.overlayMarkers.instanceMatrix.needsUpdate = true;
-      if (this.overlayMarkers.instanceColor) {
-        this.overlayMarkers.instanceColor.needsUpdate = true;
-      }
-    }
+    this.overlayMarkers.count = 0;
   }
 
   setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {

@@ -15,6 +15,7 @@ import { SimWorkerBridge } from './simWorkerBridge';
 import { MainMenu } from './ui/mainMenu';
 import { parseBiomeId, type BiomeId } from './ui/biomes';
 import { mountConceptPreview, parseConceptPreview } from './ui/conceptPreview';
+import { mountCursorsPreview } from './cursorsPreview';
 
 const TICK_SEC = 1 / 60;
 const loadingScreen = new LoadingScreen();
@@ -42,6 +43,11 @@ async function bootstrap(): Promise<void> {
   const bootQuery = new URLSearchParams(window.location.search);
   let biome: BiomeId = parseBiomeId(bootQuery.get('biome'));
   const conceptPreview = parseConceptPreview(bootQuery);
+  if ((bootQuery.get('cursorsPreview') || '').toLowerCase() === '1') {
+    mountCursorsPreview(document.body);
+    await loadingScreen.hide();
+    return;
+  }
   if (conceptPreview && conceptPreview.kind !== 'sky') {
     mountConceptPreview(conceptPreview);
     await loadingScreen.hide();
@@ -347,7 +353,8 @@ async function bootstrap(): Promise<void> {
     onPaintModeChange: (active) => {
       input.editorCaptureLeftClick = active;
       renderer.setGridWireframeVisible(active && editor.isPainting());
-      canvas.style.cursor = active ? 'crosshair' : 'default';
+      if (active) canvas.style.cursor = 'crosshair';
+      else input.refreshCursor();
       if (!active) {
         renderer.setBrushCursor(false, 0, 0, 1, 0);
         renderer.clearPropGhost();
