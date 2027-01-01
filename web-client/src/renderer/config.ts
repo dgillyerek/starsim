@@ -250,7 +250,7 @@ export const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_bastion: 1.38,
   xenovir_spine: 2.38,
   vanguard_depot: 0.946,
-  axiom_capacitor: 1.514,
+  axiom_capacitor: 1.582,
   xenovir_node: 1.425,
 };
 
