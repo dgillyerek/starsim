@@ -12,6 +12,8 @@ import {
   createUnderGrateGlowShader,
   createVanguardBlueprintShader,
   createVanguardPrimerFrameShader,
+  createVanguardFinishedArmorWarmupMaterial,
+  applyVanguardDropPodHullPanels,
   createVanguardWeldSeamShader,
   createXenovirChrysalisShader,
   createXenovirPetalShader,
@@ -139,6 +141,12 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     createUnderGrateGlowShader(),
     createVanguardBlueprintShader(dummyClip),
     createVanguardPrimerFrameShader(dummyClip),
+    createVanguardFinishedArmorWarmupMaterial(dummyClip),
+    (() => {
+      const hull = new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.42, metalness: 0.28 });
+      applyVanguardDropPodHullPanels(hull);
+      return hull;
+    })(),
     createVanguardWeldSeamShader(),
     createAxiomVoronoiShader(dummyClip),
     createAxiomHexScanShader(),

@@ -188,6 +188,29 @@ export function getSharedCache(): SharedCache {
     ctx.restore();
   });
 
+  const scorchTex = createCanvasTex(128, (ctx, s) => {
+    const c = s / 2;
+    const lobes = [
+      [0, 0, 0.42, 0.72],
+      [-0.16, 0.08, 0.28, 0.50],
+      [0.14, 0.10, 0.26, 0.48],
+      [-0.06, -0.16, 0.24, 0.40],
+      [0.10, -0.14, 0.22, 0.38],
+    ];
+    for (const [ox, oy, rad, alpha] of lobes) {
+      const x = c + ox * s;
+      const y = c + oy * s;
+      const r = rad * s;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0.0, `rgba(255,138,42,${alpha})`);
+      g.addColorStop(0.28, `rgba(92,48,28,${alpha * 0.78})`);
+      g.addColorStop(0.62, `rgba(42,32,28,${alpha * 0.55})`);
+      g.addColorStop(1.0, 'rgba(24,20,18,0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, s, s);
+    }
+  });
+
   const steamTex = createCanvasTex(128, (ctx, s) => {
     const c = s / 2;
     const lobes = [
@@ -483,6 +506,7 @@ export function getSharedCache(): SharedCache {
     softGlowTex,
     starburstTex,
     steamTex,
+    scorchTex,
     vanguardDeckTex,
     vanguardRimTex,
     axiomDeckTex,
@@ -495,16 +519,69 @@ export function getSharedCache(): SharedCache {
     vanguardBeaconPostGeo: new THREE.CylinderGeometry(0.030, 0.042, 0.07, 6),
     vanguardArmTurretGeo: new THREE.CylinderGeometry(0.115, 0.145, 0.13, 10),
     vanguardArmJointGeo: (() => {
-      const geo = new THREE.CylinderGeometry(0.072, 0.072, 0.125, 10);
+      const geo = new THREE.CylinderGeometry(0.092, 0.092, 0.148, 12);
       geo.rotateX(Math.PI / 2);
       return geo;
     })(),
     vanguardVentGeo: new THREE.BoxGeometry(0.16, 0.04, 0.12),
-    dropPodBodyGeo: new THREE.CylinderGeometry(0.16, 0.22, 0.52, 8),
-    dropPodBandGeo: new THREE.CylinderGeometry(0.188, 0.198, 0.09, 8),
-    dropPodCapGeo: new THREE.CylinderGeometry(0.11, 0.16, 0.10, 8),
-    dropPodNoseGeo: new THREE.CylinderGeometry(0.225, 0.14, 0.12, 8),
-    dropPodFlameGeo: new THREE.ConeGeometry(0.18, 0.82, 10, 1, true),
+    vanguardHazardTex: createCanvasTex(128, (ctx, s) => {
+      ctx.fillStyle = '#1a1c20';
+      ctx.fillRect(0, 0, s, s);
+      ctx.fillStyle = '#d49b2a';
+      for (let i = -s; i < s * 2; i += 18) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 10, 0);
+        ctx.lineTo(i + 10 - s, s);
+        ctx.lineTo(i - s, s);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }),
+    vanguardBoomGeo: (() => {
+      const geo = new THREE.BoxGeometry(0.128, 1, 0.112);
+      geo.translate(0, 0.5, 0);
+      return geo;
+    })(),
+    vanguardUpperBoomGeo: (() => {
+      const geo = new THREE.BoxGeometry(0.098, 1, 0.090);
+      geo.translate(0, 0.5, 0);
+      return geo;
+    })(),
+    vanguardHazardBandGeo: new THREE.BoxGeometry(0.142, 0.078, 0.126),
+    vanguardPistonGeo: (() => {
+      const geo = new THREE.CylinderGeometry(0.028, 0.028, 1, 10);
+      geo.translate(0, 0.5, 0);
+      return geo;
+    })(),
+    vanguardPistonRodGeo: (() => {
+      const geo = new THREE.CylinderGeometry(0.016, 0.016, 1, 10);
+      geo.translate(0, 0.5, 0);
+      return geo;
+    })(),
+    vanguardCableGeo: (() => {
+      const geo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
+      geo.translate(0, 0.5, 0);
+      return geo;
+    })(),
+    vanguardTorchBodyGeo: new THREE.BoxGeometry(0.078, 0.092, 0.086),
+    vanguardTorchNozzleGeo: (() => {
+      const geo = new THREE.CylinderGeometry(0.016, 0.030, 0.11, 10);
+      geo.translate(0, 0.055, 0);
+      return geo;
+    })(),
+    vanguardBoltGeo: new THREE.CylinderGeometry(0.016, 0.016, 0.022, 6),
+    vanguardHazardRingGeo: new THREE.RingGeometry(0.78, 0.88, 8),
+    vanguardVentSlatGeo: new THREE.BoxGeometry(0.16, 0.014, 0.020),
+    dropPodBodyGeo: new THREE.CylinderGeometry(0.145, 0.205, 0.50, 8),
+    dropPodBandGeo: new THREE.CylinderGeometry(0.172, 0.186, 0.085, 8),
+    dropPodCapGeo: new THREE.CylinderGeometry(0.098, 0.145, 0.11, 8),
+    dropPodNoseGeo: new THREE.CylinderGeometry(0.208, 0.118, 0.13, 8),
+    dropPodFlameGeo: new THREE.ConeGeometry(0.16, 1.05, 10, 1, true),
+    dropPodNozzleGeo: new THREE.CylinderGeometry(0.034, 0.048, 0.09, 8),
+    dropPodPanelGeo: new THREE.BoxGeometry(0.10, 0.18, 0.022),
+    dropPodFinGeo: new THREE.BoxGeometry(0.022, 0.16, 0.085),
+    dropPodHatchGeo: new THREE.BoxGeometry(0.09, 0.12, 0.018),
     sporeGeo: new THREE.SphereGeometry(1, 16, 12),
     beaconGeo: new THREE.SphereGeometry(1, 10, 8),
     pipBoxGeo: new THREE.BoxGeometry(1, 1, 1),

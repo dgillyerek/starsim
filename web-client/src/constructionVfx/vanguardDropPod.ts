@@ -10,6 +10,7 @@ import {
   DROP_ARMORY_SPAWN_FRAC,
   dropArmoryStairHeight,
 } from './dropArmoryStairs';
+import { applyVanguardDropPodHullPanels } from './shaders';
 
 export {
   DROP_ARMORY_DOOR_Z,
@@ -56,6 +57,8 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
     roughness: 0.55,
     metalness: 0.5,
   });
+  applyVanguardDropPodHullPanels(hullWhiteMat);
+  applyVanguardDropPodHullPanels(hullCobaltMat);
   localMats.push(hullWhiteMat, hullCobaltMat, hullDarkMat, dropPodHeatMat);
 
   const dropPodRoot = new THREE.Group();
@@ -67,6 +70,21 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
   const podBand = new THREE.Mesh(cache.dropPodBandGeo, hullCobaltMat);
   podBand.position.y = 0.05;
   dropPodRoot.add(podBand);
+
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+    const panel = new THREE.Mesh(cache.dropPodPanelGeo, hullWhiteMat);
+    panel.position.set(Math.cos(a) * 0.195, 0.10, Math.sin(a) * 0.195);
+    panel.rotation.y = -a;
+    dropPodRoot.add(panel);
+    const fin = new THREE.Mesh(cache.dropPodFinGeo, hullDarkMat);
+    fin.position.set(Math.cos(a) * 0.23, -0.08, Math.sin(a) * 0.23);
+    fin.rotation.y = -a;
+    dropPodRoot.add(fin);
+  }
+  const hatch = new THREE.Mesh(cache.dropPodHatchGeo, hullCobaltMat);
+  hatch.position.set(0, 0.12, 0.20);
+  dropPodRoot.add(hatch);
 
   const podCap = new THREE.Mesh(cache.dropPodCapGeo, hullDarkMat);
   podCap.position.y = 0.34;
@@ -85,10 +103,31 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  localMats.push(flameMat);
-  const dropPodFlame = new THREE.Mesh(cache.dropPodFlameGeo, flameMat);
-  dropPodFlame.position.y = -0.68;
-  dropPodFlame.rotation.x = Math.PI;
+  const flameCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xffe0a0,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  localMats.push(flameMat, flameCoreMat);
+  const dropPodFlame = new THREE.Group();
+  const mainFlame = new THREE.Mesh(cache.dropPodFlameGeo, flameMat);
+  mainFlame.position.y = -0.78;
+  mainFlame.rotation.x = Math.PI;
+  dropPodFlame.add(mainFlame);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+    const nozzle = new THREE.Mesh(cache.dropPodNozzleGeo, hullDarkMat);
+    nozzle.position.set(Math.cos(a) * 0.125, -0.34, Math.sin(a) * 0.125);
+    dropPodRoot.add(nozzle);
+    const jet = new THREE.Mesh(cache.dropPodFlameGeo, i % 2 === 0 ? flameCoreMat : flameMat);
+    jet.scale.set(0.38, 0.88, 0.38);
+    jet.position.set(Math.cos(a) * 0.125, -0.78, Math.sin(a) * 0.125);
+    jet.rotation.x = Math.PI;
+    dropPodFlame.add(jet);
+  }
   dropPodFlame.visible = false;
   dropPodRoot.add(dropPodFlame);
 
@@ -186,7 +225,7 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
   const bayGlow = new THREE.Sprite(bayGlowMat);
   root.add(bayGlow);
 
-  const steamCount = 12;
+  const steamCount = 18;
   const dropPodSteam: THREE.Sprite[] = [];
   const dropPodSteamSeeds = new Float32Array(steamCount * 3);
   for (let i = 0; i < steamCount; i++) {
@@ -207,18 +246,73 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
     dropPodSteamSeeds[i * 3 + 2] = 0.08 + (i % 3) * 0.03;
   }
 
+  const scorchCount = 16;
+  const dropPodScorch: THREE.Sprite[] = [];
+  const dropPodScorchSeeds = new Float32Array(scorchCount * 3);
+  for (let i = 0; i < scorchCount; i++) {
+    const sm = new THREE.SpriteMaterial({
+      map: cache.scorchTex,
+      color: i < 4 ? 0xff9a3a : 0x4a3428,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: i < 4 ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    localMats.push(sm);
+    const sp = new THREE.Sprite(sm);
+    sp.visible = false;
+    root.add(sp);
+    dropPodScorch.push(sp);
+    dropPodScorchSeeds[i * 3 + 0] = (i / scorchCount) * Math.PI * 2;
+    dropPodScorchSeeds[i * 3 + 1] = i / scorchCount;
+    dropPodScorchSeeds[i * 3 + 2] = 0.04 + (i % 4) * 0.02;
+  }
+
   state.dropPodRoot = dropPodRoot;
   state.dropPodHeatMat = dropPodHeatMat;
   state.dropPodFlame = dropPodFlame;
   state.dropPodClamps = dropPodClamps;
   state.dropPodSteam = dropPodSteam;
   state.dropPodSteamSeeds = dropPodSteamSeeds;
+  state.dropPodScorch = dropPodScorch;
+  state.dropPodScorchSeeds = dropPodScorchSeeds;
   state.orbitalBeam = orbitalBeam;
   state.orbitalRings = orbitalRings;
   state.roofBeacons = roofBeacons;
   state.bayGlow = bayGlow;
   state.podImpactFired = false;
   state.sparkTimer = 0;
+}
+
+function updateDropPodScorch(
+  st: UnitConstructionRig['_state'],
+  chuteX: number,
+  chuteZ: number,
+  podY: number,
+  bldgRadius: number,
+  elapsedSec: number,
+  scorchFactor: number,
+): void {
+  if (!st.dropPodScorch || !st.dropPodScorchSeeds) return;
+  for (let i = 0; i < st.dropPodScorch.length; i++) {
+    const sp = st.dropPodScorch[i];
+    if (scorchFactor <= 0.02) {
+      sp.visible = false;
+      continue;
+    }
+    sp.visible = true;
+    const ang = st.dropPodScorchSeeds[i * 3 + 0];
+    const phase = (st.dropPodScorchSeeds[i * 3 + 1] + elapsedSec * 0.72) % 1.0;
+    const rad = st.dropPodScorchSeeds[i * 3 + 2] * bldgRadius;
+    sp.position.set(
+      chuteX + Math.cos(ang) * (0.10 + rad * 0.8 + phase * 0.22) * bldgRadius,
+      podY - 0.55 * bldgRadius - phase * 0.18 * bldgRadius,
+      chuteZ + Math.sin(ang) * (0.10 + rad * 0.8 + phase * 0.22) * bldgRadius,
+    );
+    const sc = (0.34 + phase * 0.52) * bldgRadius;
+    sp.scale.setScalar(sc);
+    (sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.96 * scorchFactor;
+  }
 }
 
 function updateDropPodSteam(
@@ -242,13 +336,13 @@ function updateDropPodSteam(
     const phase = (st.dropPodSteamSeeds[i * 3 + 1] + elapsedSec * 0.48) % 1.0;
     const rad = st.dropPodSteamSeeds[i * 3 + 2] * bldgRadius;
     sp.position.set(
-      chuteX + Math.cos(ang) * rad * (0.6 + phase),
-      dockY + phase * 0.55 * bldgRadius,
-      chuteZ + Math.sin(ang) * rad * (0.6 + phase),
+      chuteX + Math.cos(ang) * rad * (0.45 + phase * 0.85),
+      dockY + 0.28 * bldgRadius + phase * 0.78 * bldgRadius,
+      chuteZ + Math.sin(ang) * rad * (0.45 + phase * 0.85),
     );
-    const sc = (0.22 + phase * 0.50) * bldgRadius;
+    const sc = (0.22 + phase * 0.40) * bldgRadius;
     sp.scale.setScalar(sc);
-    (sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.80 * steamFactor;
+    (sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.78 * steamFactor;
   }
 }
 
@@ -265,8 +359,8 @@ export function updateVanguardDropPodRig(
   // Measured receiving-chute center on vanguard_t12_drop_armory.glb (scale 1).
   const chuteX = -0.525 * bldgRadius * facingDir;
   const chuteZ = 0.065 * bldgRadius * facingDir;
-  const chuteTopY = 0.95 * bldgRadius;
-  const chuteDockY = 0.78 * bldgRadius;
+  const chuteTopY = 0.92 * bldgRadius;
+  const chuteDockY = 0.70 * bldgRadius;
   const bayX = 0.36 * bldgRadius * facingDir;
   const bayY = 0.40 * bldgRadius;
   const doorZ = DROP_ARMORY_DOOR_Z * bldgRadius * facingDir;
@@ -307,7 +401,7 @@ export function updateVanguardDropPodRig(
 
   if (clamps) {
     clamps.position.set(chuteX, chuteDockY - 0.22 * bldgRadius, chuteZ);
-    clamps.scale.setScalar(bldgRadius * 1.08);
+    clamps.scale.setScalar(bldgRadius * 0.92);
     clamps.visible = p >= 0.72;
   }
 
@@ -317,13 +411,14 @@ export function updateVanguardDropPodRig(
     dropPodFlame.visible = false;
     rig.solidModel.visible = false;
     updateDropPodSteam(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, 0);
+    updateDropPodScorch(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, 0);
 
     const beamH = 9.5 * bldgRadius;
     orbitalBeam.visible = true;
-    orbitalBeam.scale.set(bldgRadius, beamH, bldgRadius);
+    orbitalBeam.scale.set(bldgRadius * 0.55, beamH, bldgRadius * 0.55);
     orbitalBeam.position.set(chuteX, chuteTopY + beamH * 0.5, chuteZ);
     const beamMat = orbitalBeam.material as THREE.MeshBasicMaterial;
-    beamMat.opacity = (0.32 + tLock * 0.42) * (0.88 + 0.12 * Math.sin(elapsedSec * 8.0));
+    beamMat.opacity = (0.10 + tLock * 0.16) * (0.88 + 0.12 * Math.sin(elapsedSec * 8.0));
 
     for (let i = 0; i < orbitalRings.length; i++) {
       const ring = orbitalRings[i];
@@ -347,7 +442,7 @@ export function updateVanguardDropPodRig(
 
     rig.solidModel.visible = false;
     dropPodRoot.visible = true;
-    dropPodRoot.scale.setScalar(bldgRadius * 1.55);
+    dropPodRoot.scale.setScalar(bldgRadius * 1.12);
     dropPodRoot.position.set(chuteX + jitter, podY, chuteZ + jitter * 0.7);
     dropPodHeatMat.emissiveIntensity = 2.6;
     updateDropPodSteam(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, tDrop > 0.82 ? (tDrop - 0.82) / 0.18 : 0);
@@ -355,7 +450,12 @@ export function updateVanguardDropPodRig(
     dropPodFlame.visible = true;
     const brakeFlare = tDrop > 0.55 ? 1.0 + ((tDrop - 0.55) / 0.45) * 0.9 : 0.75;
     dropPodFlame.scale.set(0.95 + 0.10 * Math.sin(elapsedSec * 35), 0.88 * brakeFlare, 0.95 + 0.10 * Math.cos(elapsedSec * 31));
-    (dropPodFlame.material as THREE.MeshBasicMaterial).opacity = 0.78 + 0.16 * Math.sin(elapsedSec * 27.0);
+    dropPodFlame.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      (mesh.material as THREE.MeshBasicMaterial).opacity = 0.78 + 0.16 * Math.sin(elapsedSec * 27.0);
+    });
+    updateDropPodScorch(st, chuteX, chuteZ, podY, bldgRadius, elapsedSec, 1);
 
     const beamFade = Math.max(0, 1 - tDrop / 0.35);
     orbitalBeam.visible = beamFade > 0.01;
@@ -405,10 +505,11 @@ export function updateVanguardDropPodRig(
     for (const ring of orbitalRings) ring.visible = false;
     dropPodFlame.visible = false;
     dropPodRoot.visible = true;
-    dropPodRoot.scale.setScalar(bldgRadius * 1.55);
+    dropPodRoot.scale.setScalar(bldgRadius * 1.12);
     dropPodRoot.position.set(chuteX, chuteDockY, chuteZ);
     dropPodHeatMat.emissiveIntensity = THREE.MathUtils.lerp(2.2, 0.12, tCool);
     updateDropPodSteam(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, 1.0 - tCool * 0.25);
+    updateDropPodScorch(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, Math.max(0, 0.55 - tCool));
 
     st.sparkTimer -= dt;
     if (st.sparkTimer <= 0) {
@@ -439,10 +540,11 @@ export function updateVanguardDropPodRig(
     for (const ring of orbitalRings) ring.visible = false;
     dropPodFlame.visible = false;
     dropPodRoot.visible = true;
-    dropPodRoot.scale.setScalar(bldgRadius * 1.55);
+    dropPodRoot.scale.setScalar(bldgRadius * 1.12);
     dropPodRoot.position.set(chuteX, chuteDockY, chuteZ);
     dropPodHeatMat.emissiveIntensity = 0.12;
     updateDropPodSteam(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, Math.max(0, 0.55 - tExit));
+    updateDropPodScorch(st, chuteX, chuteZ, chuteDockY, bldgRadius, elapsedSec, 0);
 
     rig.solidModel.visible = true;
     rig.solidModel.scale.setScalar(rig.solidModel.userData._fullScale ?? rig.solidModel.scale.x);

@@ -52,7 +52,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x23272d);
+scene.background = new THREE.Color(0x1c2026);
 
 const camera = new THREE.PerspectiveCamera(32, PLATE_W / PLATE_H, 0.05, 80);
 if (mode === 'drop_pod') {
@@ -60,16 +60,16 @@ if (mode === 'drop_pod') {
     camera.position.set(4.55, 3.15, 5.05);
     camera.lookAt(0.35, 0.35, 0.15);
   } else {
-    camera.position.set(5.15, 5.05, 5.55);
-    camera.lookAt(-0.35, 2.15, 0.05);
+    camera.position.set(6.35, 5.55, 6.55);
+    camera.lookAt(-0.25, 1.55, 0.08);
   }
 } else {
-  camera.position.set(3.55, 3.15, 4.35);
-  camera.lookAt(0, 1.05, 0);
+  camera.position.set(3.85, 2.85, 4.55);
+  camera.lookAt(0, 0.95, 0);
 }
 
-scene.add(new THREE.HemisphereLight(0xe4ebf4, 0x3a342c, 0.95));
-const sun = new THREE.DirectionalLight(0xfff1dc, 2.15);
+scene.add(new THREE.HemisphereLight(0xd8c8b0, 0x2a241c, 0.62));
+const sun = new THREE.DirectionalLight(0xffe2b8, 1.72);
 sun.position.set(4.2, 9.5, 5.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -80,7 +80,7 @@ sun.shadow.camera.right = 6;
 sun.shadow.camera.top = 6;
 sun.shadow.camera.bottom = -6;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xd8c8b0, 0.72);
+const fill = new THREE.DirectionalLight(0xc8b090, 0.42);
 fill.position.set(-5.5, 4.2, 2.2);
 scene.add(fill);
 const rim = new THREE.DirectionalLight(0xffe2b8, 0.38);
@@ -103,18 +103,6 @@ async function loadScene(path: string): Promise<THREE.Object3D> {
   return gltf.scene;
 }
 
-function fitBuilding(root: THREE.Object3D, radius: number): void {
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root);
-  const size = box.getSize(new THREE.Vector3());
-  const maxHoriz = Math.max(0.01, size.x, size.z);
-  const s = (radius * 2) / maxHoriz;
-  root.scale.setScalar(s);
-  root.updateMatrixWorld(true);
-  const fitted = new THREE.Box3().setFromObject(root);
-  root.position.y -= fitted.min.y;
-}
-
 async function boot(): Promise<void> {
   const unitPath = UNIT_PATHS[unitKey] ?? UNIT_PATHS.valkyrie;
   const prefab = await loadScene(unitPath);
@@ -127,12 +115,21 @@ async function boot(): Promise<void> {
 
   if (mode === 'drop_pod') {
     const armory = await loadScene('/assets/models/vanguard_t12_drop_armory.glb');
-    fitBuilding(armory, 2.1);
+    // Match in-game buildingVisuals: GLBs are authored at scale 1 and scaled by radius.
+    armory.scale.setScalar(2.1);
     armory.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std?.name === 'Mat_CyanGlow' || obj.name.includes('CyanGlow')) {
+          std.color?.setHex(0xff9d2e);
+          std.emissive?.setHex(0xff9d2e);
+        }
+      }
     });
     scene.add(armory);
   }
@@ -160,7 +157,7 @@ async function boot(): Promise<void> {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const pts = new THREE.Points(
       geo,
-      new THREE.PointsMaterial({ color, size: 0.045, transparent: true, opacity: 0.9, depthWrite: false }),
+      new THREE.PointsMaterial({ color, size: 0.07, transparent: true, opacity: 0.95, depthWrite: false }),
     );
     scene.add(pts);
     sparks.push(pts);
