@@ -297,8 +297,11 @@ export function updateAxiomHologramRig(
     st.upperClipPlane.constant = -seamWorldY;
 
     if (st.upperShaderMat) {
-      st.upperShaderMat.uniforms.uSeamY.value = seamWorldY;
-      st.upperShaderMat.uniforms.uTime.value = elapsedSec;
+      const shaderMat = st.upperShaderMat as THREE.ShaderMaterial;
+      if (shaderMat.uniforms?.uSeamY) {
+        shaderMat.uniforms.uSeamY.value = seamWorldY;
+        shaderMat.uniforms.uTime.value = elapsedSec;
+      }
     }
     if (st.progressRingMat) {
       st.progressRingMat.uniforms.uProgress.value = p;

@@ -68,7 +68,7 @@ export function createProgressArcShader(
         float readyBoost = smoothstep(0.94, 0.99, uProgress);
         col += uHotColor * readyBoost * coreBand * 0.16;
 
-        float alpha = mix(0.80, 0.98, isLit);
+        float alpha = mix(0.72, 0.98, isLit);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -174,7 +174,7 @@ export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
       uTime: { value: 0.0 },
       uIntensity: { value: 0.0 },
       uAmber: { value: new THREE.Color(0xff8a24) },
-      uCyan: { value: new THREE.Color(0x28c8ff) },
+      uHot: { value: new THREE.Color(0xffd27a) },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -187,7 +187,7 @@ export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uIntensity;
       uniform vec3 uAmber;
-      uniform vec3 uCyan;
+      uniform vec3 uHot;
       varying vec2 vUv;
 
       void main() {
@@ -198,7 +198,7 @@ export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
         float centerRad = length(c * vec2(1.0, 0.92));
         float core = exp(-centerRad * centerRad * 2.1);
         float scan = 0.85 + 0.15 * sin(uTime * 3.8 - centerRad * 8.0);
-        vec3 col = mix(uAmber * 0.65, uCyan * 0.72, 0.38 + 0.25 * sin(uTime * 1.9)) * core * scan;
+        vec3 col = mix(uAmber * 0.78, uHot * 0.92, 0.22 + 0.18 * sin(uTime * 1.9)) * core * scan;
         float alpha = rectMask * core * uIntensity * 0.52;
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(col, alpha);
@@ -207,93 +207,90 @@ export function createUnderGrateGlowShader(): THREE.ShaderMaterial {
   });
 }
 
-export function createVanguardPrimerFrameShader(upperClipPlane: THREE.Plane): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: false,
-    depthWrite: true,
-    blending: THREE.NormalBlending,
-    side: THREE.FrontSide,
-    clipping: true,
+export function createVanguardPrimerFrameShader(upperClipPlane: THREE.Plane): THREE.MeshStandardMaterial {
+  const uSeamY = { value: 0 };
+  const uTime = { value: 0 };
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x262b33,
+    roughness: 0.86,
+    metalness: 0.18,
     clippingPlanes: [upperClipPlane],
-    uniforms: {
-      uSeamY: { value: 0 },
-      uTime: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      #include <clipping_planes_pars_vertex>
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 mvPosition = viewMatrix * wp;
-        #include <clipping_planes_vertex>
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <clipping_planes_pars_fragment>
-      uniform float uSeamY;
-      uniform float uTime;
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-
-      float gridLine(vec2 coord, float scale, float width) {
-        vec2 g = abs(fract(coord * scale - 0.5) - 0.5) / max(fwidth(coord * scale), vec2(0.001));
-        float line = min(g.x, g.y);
-        return 1.0 - smoothstep(0.0, width, line);
-      }
-
-      void main() {
-        #include <clipping_planes_fragment>
-        vec3 n = normalize(vWorldNormal);
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float ndv = abs(dot(n, viewDir));
-        float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.4);
-
-        // Hemisphere + key directional lighting for solid gunmetal / matte-grey primer steel
-        vec3 keyDir = normalize(vec3(0.55, 0.78, 0.42));
-        float ndl = max(dot(n, keyDir), 0.0);
-        float hemi = n.y * 0.5 + 0.5;
-        vec3 halfDir = normalize(keyDir + viewDir);
-        float spec = pow(max(dot(n, halfDir), 0.0), 28.0);
-
-        vec3 w = pow(abs(n), vec3(4.0));
-        w /= max(0.001, w.x + w.y + w.z);
-
-        float panelGroove =
-          gridLine(vWorldPos.yz, 5.5, 1.0) * w.x +
-          gridLine(vWorldPos.xz, 5.5, 1.0) * w.y +
-          gridLine(vWorldPos.xy, 5.5, 1.0) * w.z;
-
-        float seamDist = abs(vWorldPos.y - uSeamY);
-        float seamHeat = exp(-seamDist * 14.0);
-        float seamCore = exp(-seamDist * 42.0);
-        float weldPulse = 0.94 + 0.06 * sin(uTime * 11.0);
-
-        // Solid dark gunmetal steel (#262b33) shadowed to raw matte-grey primer (#4d5560) lit
-        vec3 gunmetalShadow = vec3(0.149, 0.169, 0.200);
-        vec3 primerMid = vec3(0.302, 0.333, 0.376);
-        vec3 steelRim = vec3(0.46, 0.50, 0.55);
-        vec3 amberHot = vec3(1.65, 0.58, 0.08);
-        vec3 whiteHot = vec3(2.2, 1.72, 1.02);
-
-        vec3 baseCol = mix(gunmetalShadow, primerMid, clamp(hemi * 0.55 + ndl * 0.65, 0.0, 1.0));
-        baseCol *= (1.0 - panelGroove * 0.28);
-        baseCol += steelRim * (spec * 0.35 + fresnel * 0.22);
-
-        // Molten warm orange-amber / white-hot heat band along the active weld seam
-        baseCol = mix(baseCol, amberHot * weldPulse, clamp(seamHeat * 0.90, 0.0, 1.0));
-        baseCol += whiteHot * seamCore * 0.65;
-
-        gl_FragColor = vec4(baseCol, 1.0);
-      }
-    `,
+    clipShadows: true,
   });
+  mat.userData.uSeamY = uSeamY;
+  mat.userData.uTime = uTime;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSeamY = uSeamY;
+    shader.uniforms.uTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPrimerWorldPos;\nvarying vec3 vPrimerWorldNormal;')
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+         vPrimerWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+         vPrimerWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying vec3 vPrimerWorldPos;
+         varying vec3 vPrimerWorldNormal;
+         uniform float uSeamY;
+         uniform float uTime;
+         float primerGridLine(vec2 coord, float scale, float width) {
+           vec2 g = abs(fract(coord * scale - 0.5) - 0.5) / max(fwidth(coord * scale), vec2(0.001));
+           float line = min(g.x, g.y);
+           return 1.0 - smoothstep(0.0, width, line);
+         }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         vec3 pn = normalize(vPrimerWorldNormal);
+         vec3 pw = pow(abs(pn), vec3(4.0));
+         pw /= max(0.001, pw.x + pw.y + pw.z);
+         float panelGroove =
+           primerGridLine(vPrimerWorldPos.yz, 5.8, 1.05) * pw.x +
+           primerGridLine(vPrimerWorldPos.xz, 5.8, 1.05) * pw.y +
+           primerGridLine(vPrimerWorldPos.xy, 5.8, 1.05) * pw.z;
+         vec3 gunmetalShadow = vec3(0.090, 0.102, 0.122);
+         vec3 primerMid = vec3(0.196, 0.220, 0.255);
+         float hemi = pn.y * 0.5 + 0.5;
+         vec3 primerCol = mix(gunmetalShadow, primerMid, clamp(0.28 + hemi * 0.55, 0.0, 1.0));
+         primerCol *= (1.0 - panelGroove * 0.38);
+         diffuseColor.rgb = primerCol;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float seamDist = abs(vPrimerWorldPos.y - uSeamY);
+         float seamHeat = exp(-seamDist * 16.0);
+         float seamCore = exp(-seamDist * 46.0);
+         float weldPulse = 0.94 + 0.06 * sin(uTime * 11.0);
+         totalEmissiveRadiance += vec3(1.15, 0.40, 0.06) * seamHeat * 0.28 * weldPulse;
+         totalEmissiveRadiance += vec3(1.55, 1.22, 0.68) * seamCore * 0.36;`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'vanguard-primer-frame-v3';
+  return mat;
 }
 
 export const createVanguardBlueprintShader = createVanguardPrimerFrameShader;
+
+export function setVanguardPrimerUniforms(mat: THREE.Material | undefined, seamY: number, time: number): void {
+  if (!mat) return;
+  const shaderMat = mat as THREE.ShaderMaterial;
+  if (shaderMat.uniforms?.uSeamY) {
+    shaderMat.uniforms.uSeamY.value = seamY;
+    if (shaderMat.uniforms.uTime) shaderMat.uniforms.uTime.value = time;
+    return;
+  }
+  const uSeamY = mat.userData.uSeamY as { value: number } | undefined;
+  const uTime = mat.userData.uTime as { value: number } | undefined;
+  if (uSeamY) uSeamY.value = seamY;
+  if (uTime) uTime.value = time;
+}
 
 export function createVanguardWeldSeamShader(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -322,9 +319,9 @@ export function createVanguardWeldSeamShader(): THREE.ShaderMaterial {
         float h1 = exp(-pow(sin((ang - 0.5) * 0.5), 2.0) * 16.0);
         float h2 = exp(-pow(sin((ang - 2.6) * 0.5), 2.0) * 16.0);
         float hot = clamp(h1 + h2, 0.0, 1.0);
-        vec3 orange = vec3(1.35, 0.45, 0.05);
-        vec3 whiteHot = vec3(1.90, 1.35, 0.55);
-        vec3 col = mix(orange, whiteHot, hot * 0.72) * shimmer * uIntensity;
+        vec3 orange = vec3(1.05, 0.48, 0.08);
+        vec3 whiteHot = vec3(1.35, 1.18, 0.72);
+        vec3 col = mix(orange, whiteHot, hot * 0.78) * shimmer * uIntensity;
         gl_FragColor = vec4(col, 0.92 * uIntensity);
       }
     `,
