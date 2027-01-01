@@ -21,6 +21,7 @@ import { ResourceManager } from './resourceVisuals';
 import { BuildingManager } from './buildingVisuals';
 import { UnitManager } from './unitVisuals';
 import { OverlayManager } from './overlays';
+import { WorldMarkerSystem, type OrderPingKind } from './worldMarkers';
 import { HpBarManager } from './hpBars';
 import { ProjectileManager } from './projectiles';
 import { PropVisuals } from './propVisuals';
@@ -45,6 +46,7 @@ export class RtsRenderer {
   private readonly projectiles: ProjectileManager;
   private readonly hpBars: HpBarManager;
   private readonly overlays: OverlayManager;
+  private readonly markers: WorldMarkerSystem;
   private readonly props: PropVisuals;
   private readonly wrecks: WreckPool;
   private wreckLoadPromise: Promise<void> | null = null;
@@ -149,6 +151,7 @@ export class RtsRenderer {
     );
 
     this.overlays = new OverlayManager(this.scene, this.textures, () => this.teamFactions);
+    this.markers = new WorldMarkerSystem(this.scene);
     this.props = new PropVisuals(this.scene);
     this.vfx = new VfxSystem(this.scene, this.textures, {
       getFactionForTeam: (team) => this.factionForTeam(team),
@@ -494,7 +497,11 @@ export class RtsRenderer {
   }
 
   spawnGroundPing(x: number, y: number, colorHex: number, z = 0.05): void {
-    this.vfx.spawnGroundPing(x, y, colorHex, z);
+    this.markers.spawnFromColor(x, y, colorHex, z);
+  }
+
+  spawnOrderPing(kind: OrderPingKind, x: number, y: number, z = 0.05): void {
+    this.markers.spawnPing(kind, x, y, z);
   }
 
   ingestSimEvents(data: Float32Array, count: number, getTerrainZ: (x: number, y: number) => number): void {
@@ -556,6 +563,18 @@ export class RtsRenderer {
       this.buildings.lastBuildings,
       this.resources.lastResources,
     );
+    const heightAt = this.terrainHeightFn ?? (() => 0);
+    this.markers.syncPersistent(
+      selectedIds,
+      selectedBuildingId,
+      queueData,
+      queueCount,
+      this.units.lastRenderedUnits,
+      this.buildings.lastBuildings,
+      elapsedSec,
+      heightAt,
+    );
+    this.markers.update(dt, elapsedSec);
 
     this.units.syncUnits(
       unitData,
@@ -581,7 +600,10 @@ export class RtsRenderer {
     this.composer.render();
   }
 
+  private terrainHeightFn: ((x: number, y: number) => number) | null = null;
+
   setTerrainHeightFn(fn: (x: number, y: number) => number): void {
+    this.terrainHeightFn = fn;
     this.cameraCtrl.setTerrainHeightFn(fn);
   }
 
@@ -616,6 +638,7 @@ export class RtsRenderer {
     this.resources.clear();
     this.buildings.clear();
     this.overlays.clear();
+    this.markers.clear();
     this.vfx.clear();
     this.wrecks.clear();
     this.renderer.shadowMap.needsUpdate = true;

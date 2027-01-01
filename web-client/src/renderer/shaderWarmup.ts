@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { createPlateSkyMaterial } from './environment';
 import {
+  createWorldMarkerBillboardMaterial,
+  createWorldMarkerRingMaterial,
+  createWorldMarkerSpriteMaterial,
+} from './worldMarkerShaders';
+import {
   createBuildingHologramShader,
   createGrowthPulseShader,
 } from '../buildingStates/shaders';
@@ -99,8 +104,10 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   propGhost.opacity = 0.55;
   propGhost.depthWrite = false;
 
-  // T12 construction/ruin stages add unmapped double-sided PBR: translucent cyan
-  // holograms (BLEND, depthWrite off) and opaque emissive embers/sparks/beacons.
+  // Remaining T12 construction/ruin stages (Axiom holograms, Xenovir sacs, gantry
+  // rings) still add unmapped double-sided PBR: translucent shells (BLEND,
+  // depthWrite off) and opaque emissive embers/sparks/beacons. Vanguard Drop
+  // Armory early/mid stages no longer ship cyan hologram materials.
   const stageHologram = new THREE.MeshStandardMaterial({
     color: 0x083d5c,
     emissive: 0x0a6aa6,
@@ -228,6 +235,11 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     stageEmberMapped,
     wreckFade,
     wreckIchor,
+    createWorldMarkerRingMaterial(0x4ce8ff, true),
+    createWorldMarkerRingMaterial(0xff4a3a, false),
+    createWorldMarkerRingMaterial(0xffc14a, false),
+    createWorldMarkerRingMaterial(0xd86bff, false),
+    createWorldMarkerSpriteMaterial(plateTex),
   ];
 
   for (const mat of materials) {
@@ -260,6 +272,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     blending: THREE.AdditiveBlending,
     toneMapped: false,
   });
+  const markerBillboard = createWorldMarkerBillboardMaterial(plateTex);
   const plateDecal = new THREE.MeshBasicMaterial({
     transparent: true,
     opacity: 0.94,
@@ -267,7 +280,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite]) {
+  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite, markerBillboard]) {
     const sprite = new THREE.Sprite(mat);
     sprite.frustumCulled = false;
     group.add(sprite);

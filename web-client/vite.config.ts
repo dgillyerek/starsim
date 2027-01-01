@@ -10,6 +10,7 @@ export default defineConfig({
       input: {
         main: resolve(root, 'index.html'),
         wreckPreview: resolve(root, 'wreck-preview.html'),
+        cursorsPreview: resolve(root, 'cursors-preview.html'),
       },
     },
   },

@@ -1,0 +1,87 @@
+{
+  "background": [
+    29.83,
+    34.83,
+    40.5
+  ],
+  "cursors": {
+    "select": {
+      "name": "select",
+      "hotspot": [
+        8,
+        4
+      ],
+      "hotspot2x": [
+        17,
+        8
+      ],
+      "size": 64,
+      "size2x": 128
+    },
+    "attack": {
+      "name": "attack",
+      "hotspot": [
+        32,
+        32
+      ],
+      "hotspot2x": [
+        64,
+        64
+      ],
+      "size": 64,
+      "size2x": 128
+    },
+    "move": {
+      "name": "move",
+      "hotspot": [
+        31,
+        32
+      ],
+      "hotspot2x": [
+        63,
+        64
+      ],
+      "size": 64,
+      "size2x": 128
+    },
+    "harvest": {
+      "name": "harvest",
+      "hotspot": [
+        32,
+        33
+      ],
+      "hotspot2x": [
+        63,
+        66
+      ],
+      "size": 64,
+      "size2x": 128
+    },
+    "patrol": {
+      "name": "patrol",
+      "hotspot": [
+        58,
+        18
+      ],
+      "hotspot2x": [
+        117,
+        37
+      ],
+      "size": 64,
+      "size2x": 128
+    },
+    "forbid": {
+      "name": "forbid",
+      "hotspot": [
+        31,
+        32
+      ],
+      "hotspot2x": [
+        63,
+        63
+      ],
+      "size": 64,
+      "size2x": 128
+    }
+  }
+}

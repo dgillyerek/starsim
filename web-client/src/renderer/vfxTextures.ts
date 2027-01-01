@@ -366,24 +366,6 @@ export class VfxTextureCache {
       g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, s, s);
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2 + (i % 3) * 0.17;
-        ctx.strokeStyle = i % 3 === 0 ? 'rgba(92,248,200,0.52)' : 'rgba(220,76,196,0.58)';
-        ctx.lineWidth = i % 2 === 0 ? 5 : 3;
-        ctx.beginPath();
-        ctx.moveTo(m + Math.cos(a) * 28, m + Math.sin(a) * 28);
-        const mx = m + Math.cos(a + 0.18) * 70;
-        const my = m + Math.sin(a + 0.18) * 70;
-        const ex = m + Math.cos(a - 0.12) * (102 + (i % 3) * 10);
-        const ey = m + Math.sin(a - 0.12) * (102 + (i % 3) * 10);
-        ctx.quadraticCurveTo(mx, my, ex, ey);
-        ctx.stroke();
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(120,255,220,0.75)' : 'rgba(255,110,224,0.68)';
-        ctx.beginPath();
-        ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
     });
     return this.vfxMyceliumTex;
   }
