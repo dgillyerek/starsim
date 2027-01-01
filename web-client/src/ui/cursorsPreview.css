@@ -1,0 +1,145 @@
+body.cursors-preview {
+  overflow: auto;
+  background: #12161c;
+}
+
+.cp-page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.cp-header h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+}
+
+.cp-header p,
+.cp-page h2 {
+  color: #9eb0cc;
+}
+
+.cp-page h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.cp-compare {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 16px;
+  margin: 18px 0 28px;
+}
+
+.cp-sheet {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #1c2128;
+  border: 1px solid rgba(120, 150, 190, 0.25);
+}
+
+.cp-canvas {
+  width: 100%;
+  height: 420px;
+  display: block;
+  background: #1c2128;
+  border: 1px solid rgba(120, 150, 190, 0.25);
+}
+
+.cp-cursor-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cp-cursor-card {
+  background: #1a2028;
+  border: 1px solid rgba(120, 150, 190, 0.22);
+  color: inherit;
+  padding: 10px 8px 12px;
+  cursor: inherit;
+}
+
+.cp-cursor-title {
+  font-size: 12px;
+  margin-bottom: 8px;
+  color: #d5e2f8;
+}
+
+.cp-cursor-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  align-items: end;
+}
+
+.cp-cursor-art {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  background:
+    linear-gradient(45deg, #2a313a 25%, transparent 25%) 0 0 / 12px 12px,
+    linear-gradient(-45deg, #2a313a 25%, transparent 25%) 0 0 / 12px 12px,
+    #1c2128;
+}
+
+.cp-cursor-art.hidpi {
+  width: 128px;
+  height: 128px;
+}
+
+.cp-cursor-art img {
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}
+
+.cp-cursor-art em {
+  position: absolute;
+  left: 2px;
+  bottom: 1px;
+  font-size: 9px;
+  color: #8ea3c7;
+  font-style: normal;
+}
+
+.cp-hotspot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3px 0 0 -3px;
+  border: 1px solid #ffef8a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.cp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cp-table th,
+.cp-table td {
+  border-bottom: 1px solid rgba(120, 150, 190, 0.18);
+  text-align: left;
+  padding: 7px 8px;
+}
+
+.cp-grade-value {
+  font-variant-numeric: tabular-nums;
+  color: #e6eefc;
+}
+
+@media (max-width: 980px) {
+  .cp-compare,
+  .cp-cursor-grid {
+    grid-template-columns: 1fr;
+  }
+}

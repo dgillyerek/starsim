@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { createPlateSkyMaterial } from './environment';
 import {
+  createWorldMarkerBillboardMaterial,
+  createWorldMarkerRingMaterial,
+  createWorldMarkerSpriteMaterial,
+} from './worldMarkerShaders';
+import {
   createBuildingHologramShader,
   createGrowthPulseShader,
 } from '../buildingStates/shaders';
@@ -205,6 +210,11 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     stageHologramMapped,
     stageEmber,
     stageEmberMapped,
+    createWorldMarkerRingMaterial(0x4ce8ff, true),
+    createWorldMarkerRingMaterial(0xff4a3a, false),
+    createWorldMarkerRingMaterial(0xffc14a, false),
+    createWorldMarkerRingMaterial(0xd86bff, false),
+    createWorldMarkerSpriteMaterial(plateTex),
   ];
 
   for (const mat of materials) {
@@ -237,6 +247,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     blending: THREE.AdditiveBlending,
     toneMapped: false,
   });
+  const markerBillboard = createWorldMarkerBillboardMaterial(plateTex);
   const plateDecal = new THREE.MeshBasicMaterial({
     transparent: true,
     opacity: 0.94,
@@ -244,7 +255,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite]) {
+  for (const mat of [plateSpriteAdd, plateSpriteNorm, plasmaSprite, markerBillboard]) {
     const sprite = new THREE.Sprite(mat);
     sprite.frustumCulled = false;
     group.add(sprite);
