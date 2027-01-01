@@ -27,6 +27,15 @@ import {
 import { BuildingKind } from '../simBridge';
 import { createShaderKeepAliveGroup } from './shaderWarmup';
 
+/** Authored Vanguard construction palette that must survive the cyan safety remap. */
+const VANGUARD_KEEP_PALETTE = /amber|ceramic|cobalt|primer|gunmetal|weld|beacon|hazard|baylight|bayglow|baywall/i;
+
+function isLeftoverVanguardCyanMaterial(name: string, includeHolo: boolean): boolean {
+  if (!name || VANGUARD_KEEP_PALETTE.test(name)) return false;
+  if (name === 'Mat_CyanGlow' || name.includes('Cyan')) return true;
+  return includeHolo && name.includes('Holo');
+}
+
 export class AssetLoader {
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
@@ -988,7 +997,7 @@ export class AssetLoader {
                 mat.emissiveIntensity = 1.42;
               }
             }
-            if (key.startsWith('vanguard_') && (mat.name === 'Mat_CyanGlow' || mat.name.includes('Cyan'))) {
+            if (key.startsWith('vanguard_') && isLeftoverVanguardCyanMaterial(mat.name, false)) {
               mat.color.setHex(0xff9d2e);
               mat.emissive.setHex(0xff9d2e);
             }
@@ -1016,9 +1025,7 @@ export class AssetLoader {
             if (
               url.includes('vanguard_') &&
               mat instanceof THREE.MeshStandardMaterial &&
-              (mat.name === 'Mat_CyanGlow' ||
-                mat.name.includes('Cyan') ||
-                mat.name.includes('Holo'))
+              isLeftoverVanguardCyanMaterial(mat.name, true)
             ) {
               mat.color.setHex(0x4d5560);
               mat.emissive.setHex(0xff9d2e);
