@@ -26,11 +26,41 @@ interface SharedMatState {
   emissiveIntensity: number;
 }
 
+export function isWreckPuddleMesh(mesh: THREE.Mesh): boolean {
+  if (/ichor|puddle/i.test(mesh.name)) return true;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.some((mat) => {
+    if (!mat) return false;
+    if (/ichor|puddle/i.test(mat.name)) return true;
+    return mat.transparent === true;
+  });
+}
+
+export function configureWreckPuddleMaterial(mat: THREE.Material): void {
+  mat.transparent = true;
+  mat.depthWrite = false;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -2;
+  mat.polygonOffsetUnits = -2;
+  mat.side = THREE.DoubleSide;
+}
+
+export function configureWreckPuddleMesh(mesh: THREE.Mesh): void {
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 2;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const mat of mats) {
+    if (mat) configureWreckPuddleMaterial(mat);
+  }
+}
+
 interface WreckSlot {
   kind: number;
   root: THREE.Group;
   model: THREE.Object3D;
   ichor: THREE.Mesh | null;
+  puddleMeshes: THREE.Mesh[];
   sharedMats: SharedMatState[];
   fadeMats: THREE.Material[] | null;
   height: number;
@@ -100,6 +130,7 @@ export class WreckPool {
       const mat = slot.ichor.material as THREE.MeshBasicMaterial;
       mat.opacity = 0.46;
     }
+    this.applyPuddleOpacity(slot, 1);
     this.scene.add(slot.root);
     this.active.push(slot);
     return true;
@@ -126,14 +157,16 @@ export class WreckPool {
         const opacity = 1 - u;
         slot.root.position.y = slot.z - SINK_FRAC * slot.height * u;
         this.applyOpacity(slot, opacity);
+        this.applyPuddleOpacity(slot, opacity);
         if (slot.ichor) {
           (slot.ichor.material as THREE.MeshBasicMaterial).opacity = 0.46 * opacity;
         }
       } else {
         slot.root.position.y = slot.z;
         this.tickAccent(slot);
+        const pulse = 0.34 + Math.sin(slot.age * 3.4) * 0.12;
+        this.applyPuddleOpacity(slot, pulse / 0.46);
         if (slot.ichor) {
-          const pulse = 0.34 + Math.sin(slot.age * 3.4) * 0.12;
           (slot.ichor.material as THREE.MeshBasicMaterial).opacity = pulse;
         }
       }
@@ -195,11 +228,18 @@ export class WreckPool {
     }
 
     const sharedMats: SharedMatState[] = [];
+    const puddleMeshes: THREE.Mesh[] = [];
     model.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.material) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      const puddle = isWreckPuddleMesh(mesh);
+      if (puddle) {
+        configureWreckPuddleMesh(mesh);
+        puddleMeshes.push(mesh);
+      } else {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of mats) {
         const std = mat as THREE.MeshStandardMaterial;
@@ -217,7 +257,7 @@ export class WreckPool {
     root.add(model);
 
     let ichor: THREE.Mesh | null = null;
-    if (factionForUnitKind(kind) === Faction.Xenovir) {
+    if (factionForUnitKind(kind) === Faction.Xenovir && puddleMeshes.length === 0) {
       const ichorMat = new THREE.MeshBasicMaterial({
         color: kind === UnitKind.VesperSlinger ? 0x3ad4c8 : 0x6a28c8,
         transparent: true,
@@ -237,6 +277,7 @@ export class WreckPool {
       root,
       model,
       ichor,
+      puddleMeshes,
       sharedMats,
       fadeMats: null,
       height,
@@ -301,6 +342,7 @@ export class WreckPool {
           const cloned = mat.clone();
           cloned.transparent = true;
           cloned.depthWrite = false;
+          if (isWreckPuddleMesh(mesh) || mat.transparent) configureWreckPuddleMaterial(cloned);
           fadeMats.push(cloned);
           return cloned;
         });
@@ -308,6 +350,7 @@ export class WreckPool {
         const cloned = mesh.material.clone();
         cloned.transparent = true;
         cloned.depthWrite = false;
+        if (isWreckPuddleMesh(mesh) || mesh.material.transparent) configureWreckPuddleMaterial(cloned);
         fadeMats.push(cloned);
         mesh.material = cloned;
       }
@@ -318,6 +361,7 @@ export class WreckPool {
   private restoreSharedMaterials(slot: WreckSlot): void {
     if (!slot.fadeMats) {
       this.applySharedMaterialState(slot);
+      for (const mesh of slot.puddleMeshes) configureWreckPuddleMesh(mesh);
       return;
     }
     let idx = 0;
@@ -334,6 +378,7 @@ export class WreckPool {
     for (const mat of slot.fadeMats) mat.dispose();
     slot.fadeMats = null;
     this.applySharedMaterialState(slot);
+    for (const mesh of slot.puddleMeshes) configureWreckPuddleMesh(mesh);
   }
 
   private applySharedMaterialState(slot: WreckSlot): void {
@@ -352,9 +397,27 @@ export class WreckPool {
       const mat = mats[i];
       const base = slot.sharedMats[i]?.opacity ?? 1;
       mat.opacity = base * opacity;
+      if (slot.sharedMats[i]?.transparent) {
+        mat.transparent = true;
+        mat.depthWrite = false;
+      }
       const std = mat as THREE.MeshStandardMaterial;
       if (std.emissiveIntensity !== undefined) {
         std.emissiveIntensity = (slot.sharedMats[i]?.emissiveIntensity ?? 0) * opacity;
+      }
+    }
+  }
+
+  private applyPuddleOpacity(slot: WreckSlot, opacity: number): void {
+    for (const mesh of slot.puddleMeshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        const shared = slot.sharedMats.find((state) => state.material === mat);
+        const base = shared?.opacity ?? 1;
+        mat.opacity = base * opacity;
+        mat.transparent = true;
+        mat.depthWrite = false;
       }
     }
   }

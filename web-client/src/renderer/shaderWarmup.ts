@@ -154,6 +154,18 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  // Xenovir v2 wrecks ship alpha-feathered BLEND ichor puddles. Keep that
+  // mapped translucent program alive so the first death does not hitch.
+  const wreckPuddle = new THREE.MeshStandardMaterial({
+    map: propTex,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
 
   const materials: THREE.Material[] = [
     createPlateSkyMaterial(plateTex),
@@ -235,6 +247,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     stageEmberMapped,
     wreckFade,
     wreckIchor,
+    wreckPuddle,
     createWorldMarkerRingMaterial(0x4ce8ff, true),
     createWorldMarkerRingMaterial(0xff4a3a, false),
     createWorldMarkerRingMaterial(0xffc14a, false),

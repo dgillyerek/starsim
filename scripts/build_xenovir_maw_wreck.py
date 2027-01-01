@@ -1,11 +1,12 @@
 
-import bpy, bmesh, math, random, os
+import bpy, bmesh, math, os
 import numpy as np
 from mathutils import Vector, Euler, Matrix
 from pathlib import Path
 
-SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "xenovir_maw.glb")
-OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "xenovir_maw_wreck.glb")
+def smoothstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0 + 1e-8)))
+    return t * t * (3.0 - 2.0 * t)
 
 def regrade_image(img, scale_rgb=(1.0,1.0,1.0), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=42):
     w, h = img.size[0], img.size[1]
@@ -39,147 +40,172 @@ def regrade_image(img, scale_rgb=(1.0,1.0,1.0), sat=1.0, gamma=1.0, noise_char=0
     img.pixels.foreach_set(arr.ravel())
     img.pack()
 
-def make_mat(name, base_color, metallic=0.2, roughness=0.5, emission=None, emission_strength=0.0, alpha=1.0):
+def make_mat(name, base_color, metallic=0.2, roughness=0.5, emission=None, emission_strength=0.0):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*base_color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
-    if alpha < 1.0:
-        bsdf.inputs["Alpha"].default_value = alpha
-        mat.blend_method = 'BLEND'
     if emission is not None and emission_strength > 0:
         bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return mat
 
-def bake_meshes_world():
+def make_ichor_mat(name, core_rgb=(0.06, 0.025, 0.09), vein_rgb=(0.03, 0.16, 0.18), peak_alpha=0.52, seed=11):
+    res = 256
+    img = bpy.data.images.new(name + "_tex", width=res, height=res, alpha=True)
+    yy, xx = np.mgrid[0:res, 0:res].astype(np.float32)
+    u = (xx / (res - 1.0)) * 2.0 - 1.0
+    v = (yy / (res - 1.0)) * 2.0 - 1.0
+    ang = np.arctan2(v, u)
+    r = np.sqrt(u * u + v * v)
+    wob = (0.14 * np.sin(ang * 3.0 + seed)
+         + 0.10 * np.cos(ang * 5.0 - seed * 0.6)
+         + 0.06 * np.sin(ang * 7.0 + seed * 1.4))
+    rw = r / np.maximum(0.45, 0.85 + wob)
+    t = np.clip((0.96 - rw) / 0.58, 0.0, 1.0)
+    alpha = (t * t * (3.0 - 2.0 * t)) * peak_alpha
+    # Subtle organic vein modulation
+    vn = 0.5 + 0.5 * np.sin(u * 9.0 + np.cos(v * 7.0 + seed)) * np.cos(v * 8.0 - u * 5.0)
+    arr = np.zeros((res, res, 4), dtype=np.float32)
+    for c in range(3):
+        arr[:, :, c] = core_rgb[c] * (1.0 - 0.45 * vn) + vein_rgb[c] * (0.45 * vn)
+    arr[:, :, 3] = np.clip(alpha, 0.0, 1.0)
+    img.pixels.foreach_set(arr.ravel())
+    img.pack()
+
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    mat.blend_method = 'BLEND'
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Metallic"].default_value = 0.04
+    bsdf.inputs["Roughness"].default_value = 0.28
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    return mat
+
+def add_ichor_puddle(name, cx, cy, rx, ry, mat, z=0.005, yaw=0.0):
+    bm = bmesh.new()
+    segs = 20
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    center = bm.verts.new((0.0, 0.0, 0.0))
+    ring = []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        ring.append(bm.verts.new((math.cos(a) * rx, math.sin(a) * ry, 0.0)))
+    for i in range(segs):
+        f = bm.faces.new((center, ring[i], ring[(i + 1) % segs]))
+        for loop in f.loops:
+            co = loop.vert.co
+            loop[uv_layer].uv = (0.5 + co.x / (2.0 * rx), 0.5 + co.y / (2.0 * ry))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    o.location = (cx, cy, z)
+    o.rotation_euler = (0.0, 0.0, yaw)
+    o.data.materials.append(mat)
+    return o
+
+def freeze_and_strip_rigs():
     bpy.context.view_layer.update()
     for o in list(bpy.data.objects):
         if o.type == 'MESH':
+            for mod in list(o.modifiers):
+                if mod.type == 'ARMATURE':
+                    o.modifiers.remove(mod)
             mw = o.matrix_world.copy()
             o.parent = None
             o.data.transform(mw)
             o.matrix_world = Matrix.Identity(4)
-            o.data.update()
-
-def freeze_and_strip_rigs():
-    bpy.context.view_layer.update()
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    for obj in list(bpy.data.objects):
-        if obj.type == 'MESH':
-            eval_obj = obj.evaluated_get(depsgraph)
-            new_me = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=depsgraph)
-            mw = obj.matrix_world.copy()
-            obj.modifiers.clear()
-            obj.vertex_groups.clear()
-            obj.parent = None
-            obj.data = new_me
-            obj.data.transform(mw)
-            obj.matrix_world = Matrix.Identity(4)
-            if obj.animation_data:
-                obj.animation_data_clear()
-    for obj in list(bpy.data.objects):
-        if obj.type in ('ARMATURE', 'EMPTY', 'LIGHT', 'CAMERA'):
-            bpy.data.objects.remove(obj, do_unlink=True)
+            o.vertex_groups.clear()
+    for o in list(bpy.data.objects):
+        if o.type in ('ARMATURE', 'EMPTY', 'LIGHT', 'CAMERA'):
+            bpy.data.objects.remove(o, do_unlink=True)
     for act in list(bpy.data.actions):
-        bpy.data.actions.remove(act, do_unlink=True)
+        bpy.data.actions.remove(act)
 
-def world_bbox(objs):
-    mins = Vector((1e9, 1e9, 1e9))
-    maxs = Vector((-1e9, -1e9, -1e9))
-    for o in objs:
-        if o.type != 'MESH': continue
+def bake_and_ground(center_xy=False):
+    bpy.context.view_layer.update()
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
+    for o in meshes:
+        mw = o.matrix_world.copy()
+        if mw != Matrix.Identity(4):
+            o.parent = None
+            o.data.transform(mw)
+            o.matrix_world = Matrix.Identity(4)
+    all_pts = [v.co for o in meshes for v in o.data.vertices]
+    min_x = min(p.x for p in all_pts); max_x = max(p.x for p in all_pts)
+    min_y = min(p.y for p in all_pts); max_y = max(p.y for p in all_pts)
+    min_z = min(p.z for p in all_pts); max_z = max(p.z for p in all_pts)
+    dx = -(min_x + max_x) * 0.5 if center_xy else 0.0
+    dy = -(min_y + max_y) * 0.5 if center_xy else 0.0
+    dz = -min_z
+    for o in meshes:
         for v in o.data.vertices:
-            c = o.matrix_world @ v.co
-            if c.x < mins.x: mins.x = c.x
-            if c.y < mins.y: mins.y = c.y
-            if c.z < mins.z: mins.z = c.z
-            if c.x > maxs.x: maxs.x = c.x
-            if c.y > maxs.y: maxs.y = c.y
-            if c.z > maxs.z: maxs.z = c.z
-    return mins, maxs
-
-def ground_and_center(center_xy=True):
-    bake_meshes_world()
-    objs = [o for o in bpy.data.objects if o.type == 'MESH']
-    mins, maxs = world_bbox(objs)
-    dx = -0.5 * (mins.x + maxs.x) if center_xy else 0.0
-    dy = -0.5 * (mins.y + maxs.y) if center_xy else 0.0
-    dz = -mins.z
-    T = Matrix.Translation((dx, dy, dz))
-    for o in objs:
-        o.data.transform(T)
+            v.co.x += dx
+            v.co.y += dy
+            v.co.z += dz
+            if v.co.z < 0.0:
+                v.co.z = 0.0
         o.data.update()
-    return world_bbox(objs)
-
-def pose_world(arm, bone_name, rx=0.0, ry=0.0, rz=0.0):
-    pb = arm.pose.bones.get(bone_name)
-    if not pb: return
-    bpy.context.view_layer.update()
-    R = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), 'XYZ').to_matrix().to_4x4()
-    head = pb.matrix.translation.copy()
-    pb.matrix = Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ pb.matrix
-    bpy.context.view_layer.update()
+    return Vector((min_x + dx, min_y + dy, 0.0)), Vector((max_x + dx, max_y + dy, max_z + dz))
 
 def decimate_to_budget(max_tris=13500):
-    objs = [o for o in bpy.data.objects if o.type == 'MESH']
-    total = 0; counts = []
-    for o in objs:
-        o.data.calc_loop_triangles()
-        t = len(o.data.loop_triangles)
-        total += t; counts.append((t, o))
-    if total <= max_tris: return total
-    small_tris = sum(t for t, _ in counts if t < 500)
-    big_tris = total - small_tris
-    target_big = max(2000, max_tris - small_tris)
-    ratio = max(0.08, min(0.95, target_big / float(max(1, big_tris))))
-    bpy.ops.object.select_all(action='DESELECT')
-    for t, o in counts:
-        if t >= 500:
-            bpy.context.view_layer.objects.active = o
-            mod = o.modifiers.new("Decimate", 'DECIMATE')
-            mod.ratio = ratio
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-    return sum(len(o.data.loop_triangles) for o in objs if (o.data.calc_loop_triangles() or True))
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    total = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
+    if total <= max_tris:
+        return total
+    # Only decimate heavy meshes (>500 tris) so low-poly puddles/debris stay intact
+    heavy = [o for o in meshes if sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) > 500]
+    light_tris = total - sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in heavy)
+    heavy_tris = max(1, total - light_tris)
+    ratio = max(0.05, min(0.99, (max_tris - light_tris) / float(heavy_tris) * 0.96))
+    for o in heavy:
+        bpy.ops.object.select_all(action='DESELECT')
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        mod = o.modifiers.new(name="Decim", type='DECIMATE')
+        mod.ratio = ratio
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    return sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
 
+SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "xenovir_maw.glb")
+OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "xenovir_maw_wreck.glb")
 
-def smoothstep(e0, e1, x):
-    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
-    return t * t * (3.0 - 2.0 * t)
-
-def add_ichor_puddle(name, cx, cy, rx, ry, mat, seed=1):
-    rng = random.Random(seed)
-    bm = bmesh.new(); segs = 64
-    center = bm.verts.new((cx, cy, 0.010))
-    ring = []
+def add_broken_horn(loc, rot, mat):
+    bm = bmesh.new()
+    segs = 12
+    rings = []
+    for i in range(segs + 1):
+        t = i / float(segs)
+        r = 0.052 * (1.0 - 0.85 * t)
+        x = t * 0.36
+        y = 0.095 * math.sin(t * math.pi * 0.95)
+        z = 0.022 * (1.0 - t)
+        ring = []
+        for j in range(8):
+            a = 2.0 * math.pi * j / 8.0
+            ring.append(bm.verts.new((x, y + math.cos(a) * r, z + math.sin(a) * r * 0.72)))
+        rings.append(ring)
     for i in range(segs):
-        a = 2 * math.pi * i / segs
-        wob = 1.0 + 0.22 * math.sin(a * 3 + seed) + 0.14 * math.cos(a * 5 - seed) + rng.uniform(-0.05, 0.05)
-        ring.append(bm.verts.new((cx + math.cos(a) * rx * wob, cy + math.sin(a) * ry * wob, 0.004)))
-    for i in range(segs):
-        bm.faces.new((center, ring[i], ring[(i + 1) % segs]))
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)
-    o.data.materials.append(mat)
-
-def add_broken_horn(loc, rot, mat_horn):
-    # Curved snapped chitin horn lying on the ground in front of Maw's head
-    bm = bmesh.new(); steps = 10; segs = 7; rings = []
-    for i in range(steps + 1):
-        t = i / float(steps)
-        r = 0.055 * (1.0 - 0.85 * t)
-        p = Vector((t * 0.34, 0.09 * math.sin(t * math.pi * 0.85), 0.045 * (1.0 - 0.4 * t)))
-        rings.append([bm.verts.new(p + Vector((0, math.cos(2*math.pi*s/segs)*r, math.sin(2*math.pi*s/segs)*r))) for s in range(segs)])
-    for i in range(steps):
-        for s in range(segs):
-            s2 = (s + 1) % segs
-            bm.faces.new((rings[i][s], rings[i][s2], rings[i+1][s2], rings[i+1][s]))
+        for j in range(8):
+            jn = (j + 1) % 8
+            bm.faces.new((rings[i][j], rings[i][jn], rings[i+1][jn], rings[i+1][j]))
     bm.faces.new(list(reversed(rings[0])))
-    me = bpy.data.meshes.new("BrokenHorn"); bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new("BrokenHorn", me); bpy.context.collection.objects.link(o)
-    o.location = loc; o.rotation_euler = rot; o.data.materials.append(mat_horn)
+    bm.faces.new(rings[-1])
+    me = bpy.data.meshes.new("BrokenHorn")
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new("BrokenHorn", me)
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    o.rotation_euler = rot
+    o.data.materials.append(mat)
+    return o
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -193,47 +219,63 @@ def main():
     for img in bpy.data.images:
         n = img.name.lower()
         if "emissive" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.42, 0.90), sat=1.05, gamma=1.10, noise_char=0.20, max_res=768, seed=91)
+            regrade_image(img, scale_rgb=(0.72, 0.38, 0.85), sat=1.10, gamma=1.15, noise_char=0.18, max_res=768, seed=81)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.78, 0.86), sat=0.92, gamma=1.10, noise_char=0.28, max_res=768, seed=93)
+            regrade_image(img, scale_rgb=(0.82, 0.74, 0.86), sat=1.00, gamma=1.08, noise_char=0.25, max_res=768, seed=83)
         elif "orm" in n or "rough" in n:
-            regrade_image(img, scale_rgb=(1.0, 0.84, 0.90), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=95)
+            regrade_image(img, scale_rgb=(1.0, 0.92, 0.94), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=85)
         else:
             regrade_image(img, max_res=768)
 
-    # Slump Maw Leviathan flat belly-down: compress Z ~34%, splay limbs outward, pitch head down onto floor!
     for o in meshes:
         for v in o.data.vertices:
             p = v.co.copy()
-            # Splay limbs outward slightly as body collapses flat
-            w_low = smoothstep(0.90, 0.15, p.z)
-            p.y *= (1.0 + 0.16 * w_low)
-            p.z *= 0.66
-            # Pitch head/front downward toward ground
-            if p.x > 0.15:
-                wh = smoothstep(0.15, 0.65, p.x)
-                p.z = max(0.0, p.z - 0.14 * wh)
+            # 1) Splay front arms wide outward & forward onto ground
+            if abs(p.y) > 0.18 and p.x > -0.35 and p.z < 1.38:
+                side = 1.0 if p.y > 0 else -1.0
+                wa = smoothstep(0.18, 0.34, abs(p.y)) * smoothstep(1.38, 1.00, p.z)
+                piv = Vector((0.15, side * 0.30, 1.02))
+                Ra = Euler((math.radians(-34.0 * side) * wa, math.radians(38.0) * wa, math.radians(26.0 * side) * wa), 'XYZ').to_matrix()
+                p = piv + Ra @ (p - piv)
+                if p.z < 0.62:
+                    wc = smoothstep(0.62, 0.15, p.z)
+                    p.x += 0.34 * wc * wa
+                    p.y += side * 0.28 * wc * wa
+                    p.z *= (1.0 - 0.45 * wc * wa)
+            # 2) Drop heavy torso/head down toward floor while keeping dorsal chimneys proud
+            if p.x > -0.55:
+                wt = smoothstep(-0.55, 0.15, p.x)
+                if p.z < 1.25:
+                    p.z *= (1.0 - 0.30 * wt)
+                else:
+                    p.z -= 0.30 * 1.25 * wt
+                if p.x > 0.15 and p.z < 0.95:
+                    wh = smoothstep(0.15, 0.55, p.x) * smoothstep(0.95, 0.65, p.z)
+                    p.z -= 0.20 * wh
+            # 3) Keep rear/tail slightly higher & sweeping gently back-right (+Y) like concept upper-right!
+            if p.x < -0.35:
+                wta = smoothstep(-0.35, -1.45, p.x)
+                p.z = max(0.08, p.z * (1.0 - 0.18 * wta) + 0.18 * wta)
+                p.y += 0.32 * wta
             v.co = p
-        # Slight wounded roll +8 deg around X
-        R_slump = Euler((math.radians(8.0), math.radians(6.0), 0.0), 'XYZ').to_matrix().to_4x4()
+        R_slump = Euler((math.radians(0.0), math.radians(8.0), 0.0), 'XYZ').to_matrix().to_4x4()
         o.data.transform(R_slump)
         o.data.update()
 
-    mins, maxs = ground_and_center(True)
+    bake_and_ground(True)
 
-    mat_ichor = make_mat("MawIchor", (0.06, 0.03, 0.10), metallic=0.18, roughness=0.06, emission=(0.09, 0.06, 0.20), emission_strength=0.18)
-    mat_horn  = make_mat("MawBrokenHorn", (0.28, 0.22, 0.28), metallic=0.15, roughness=0.45)
+    mat_horn = make_mat("MawBrokenHorn", (0.045, 0.035, 0.058), metallic=0.06, roughness=0.72)
+    add_broken_horn((0.82, -0.24, 0.018), (math.radians(4), math.radians(2), math.radians(-115)), mat_horn)
 
-    # Dark purple-cyan ichor puddle under chest & front claws + snapped horn lying in front of head
-    add_ichor_puddle("MawIchor_Front", 0.55, 0.0, 0.72, 0.68, mat_ichor, 31)
-    add_broken_horn((maxs.x * 0.68, -0.34, 0.02), (0.0, 0.0, math.radians(-35)), mat_horn)
+    mat_ichor = make_ichor_mat("MawIchor", core_rgb=(0.04, 0.02, 0.07), vein_rgb=(0.02, 0.13, 0.16), peak_alpha=0.42, seed=19)
+    add_ichor_puddle("Ichor_Chest", 0.50, 0.02, 0.34, 0.26, mat_ichor, z=0.005, yaw=0.1)
 
-    ground_and_center(False)
+    bake_and_ground(False)
     tris = decimate_to_budget(13500)
-    ground_and_center(False)
+    bake_and_ground(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT xenovir_maw_wreck tris={tris}")
+    print(f"BUILT xenovir_maw_wreck v2d tris={tris}")
 
 if __name__ == "__main__":
     main()
