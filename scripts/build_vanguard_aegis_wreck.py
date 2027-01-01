@@ -225,7 +225,7 @@ def make_cracked_shield_mat(name):
 
 def make_cracked_shield(loc, rot):
     mat_frame = make_mat("ShieldFrame", (0.12, 0.13, 0.16), metallic=0.60, roughness=0.52)
-    mat_armor = make_mat("ShieldArmor", (0.36, 0.36, 0.35), metallic=0.28, roughness=0.58)
+    mat_armor = make_mat("ShieldArmor", (0.26, 0.26, 0.26), metallic=0.30, roughness=0.60)
     mat_cyan  = make_cracked_shield_mat("ShieldCyanCracked")
 
     objs = []
@@ -312,7 +312,7 @@ def main():
         # Remove helmet (Z > 1.03) AND held shield on right arm (Y < -0.23 and Z < 0.88)
         bm = bmesh.new()
         bm.from_mesh(o.data)
-        to_del = [v for v in bm.verts if v.co.z > 1.03 or (v.co.y < -0.20 and v.co.z < 1.15)]
+        to_del = [v for v in bm.verts if v.co.z > 1.03 or (v.co.y < -0.19 and v.co.z < 1.22 and v.co.x > 0.06) or (v.co.y < -0.24 and v.co.z < 1.18)]
         if to_del:
             bmesh.ops.delete(bm, geom=to_del, context='VERTS')
         bm.to_mesh(o.data); bm.free(); o.data.update()
@@ -354,10 +354,10 @@ def main():
             v.co.x -= hcx; v.co.y -= hcy; v.co.z -= hmz
         helmet_obj.data.update()
         # Upright on ground just past head/upper-right of plate!
-        helmet_obj.location = (-0.56, 0.08, 0.0)
+        helmet_obj.location = (-0.54, -0.08, 0.0)
         helmet_obj.rotation_euler = (math.radians(6), math.radians(-4), math.radians(25))
 
-    make_cracked_shield((-0.07, 0.31, 0.0), (0.0, 0.0, math.radians(-12)))
+    make_cracked_shield((-0.08, 0.29, 0.0), (0.0, 0.0, math.radians(-14)))
 
     bake_and_ground(False)
     tris = decimate_to_budget(13500)

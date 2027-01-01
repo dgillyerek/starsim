@@ -191,7 +191,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.82, 0.85, 0.92), sat=1.08, gamma=1.08, noise_char=0.14, max_res=768, seed=71)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.90, 0.84, 0.95), sat=1.02, gamma=1.05, noise_char=0.22, max_res=768, seed=73)
+            regrade_image(img, scale_rgb=(0.76, 0.72, 0.82), sat=0.98, gamma=1.12, noise_char=0.26, max_res=768, seed=73)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 0.86, 0.92), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=75)
         else:
@@ -210,16 +210,22 @@ def main():
             if p.x < 0.10 and p.z < 0.58 and p.x > -0.45:
                 wl = smoothstep(0.58, 0.26, p.z) * smoothstep(0.10, -0.02, p.x)
                 piv = Vector((-0.08, 0.0, 0.52))
-                ang = 44.0 if p.y > 0 else 28.0
+                ang = 30.0 if p.y > 0 else 18.0
                 Rl = Euler((0.0, math.radians(ang) * wl, 0.0), 'XYZ').to_matrix()
                 p = piv + Rl @ (p - piv)
-                p.x -= (0.20 if p.y > 0 else 0.12) * wl
+                p.x -= (0.24 if p.y > 0 else 0.16) * wl
+                if p.z < 0.28:
+                    p.z += 0.10 * smoothstep(0.28, 0.05, p.z) * wl
             # 3) Drop forelimbs/scythe blades downward-forward
             if p.x > -0.10 and p.z < 0.62 and abs(p.y) > 0.14:
                 wa = smoothstep(0.14, 0.24, abs(p.y)) * smoothstep(0.62, 0.42, p.z)
                 piv = Vector((0.08, 0.0, 0.58))
-                Ra = Euler((0.0, math.radians(14.0) * wa, 0.0), 'XYZ').to_matrix()
+                Ra = Euler((0.0, math.radians(18.0) * wa, 0.0), 'XYZ').to_matrix()
                 p = piv + Ra @ (p - piv)
+                if p.z < 0.38:
+                    wc = smoothstep(0.38, 0.12, p.z) * wa
+                    p.x += 0.10 * wc
+                    p.z -= 0.05 * wc
             # 4) Curve tail smoothly UP-LEFT starting right behind pelvis
             if p.x < -0.16:
                 wt = smoothstep(-0.16, -0.95, p.x)

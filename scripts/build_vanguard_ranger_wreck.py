@@ -222,7 +222,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.90, 0.72, 0.35), sat=1.05, gamma=1.05, noise_char=0.10, max_res=768, seed=41)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.98, 0.96, 0.94), sat=0.86, gamma=0.98, noise_char=0.26, max_res=768, seed=43)
+            regrade_image(img, scale_rgb=(0.86, 0.85, 0.84), sat=0.86, gamma=1.06, noise_char=0.30, max_res=768, seed=43)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.12, 0.88), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=45)
         else:
@@ -256,7 +256,7 @@ def main():
                 side = 1.0 if p.y > 0 else -1.0
                 wa = smoothstep(0.12, 0.19, abs(p.y))
                 spiv = Vector((0.0, side * 0.16, 0.82))
-                out_deg = 22.0 if side > 0 else 8.0
+                out_deg = 28.0 if side > 0 else 10.0
                 Ra = Euler((math.radians(out_deg * side) * wa, math.radians(-8.0) * wa, 0.0), 'XYZ').to_matrix()
                 p = spiv + Ra @ (p - spiv)
                 if p.x > 0.05:
@@ -278,7 +278,7 @@ def main():
     mat_ember = make_mat("VanguardEmber", (1.0, 0.45, 0.10), metallic=0.0, roughness=0.25, emission=(1.0, 0.45, 0.10), emission_strength=2.2)
 
     # Dropped assault rifle aligned directly onto concept rifle position (slightly back & closer to left leg!)
-    add_rifle((0.00, 0.22, 0.024), (math.radians(88), math.radians(0), math.radians(-4)), mat_gun, mat_dark)
+    add_rifle((-0.02, 0.21, 0.024), (math.radians(88), math.radians(0), math.radians(-2)), mat_gun, mat_dark)
 
     for i, loc in enumerate([(-0.18, 0.22, 0.008), (-0.28, -0.20, 0.008)]):
         bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.008)

@@ -183,7 +183,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.72, 0.90, 1.0), sat=1.05, gamma=1.1, noise_char=0.22, max_res=768, seed=31)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.83, 0.86), sat=0.86, gamma=1.08, noise_char=0.30, max_res=768, seed=33)
+            regrade_image(img, scale_rgb=(0.76, 0.78, 0.82), sat=0.86, gamma=1.10, noise_char=0.26, max_res=768, seed=33)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.12, 0.90), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=35)
         else:
@@ -220,13 +220,13 @@ def main():
                 spiv = Vector((0.0, side * 0.26, 1.02))
                 # Right arm (lance, y < 0): extend out-forward; Left arm (y > 0): droop down-out
                 if side < 0:
-                    Ra = Euler((math.radians(-26.0)*w_arm, math.radians(-18.0)*w_arm, math.radians(-14.0)*w_arm), 'XYZ').to_matrix()
+                    Ra = Euler((math.radians(-14.0)*w_arm, math.radians(18.0)*w_arm, math.radians(-18.0)*w_arm), 'XYZ').to_matrix()
                 else:
                     Ra = Euler((math.radians(22.0)*w_arm, math.radians(12.0)*w_arm, math.radians(10.0)*w_arm), 'XYZ').to_matrix()
                 p = spiv + Ra @ (p - spiv)
             v.co = p
         # Lean whole seated body back -36 deg into slumped posture
-        R_slump = Euler((0.0, math.radians(-36.0), 0.0), 'XYZ').to_matrix().to_4x4()
+        R_slump = Euler((0.0, math.radians(-28.0), 0.0), 'XYZ').to_matrix().to_4x4()
         o.data.transform(R_slump)
         o.data.update()
 
@@ -234,18 +234,18 @@ def main():
 
     mat_dark = make_mat("TesseraFinDark", (0.14, 0.15, 0.18), metallic=0.68, roughness=0.45)
     mat_gold = make_mat("TesseraFinGold", (0.58, 0.46, 0.22), metallic=0.84, roughness=0.36)
-    mat_cyan = make_mat("TesseraCyanCore", (0.35, 0.88, 1.0), metallic=0.05, roughness=0.15, emission=(0.28, 0.90, 1.0), emission_strength=2.2)
+    mat_cyan = make_mat("TesseraCyanCore", (0.20, 0.64, 0.86), metallic=0.08, roughness=0.22, emission=(0.18, 0.66, 0.92), emission_strength=0.75)
     mat_char = make_mat("TesseraDebris", (0.11, 0.12, 0.14), metallic=0.5, roughness=0.65)
 
     # 5 fanned gold-trimmed cyan back fins behind upper back (matching the concept plate!)
     bx = mins.x + (maxs.x - mins.x) * 0.24
-    bz = maxs.z * 0.58
+    bz = maxs.z * 0.64
     for i, (loc, rot, l, w, t) in enumerate([
-        ((bx - 0.02,  0.00, bz + 0.06), (math.radians(0),   math.radians(-26), 0), 0.36, 0.085, 0.028),
-        ((bx - 0.01,  0.11, bz + 0.03), (math.radians(30),  math.radians(-30), 0), 0.34, 0.080, 0.026),
-        ((bx - 0.01, -0.11, bz + 0.03), (math.radians(-30), math.radians(-30), 0), 0.34, 0.080, 0.026),
-        ((bx + 0.01,  0.19, bz - 0.04), (math.radians(58),  math.radians(-34), 0), 0.30, 0.075, 0.024),
-        ((bx + 0.01, -0.19, bz - 0.04), (math.radians(-58), math.radians(-34), 0), 0.30, 0.075, 0.024),
+        ((bx - 0.02,  0.00, bz + 0.06), (math.radians(0),   math.radians(-26), 0), 0.42, 0.095, 0.030),
+        ((bx - 0.01,  0.11, bz + 0.03), (math.radians(30),  math.radians(-30), 0), 0.40, 0.090, 0.028),
+        ((bx - 0.01, -0.11, bz + 0.03), (math.radians(-30), math.radians(-30), 0), 0.40, 0.090, 0.028),
+        ((bx + 0.01,  0.19, bz - 0.04), (math.radians(58),  math.radians(-34), 0), 0.35, 0.082, 0.026),
+        ((bx + 0.01, -0.19, bz - 0.04), (math.radians(-58), math.radians(-34), 0), 0.35, 0.082, 0.026),
     ]):
         add_back_fin(f"BackFin_{i}", loc, rot, l, w, t, mat_dark, mat_gold, mat_cyan)
 
@@ -255,7 +255,7 @@ def main():
     bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.012, segments=2, affect='EDGES')
     me = bpy.data.meshes.new("FallenCrystalCube"); bm.to_mesh(me); bm.free()
     cube = bpy.data.objects.new("FallenCrystalCube", me); bpy.context.collection.objects.link(cube)
-    cube.location = (maxs.x * 0.42, 0.16, 0.07)
+    cube.location = (maxs.x * 0.46, 0.20, 0.068)
     cube.rotation_euler = (math.radians(16), math.radians(14), math.radians(32))
     cube.data.materials.append(mat_cyan)
 
