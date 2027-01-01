@@ -63,6 +63,8 @@ export interface VfxCallbacks {
   ) => void;
   getLastBuildings?: () => Map<number, RenderedBuildingInfo>;
   getBuildingVisuals?: () => Map<number, BuildingVisual>;
+  getDeathYaw?: (diedKind: number, x: number, y: number) => number;
+  spawnUnitWreck?: (diedKind: number, x: number, z: number, y: number, yaw: number) => void;
 }
 
 export class VfxSystem {

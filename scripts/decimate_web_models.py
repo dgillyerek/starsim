@@ -25,6 +25,8 @@ def target_tris_for(path: Path, current_tris: int) -> int | None:
         target = 2500
     elif any(tok in name for tok in ("_ruin.glb", "_construct_", "_damaged.glb")):
         target = 6000
+    elif name.endswith("_wreck.glb"):
+        target = 8000
     elif name.startswith("env"):
         target = 8000
     elif any(tok in name for tok in ("_hq_", "_t12_", "_t3_", "pylon", "tendril", "depot", "turret")):

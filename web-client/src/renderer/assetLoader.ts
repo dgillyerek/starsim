@@ -12,6 +12,7 @@ import {
   MODEL_PATHS,
   RESOURCE_MODEL_PATHS,
   SKYBOX_URL,
+  WRECK_MODEL_PATHS,
 } from './config';
 import { isHarvesterKind, UnitKind } from '../simBridge';
 import { stateMeshPath } from '../buildingStates/manifest';
@@ -51,6 +52,8 @@ export class AssetLoader {
   readonly buildingAnimations = new Map<string, THREE.AnimationClip[]>();
   readonly resourcePrefabs = new Map<number, THREE.Group>();
   readonly harvestPrefabs = new Map<string, THREE.Group>();
+  readonly wreckPrefabs = new Map<number, THREE.Group>();
+  readonly wreckBounds = new Map<number, { min: THREE.Vector3; size: THREE.Vector3; center: THREE.Vector3 }>();
   readonly levelGroup = new THREE.Group();
   readonly terrainRaycastMeshes: THREE.Object3D[] = [];
 
@@ -390,6 +393,7 @@ export class AssetLoader {
     }
     for (const p of this.resourcePrefabs.values()) stagePrefab(p);
     for (const p of this.harvestPrefabs.values()) stagePrefab(p);
+    for (const p of this.wreckPrefabs.values()) stagePrefab(p);
 
     this.scene.add(tempWarmGroup);
     this.renderer.compile(this.scene, this.camera);
@@ -1124,6 +1128,68 @@ uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
         );
     };
     mat.needsUpdate = true;
+  }
+
+  async loadWreckModels(factions: number[] = ALL_FACTIONS): Promise<void> {
+    const kinds = new Set<number>();
+    for (const faction of factions) {
+      for (const kind of FACTION_UNIT_KINDS[faction] ?? []) {
+        if (WRECK_MODEL_PATHS[kind]) kinds.add(kind);
+      }
+    }
+    await Promise.all([...kinds].map((kind) => this.loadWreckModel(kind)));
+  }
+
+  compileWreckShaders(): void {
+    if (this.wreckPrefabs.size === 0) return;
+    const tempWarmGroup = new THREE.Group();
+    tempWarmGroup.position.set(0, -500, 0);
+    tempWarmGroup.scale.setScalar(0.0001);
+    const attached: THREE.Object3D[] = [];
+    for (const prefab of this.wreckPrefabs.values()) {
+      if (prefab.parent) continue;
+      tempWarmGroup.add(prefab);
+      attached.push(prefab);
+    }
+    this.scene.add(tempWarmGroup);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(tempWarmGroup);
+    for (const obj of attached) tempWarmGroup.remove(obj);
+  }
+
+  private async loadWreckModel(kind: number): Promise<void> {
+    if (this.wreckPrefabs.has(kind)) return;
+    const url = WRECK_MODEL_PATHS[kind];
+    if (!url) return;
+    const gltf = await this.loadGltf(url);
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          this.calibrateLoadedPbrMaterial(mat, 1.22);
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap]) {
+              if (tex) {
+                tex.anisotropy = maxAniso;
+                tex.needsUpdate = true;
+              }
+            }
+          }
+        }
+      }
+    });
+    gltf.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    this.wreckBounds.set(kind, {
+      min: box.min.clone(),
+      size: box.getSize(new THREE.Vector3()),
+      center: box.getCenter(new THREE.Vector3()),
+    });
+    this.wreckPrefabs.set(kind, gltf.scene);
   }
 
   private async loadHarvestModel(key: string): Promise<void> {

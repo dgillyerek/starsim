@@ -134,6 +134,27 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   stageEmberMapped.map = propTex;
   stageEmberMapped.emissiveMap = propTex;
 
+  // Destroyed-unit wrecks fade by cloning MeshStandard materials to a translucent
+  // variant; keep that program alive so the first sink/fade does not hitch.
+  const wreckFade = new THREE.MeshStandardMaterial({
+    map: propTex,
+    normalMap: propTex,
+    roughnessMap: propTex,
+    metalnessMap: propTex,
+    emissiveMap: propTex,
+    emissive: new THREE.Color(0x224466),
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  const wreckIchor = new THREE.MeshBasicMaterial({
+    color: 0x6a28c8,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
   const materials: THREE.Material[] = [
     createPlateSkyMaterial(plateTex),
     // buildingStates
@@ -212,6 +233,8 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     stageHologramMapped,
     stageEmber,
     stageEmberMapped,
+    wreckFade,
+    wreckIchor,
     createWorldMarkerRingMaterial(0x4ce8ff, true),
     createWorldMarkerRingMaterial(0xff4a3a, false),
     createWorldMarkerRingMaterial(0xffc14a, false),

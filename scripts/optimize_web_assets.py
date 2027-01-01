@@ -6,7 +6,7 @@ Operations:
    materials (replacing them with a single shared 1x1 PNG so all glTF indices remain valid),
    and cap HeroEnv_ textures at 1024px.
 2. web-client/public/assets/models/**/*.glb: resize oversized embedded textures
-   (1024px max for units/buildings, 512px max for mites/cargo/stage variants) and repack
+   (1024px max for units/buildings, 512px max for mites/cargo/stage variants/wrecks) and repack
    the binary glTF 2.0 BIN chunk with 4-byte alignment.
 """
 
@@ -30,7 +30,7 @@ GLB_MAGIC = 0x46546C67  # b"glTF"
 CHUNK_JSON = 0x4E4F534A  # b"JSON"
 CHUNK_BIN = 0x004E4942  # b"BIN\0"
 
-SMALL_TOKENS = ("mite", "cargo", "construct_", "damaged", "ruin")
+SMALL_TOKENS = ("mite", "cargo", "construct_", "damaged", "ruin", "wreck")
 
 
 def make_1x1_png() -> bytes:

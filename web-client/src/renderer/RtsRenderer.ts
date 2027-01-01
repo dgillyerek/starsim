@@ -25,6 +25,7 @@ import { WorldMarkerSystem, type OrderPingKind } from './worldMarkers';
 import { HpBarManager } from './hpBars';
 import { ProjectileManager } from './projectiles';
 import { PropVisuals } from './propVisuals';
+import { WreckPool } from './wreckPool';
 import { BIOMES, type BiomeId } from '../ui/biomes';
 
 export class RtsRenderer {
@@ -47,6 +48,8 @@ export class RtsRenderer {
   private readonly overlays: OverlayManager;
   private readonly markers: WorldMarkerSystem;
   private readonly props: PropVisuals;
+  private readonly wrecks: WreckPool;
+  private wreckLoadPromise: Promise<void> | null = null;
 
   private teamFactions: [number, number] = [Faction.Vanguard, Faction.Xenovir];
   private skyPreview = false;
@@ -158,7 +161,17 @@ export class RtsRenderer {
       },
       getLastBuildings: () => this.buildings.lastBuildings,
       getBuildingVisuals: () => this.buildings.buildingVisuals,
+      getDeathYaw: (diedKind, x, y) => this.units.lookupDeathYaw(diedKind, x, y),
+      spawnUnitWreck: (diedKind, x, z, y, yaw) => {
+        this.wrecks.spawn(diedKind, x, z, y, yaw);
+      },
     });
+    this.wrecks = new WreckPool(
+      this.scene,
+      this.assets,
+      this.vfx,
+      (x, y, z, radius) => this.cameraCtrl.isSphereVisible(x, y, z, radius),
+    );
     this.resources = new ResourceManager(this.scene, this.textures, this.assets);
     this.hpBars = new HpBarManager(hpLayer);
     this.projectiles = new ProjectileManager(this.scene, this.textures);
@@ -221,6 +234,19 @@ export class RtsRenderer {
 
   async warmUnusedFactions(activeFactions: number[]): Promise<void> {
     await this.assets.warmUnusedFactions(activeFactions);
+  }
+
+  async loadWreckAssets(playerFaction: number, enemyFaction: number): Promise<void> {
+    if (!this.wreckLoadPromise) {
+      this.wreckLoadPromise = this.assets.loadWreckModels([playerFaction, enemyFaction]).then(() => {
+        this.assets.compileWreckShaders();
+      });
+    } else {
+      await this.wreckLoadPromise;
+      await this.assets.loadWreckModels([playerFaction, enemyFaction]);
+      this.assets.compileWreckShaders();
+    }
+    await this.wreckLoadPromise;
   }
 
   compileScene(): void {
@@ -568,6 +594,7 @@ export class RtsRenderer {
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);
     this.vfx.stepVfx(dt, this.camera.quaternion);
+    this.wrecks.update(dt, elapsedSec);
     if (!this.matchIntro?.active) this.cameraCtrl.decayScreenShake(dt);
 
     this.composer.render();
@@ -613,6 +640,7 @@ export class RtsRenderer {
     this.overlays.clear();
     this.markers.clear();
     this.vfx.clear();
+    this.wrecks.clear();
     this.renderer.shadowMap.needsUpdate = true;
   }
 

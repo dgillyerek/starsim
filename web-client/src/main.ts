@@ -186,6 +186,7 @@ async function bootstrap(): Promise<void> {
       await loadingScreen.hide();
       sceneReady = true;
     }
+    void renderer.loadWreckAssets(pf, ef);
   };
 
   const startMatch = async (pf: number, ef: number, nextBiome: BiomeId = biome) => {
