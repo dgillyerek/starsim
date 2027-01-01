@@ -138,9 +138,9 @@
 #main-menu[data-view='home'] .menu-nav {
   position: absolute;
   left: 8.631%;
-  top: 36.2434%;
+  top: 34.2%;
   width: 21.875%;
-  height: 37.5661%;
+  height: 48.4%;
   margin: 0;
   gap: 0;
   justify-content: space-between;
@@ -148,7 +148,7 @@
 
 #main-menu[data-view='home'] .menu-btn {
   min-height: 0;
-  height: 19.7183%;
+  height: 15.4%;
   font-family: 'StarSim Plate', sans-serif;
   font-size: calc(16px * var(--plate-scale));
   font-weight: 600;
@@ -438,6 +438,7 @@
   }
   #main-menu[data-view='codex'] .menu-stage,
   #main-menu[data-view='setup'] .menu-stage,
+  #main-menu[data-view='campaign'] .menu-stage,
   #main-menu[data-view='settings'] .menu-stage {
     display: block;
     position: absolute;

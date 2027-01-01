@@ -1,8 +1,9 @@
 import { Faction } from '../simBridge';
 import { emblemImg } from './factionAssets';
 import { BIOME_ORDER, BIOMES, biomeForFaction, type BiomeId } from './biomes';
+import { CAMPAIGN_NODES, CAMPAIGN_PLATE, campaignMapMarkup, type CampaignNode } from './campaignMap';
 import { factionSelectPlate } from './conceptPreview';
-import { CODEX_FACTIONS, LOADING_PLATES } from './storyContent';
+import { CODEX_FACTIONS, STORY_PLATES } from './storyContent';
 
 export interface MatchSetup {
   playerFaction: number;
@@ -15,7 +16,7 @@ export interface MainMenuCallbacks {
   onOpenEditor?: () => void;
 }
 
-type MenuView = 'home' | 'setup' | 'codex' | 'settings';
+type MenuView = 'home' | 'setup' | 'campaign' | 'codex' | 'settings';
 
 const FACTION_ORDER = [Faction.Vanguard, Faction.Axiom, Faction.Xenovir];
 
@@ -27,6 +28,9 @@ export class MainMenu {
   private biome: BiomeId = 'sector09';
   private biomeLocked = false;
   private muted = false;
+  private campaignNode: CampaignNode | null = null;
+  private campaignBiome: BiomeId = 'sector09';
+  private campaignArtLoaded = false;
 
   constructor(private cb: MainMenuCallbacks) {
     let root = document.getElementById('main-menu');
@@ -90,6 +94,7 @@ export class MainMenu {
 
           <div class="menu-view is-active" data-view="home">
             <nav class="menu-nav">
+              <button type="button" class="menu-btn" data-menu="campaign"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Campaign</button>
               <button type="button" class="menu-btn" data-menu="setup"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Skirmish</button>
               <button type="button" class="menu-btn" data-menu="codex"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Codex</button>
               <button type="button" class="menu-btn" data-menu="settings"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Settings</button>
@@ -98,6 +103,9 @@ export class MainMenu {
           </div>
 
           <div class="menu-view" data-view="setup">
+            <button type="button" class="menu-btn" data-menu="home">Back</button>
+          </div>
+          <div class="menu-view" data-view="campaign">
             <button type="button" class="menu-btn" data-menu="home">Back</button>
           </div>
           <div class="menu-view" data-view="codex">
@@ -148,6 +156,10 @@ export class MainMenu {
             </div>
           </div>
 
+          <div class="menu-view" data-stage="campaign">
+            ${campaignMapMarkup()}
+          </div>
+
           <div class="menu-view" data-stage="codex">
             <div class="menu-card">
               <h2>CODEX</h2>
@@ -164,10 +176,10 @@ export class MainMenu {
                   </div>
                 </article>`,
               ).join('')}
-              ${LOADING_PLATES.map(
+              ${STORY_PLATES.map(
                 (p) => `
                 <article class="codex-plate">
-                  <img src="${p.src}" alt="${p.title}" />
+                  <img src="${p.src}" alt="${p.title}" loading="lazy" decoding="async" />
                   <div class="codex-copy">
                     <div class="kicker">${p.kicker}</div>
                     <h2>${p.title}</h2>
@@ -216,7 +228,7 @@ export class MainMenu {
       const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!btn) return;
       const menu = btn.dataset.menu;
-      if (menu === 'setup' || menu === 'codex' || menu === 'settings' || menu === 'home') {
+      if (menu === 'setup' || menu === 'codex' || menu === 'settings' || menu === 'home' || menu === 'campaign') {
         this.view = menu;
         this.syncView();
         return;
@@ -230,16 +242,42 @@ export class MainMenu {
         this.cb.onDeploy(this.getSetup());
         return;
       }
+      if (btn.id === 'campaign-deploy') {
+        this.cb.onDeploy({
+          playerFaction: this.playerFaction,
+          enemyFaction: this.enemyFaction,
+          biome: this.campaignBiome,
+        });
+        return;
+      }
       if (btn.id === 'menu-mute') {
         this.muted = !this.muted;
         this.setMuted(this.muted);
         window.dispatchEvent(new CustomEvent('starsim-menu-mute', { detail: this.muted }));
         return;
       }
+      if (btn.dataset.node) {
+        this.selectCampaignNode(btn.dataset.node);
+        return;
+      }
+      if (btn.dataset.campaignBiome) {
+        this.campaignBiome = btn.dataset.campaignBiome as BiomeId;
+        this.syncCampaign();
+        return;
+      }
       if (btn.dataset.biome) {
         this.biome = btn.dataset.biome as BiomeId;
         this.biomeLocked = true;
         this.syncPicks();
+        return;
+      }
+      const campaignSide = btn.dataset.side as 'player' | 'enemy' | undefined;
+      if (campaignSide && btn.dataset.faction && btn.classList.contains('campaign-faction')) {
+        const faction = Number(btn.dataset.faction);
+        if (campaignSide === 'player') this.playerFaction = faction;
+        else this.enemyFaction = faction;
+        this.syncPicks();
+        this.syncCampaign();
         return;
       }
       const side = btn.dataset.side as 'player' | 'enemy' | undefined;
@@ -252,6 +290,30 @@ export class MainMenu {
         this.syncPicks();
       }
     });
+
+    this.root.addEventListener('pointerover', (e) => {
+      const nodeBtn = (e.target as HTMLElement).closest('.campaign-node') as HTMLElement | null;
+      this.root.querySelectorAll('.campaign-node').forEach((el) => el.classList.toggle('is-hover', el === nodeBtn));
+    });
+    this.root.addEventListener('pointerleave', () => {
+      this.root.querySelectorAll('.campaign-node').forEach((el) => el.classList.remove('is-hover'));
+    });
+  }
+
+  private selectCampaignNode(id: string): void {
+    const node = CAMPAIGN_NODES.find((n) => n.id === id) ?? null;
+    this.campaignNode = node;
+    if (node?.launches?.[0]) this.campaignBiome = node.launches[0].biome;
+    this.syncCampaign();
+  }
+
+  private ensureCampaignArt(): void {
+    if (this.campaignArtLoaded) return;
+    const art = this.root.querySelector('.campaign-art') as HTMLImageElement | null;
+    if (art) {
+      art.src = CAMPAIGN_PLATE;
+      this.campaignArtLoaded = true;
+    }
   }
 
   private syncView(): void {
@@ -262,6 +324,8 @@ export class MainMenu {
     this.root.querySelectorAll<HTMLElement>('.menu-stage .menu-view').forEach((el) => {
       el.classList.toggle('is-active', el.dataset.stage === this.view);
     });
+    if (this.view === 'campaign') this.ensureCampaignArt();
+    if (this.view === 'campaign') this.syncCampaign();
   }
 
   private syncPicks(): void {
@@ -278,5 +342,54 @@ export class MainMenu {
     if (art) art.src = factionSelectPlate(this.playerFaction);
     this.root.dataset.factionPlate =
       this.playerFaction === Faction.Axiom ? 'axiom' : this.playerFaction === Faction.Xenovir ? 'xenovir' : 'vanguard';
+  }
+
+  private syncCampaign(): void {
+    const node = this.campaignNode;
+    this.root.querySelectorAll<HTMLButtonElement>('.campaign-node').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.node === node?.id);
+    });
+    const panel = this.root.querySelector('.campaign-panel') as HTMLElement | null;
+    if (!panel) return;
+    if (!node) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    const kicker = panel.querySelector('#campaign-panel-kicker');
+    const title = panel.querySelector('#campaign-panel-title');
+    const blurb = panel.querySelector('#campaign-panel-blurb');
+    const status = panel.querySelector('#campaign-panel-status');
+    const launch = panel.querySelector('#campaign-launch') as HTMLElement | null;
+    if (kicker) kicker.textContent = node.kicker;
+    if (title) title.textContent = node.label;
+    if (blurb) blurb.textContent = node.blurb;
+    if (status) {
+      status.textContent =
+        node.status === 'open' ? 'Drop window open' : node.status === 'locked' ? 'Locked' : 'Coming soon';
+    }
+    if (launch) {
+      const open = node.status === 'open' && !!node.launches?.length;
+      launch.hidden = !open;
+      if (open && node.launches) {
+        const row = launch.querySelector('#campaign-biomes');
+        if (row) {
+          row.innerHTML = node.launches
+            .map(
+              (item) => `
+              <button type="button" class="campaign-biome${item.biome === this.campaignBiome ? ' is-selected' : ''}" data-campaign-biome="${item.biome}">
+                ${item.label}
+              </button>`,
+            )
+            .join('');
+        }
+      }
+    }
+    panel.querySelectorAll<HTMLButtonElement>('.campaign-faction').forEach((btn) => {
+      const side = btn.dataset.side;
+      const faction = Number(btn.dataset.faction);
+      const selected = side === 'player' ? faction === this.playerFaction : faction === this.enemyFaction;
+      btn.classList.toggle('is-selected', selected);
+    });
   }
 }

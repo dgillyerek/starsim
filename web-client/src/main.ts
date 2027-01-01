@@ -42,6 +42,11 @@ async function bootstrap(): Promise<void> {
   const bootQuery = new URLSearchParams(window.location.search);
   let biome: BiomeId = parseBiomeId(bootQuery.get('biome'));
   const conceptPreview = parseConceptPreview(bootQuery);
+  if (conceptPreview && conceptPreview.kind !== 'sky') {
+    mountConceptPreview(conceptPreview);
+    await loadingScreen.hide();
+    return;
+  }
 
   const wasmPromise = SimWorkerBridge.load('/sim_core.wasm', (loaded, total) => {
     const ratio = total > 0 ? loaded / total : 0;
@@ -226,6 +231,15 @@ async function bootstrap(): Promise<void> {
     },
     onRestart: () => {
       void loadMatchup(playerFaction, enemyFaction);
+    },
+    onReturnToMenu: () => {
+      paused = true;
+      matchStarted = false;
+      sim.setPaused(true);
+      hud.hideOutcome();
+      hud.setPaused(true);
+      hudRoot.classList.add('is-prematch');
+      menu.show();
     },
     onTogglePause: togglePause,
     onSpeedChange: (spd) => {
@@ -424,8 +438,14 @@ async function bootstrap(): Promise<void> {
     paintingTerrain = false;
   });
 
+  const fitOutcomePlate = () => {
+    const scale = Math.min(window.innerWidth / 1344, window.innerHeight / 756);
+    hudRoot.style.setProperty('--plate-scale', String(scale));
+  };
+  fitOutcomePlate();
   window.addEventListener('resize', () => {
     renderer.resize(window.innerWidth, window.innerHeight);
+    fitOutcomePlate();
   });
 
   // Preserve existing query-string labs; the menu never rewrites location.search.

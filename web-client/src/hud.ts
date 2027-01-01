@@ -17,11 +17,12 @@ import {
   UnitKind,
 } from './simBridge';
 import { applyHudChrome, initHudChrome } from './ui/hudChrome';
-import { outcomePlate } from './ui/conceptPreview';
+import { applyOutcomeScreen, hideOutcomeScreen, outcomeMarkup } from './ui/outcomeScreen';
 
 export interface HudCallbacks {
   onMatchupChange: (playerFaction: number, enemyFaction: number) => void;
   onRestart: () => void;
+  onReturnToMenu: () => void;
   onTogglePause: () => void;
   onSpeedChange: (speed: number) => void;
   onToggleMute: () => void;
@@ -290,8 +291,6 @@ export class HudController {
   private telemetryEl!: HTMLDivElement;
   private modeBadgeEl!: HTMLSpanElement;
   private bannerEl!: HTMLDivElement;
-  private bannerTitleEl!: HTMLDivElement;
-  private bannerSubEl!: HTMLDivElement;
 
   private feelDrawer!: HTMLDivElement;
   private feelToggleBtn!: HTMLButtonElement;
@@ -466,12 +465,7 @@ export class HudController {
       </div>
 
       <div id="outcome-banner" class="outcome-banner plate-outcome" style="display:none">
-        <img id="outcome-art" class="outcome-art" alt="" />
-        <div class="outcome-copy">
-          <div id="banner-title" class="banner-title">VICTORY</div>
-          <div id="banner-sub" class="banner-sub"></div>
-          <button id="banner-restart" class="hud-btn primary large">Play Again [Space]</button>
-        </div>
+        ${outcomeMarkup()}
       </div>
     `;
 
@@ -483,8 +477,6 @@ export class HudController {
     this.telemetryEl = this.root.querySelector('#telemetry-pill')!;
     this.modeBadgeEl = this.root.querySelector('#mode-badge')!;
     this.bannerEl = this.root.querySelector('#outcome-banner')!;
-    this.bannerTitleEl = this.root.querySelector('#banner-title')!;
-    this.bannerSubEl = this.root.querySelector('#banner-sub')!;
     this.feelDrawer = this.root.querySelector('#feel-drawer')!;
     this.feelToggleBtn = this.root.querySelector('#feel-toggle')!;
     this.resStripEl = this.root.querySelector('#resource-strip')!;
@@ -516,6 +508,7 @@ export class HudController {
     this.root.querySelector('#restart-btn')!.addEventListener('click', () => this.cb.onRestart());
     this.root.querySelector('#launch-attack-btn')!.addEventListener('click', () => this.cb.onLaunchEnemyAttack());
     this.root.querySelector('#banner-restart')!.addEventListener('click', () => this.cb.onRestart());
+    this.root.querySelector('#banner-menu')!.addEventListener('click', () => this.cb.onReturnToMenu());
     this.pauseBtn.addEventListener('click', () => this.cb.onTogglePause());
     this.muteBtn.addEventListener('click', () => this.cb.onToggleMute());
     this.hpBtn.addEventListener('click', () => this.cb.onToggleHp());
@@ -827,22 +820,25 @@ export class HudController {
     }
   }
 
+  hideOutcome(): void {
+    hideOutcomeScreen(this.bannerEl);
+  }
+
   private updateBanner(stats: SimStats): void {
-    const art = this.bannerEl.querySelector('#outcome-art') as HTMLImageElement | null;
     if (stats.scenarioState === ScenarioState.Victory) {
-      this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner plate-outcome victory';
-      this.bannerTitleEl.textContent = 'SECTOR SECURED';
-      this.bannerSubEl.textContent = `Cleared in ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Alive} survivors · ${stats.p0Kills} kills`;
-      if (art) art.src = outcomePlate(this.currentFaction);
+      applyOutcomeScreen(this.bannerEl, this.currentFaction, 'victory', {
+        durationSec: stats.tick / 60,
+        survivors: stats.p0Alive,
+        kills: stats.p0Kills,
+      });
     } else if (stats.scenarioState === ScenarioState.Defeat) {
-      this.bannerEl.style.display = 'flex';
-      this.bannerEl.className = 'outcome-banner plate-outcome defeat';
-      this.bannerTitleEl.textContent = 'FORCE WIPED';
-      this.bannerSubEl.textContent = `Lasted ${(stats.tick / 60).toFixed(1)}s · ${stats.p0Kills} kills · Try high-ground ramps & abilities!`;
-      if (art) art.src = outcomePlate(this.currentFaction);
+      applyOutcomeScreen(this.bannerEl, this.currentFaction, 'defeat', {
+        durationSec: stats.tick / 60,
+        survivors: stats.p0Alive,
+        kills: stats.p0Kills,
+      });
     } else {
-      this.bannerEl.style.display = 'none';
+      hideOutcomeScreen(this.bannerEl);
     }
   }
 
