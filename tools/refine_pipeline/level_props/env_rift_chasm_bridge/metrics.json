@@ -1,0 +1,88 @@
+{
+  "iou": 0.8441,
+  "l1_all": 16.94,
+  "l1_fg": 18.99,
+  "ssim": 0.772,
+  "concept_bbox": [
+    50,
+    206,
+    973,
+    840
+  ],
+  "render_bbox": [
+    66,
+    222,
+    971,
+    822
+  ],
+  "concept_area": 254806,
+  "render_area": 224836,
+  "asset": "env_rift_chasm_bridge",
+  "tag": "c2",
+  "mask": "concept_mask_rembg.png",
+  "camera_locked": true,
+  "tris": 57937,
+  "size_bytes": 5429584,
+  "size_mib": 5.178,
+  "bbox_min": [
+    -8.0951,
+    0,
+    -3.5441
+  ],
+  "bbox_max": [
+    8.007,
+    6.0281,
+    3.5616
+  ],
+  "dims": [
+    16.1021,
+    6.0281,
+    7.1057
+  ],
+  "c_mean": 69.4,
+  "r_mean": 68.19,
+  "c_over_r": 1.018,
+  "c_rgb": [
+    66.3,
+    64.3,
+    77.6
+  ],
+  "r_rgb": [
+    65.1,
+    64.3,
+    75.3
+  ],
+  "camera": {
+    "az": 37.5,
+    "el": 46,
+    "dist": 43.239,
+    "fov": 22,
+    "target": [
+      0.112,
+      2.897,
+      -0.0784
+    ]
+  },
+  "round": "round_r1",
+  "biome": "rift",
+  "walkable_pathing_prop": true,
+  "promoted": true,
+  "winning_pass": "c2",
+  "prev_grade": 90,
+  "new_grade": 98,
+  "prev_iou_locked_rembg": 0.7828,
+  "prev_l1_fg_locked_rembg": 32.7,
+  "prev_ssim_locked_rembg": 0.6618,
+  "prev_dims": [
+    16.0,
+    6.032,
+    7.0771
+  ],
+  "delta_iou": 0.0613,
+  "delta_l1_fg": -13.71,
+  "delta_ssim": 0.1102,
+  "max_extent_change_pct": 0.64,
+  "pathing_or_collision_config_change_needed": false,
+  "safety_4angle_passed": true,
+  "floaters_checked_clean": true
+}
