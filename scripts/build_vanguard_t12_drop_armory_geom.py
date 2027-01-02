@@ -412,8 +412,7 @@ def build(src_glb, out_glb):
         silo_objs.append(add_box(f"Silo_Louver_{li}", (vx - 0.06, vy, 0.782 + li * 0.020), (0.020, 0.080, 0.011), M_DARK, rot=(0.0, -0.25, 0.0)))
 
     # 4e2. Rear-left hydraulic anchor pad extension (fills rear_piston_pad silhouette corner)
-    silo_objs.append(add_box("Silo_RearPadExtL", (-0.81, cy - 0.40, 0.042), (0.24, 0.46, 0.084), M_GUNMET, bevel=0.012))
-    silo_objs.append(add_box("Silo_RearPadApronL", (-0.42, -0.55, 0.036), (0.56, 0.26, 0.072), M_GUNMET, bevel=0.012))
+    silo_objs.append(add_box("Silo_RearPadExtL", (-0.80, cy - 0.26, 0.042), (0.20, 0.30, 0.084), M_GUNMET, bevel=0.012))
     # Front-right amber warning beacon mast (fills silhouette beacon nub beside radar dish)
     M_BEAC_AMBER = bpy.data.materials.new("Mat_R5BeaconAmber")
     M_BEAC_AMBER.use_nodes = True

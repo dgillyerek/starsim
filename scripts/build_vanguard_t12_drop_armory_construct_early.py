@@ -183,7 +183,7 @@ add_chamfer_pad("Found_RearUpper",  xc - 0.62, yc - 0.04, 0.060, 0.098, 0.48, 0.
 
 # 2. Central rollout lane & textured deck plates
 add_box("Lane_Center", (xc, yc, 0.104), (0.90, 0.42, 0.016), M_DECK, bevel=0.004)
-add_box("Lane_CenterRecess", (xc - 0.02, yc, 0.112), (0.34, 0.36, 0.008), M_PAD, bevel=0.003)
+add_box("Lane_CenterRecess", (xc - 0.02, yc, 0.052), (0.34, 0.36, 0.008), M_PAD, bevel=0.003)
 for dx in (-0.28, 0.02, 0.28):
     add_box(f"Lane_Seam_{dx:.2f}", (xc + dx, yc, 0.114), (0.028, 0.42, 0.008), M_TRIM)
 for sgn in (-1.0, 1.0):
@@ -301,7 +301,7 @@ for i, (bx, by, bz) in enumerate(beacon_locs):
     hc = bpy.context.active_object; hc.name = f"BeaconCore_{i}"; bpy.ops.object.shade_smooth(); hc.data.materials.append(M_HOT)
 
 # 7b. Partial Cylindrical Silo Frame (coherent with tall Drop Armory silo; zero holograms!)
-silo_cx, silo_cy = -0.448, 0.112
+silo_cx, silo_cy = -0.520, 0.052
 silo_r = 0.172
 for rib_i, rz in enumerate((0.32, 0.54, 0.76)):
     segs_arc = 10
