@@ -1,8 +1,10 @@
-
 import bpy, bmesh, math, os
 import numpy as np
 from mathutils import Vector, Euler, Matrix
 from pathlib import Path
+
+SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "vanguard_valkyrie.glb")
+OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "vanguard_valkyrie_wreck.glb")
 
 def smoothstep(e0, e1, x):
     t = max(0.0, min(1.0, (x - e0) / (e1 - e0 + 1e-8)))
@@ -34,7 +36,7 @@ def regrade_image(img, scale_rgb=(1.0,1.0,1.0), sat=1.0, gamma=1.0, noise_char=0
         n = (0.45 * np.sin(u * 3.0 + seed) * np.cos(v * 3.0 - seed * 0.7)
            + 0.35 * np.sin(u * 8.0 - v * 6.0 + seed * 1.3)
            + 0.20 * np.cos(u * 15.0 + v * 13.0 - seed * 2.1))
-        char = np.clip(1.0 - noise_char * (0.5 + 0.5 * n), 0.18, 1.0)
+        char = np.clip(1.0 - noise_char * (0.5 + 0.5 * n), 0.30, 1.0)
         rgb *= char[:, :, None]
     arr[:, :, :3] = np.clip(rgb, 0.0, 1.0)
     img.pixels.foreach_set(arr.ravel())
@@ -52,130 +54,59 @@ def make_mat(name, base_color, metallic=0.2, roughness=0.5, emission=None, emiss
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return mat
 
-def make_ichor_mat(name, core_rgb=(0.06, 0.025, 0.09), vein_rgb=(0.03, 0.16, 0.18), peak_alpha=0.52, seed=11):
-    res = 256
-    img = bpy.data.images.new(name + "_tex", width=res, height=res, alpha=True)
-    yy, xx = np.mgrid[0:res, 0:res].astype(np.float32)
-    u = (xx / (res - 1.0)) * 2.0 - 1.0
-    v = (yy / (res - 1.0)) * 2.0 - 1.0
-    ang = np.arctan2(v, u)
-    r = np.sqrt(u * u + v * v)
-    wob = (0.14 * np.sin(ang * 3.0 + seed)
-         + 0.10 * np.cos(ang * 5.0 - seed * 0.6)
-         + 0.06 * np.sin(ang * 7.0 + seed * 1.4))
-    rw = r / np.maximum(0.45, 0.85 + wob)
-    t = np.clip((0.96 - rw) / 0.58, 0.0, 1.0)
-    alpha = (t * t * (3.0 - 2.0 * t)) * peak_alpha
-    # Subtle organic vein modulation
-    vn = 0.5 + 0.5 * np.sin(u * 9.0 + np.cos(v * 7.0 + seed)) * np.cos(v * 8.0 - u * 5.0)
-    arr = np.zeros((res, res, 4), dtype=np.float32)
-    for c in range(3):
-        arr[:, :, c] = core_rgb[c] * (1.0 - 0.45 * vn) + vein_rgb[c] * (0.45 * vn)
-    arr[:, :, 3] = np.clip(alpha, 0.0, 1.0)
-    img.pixels.foreach_set(arr.ravel())
-    img.pack()
-
-    mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    mat.blend_method = 'BLEND'
-    nt = mat.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    bsdf.inputs["Metallic"].default_value = 0.04
-    bsdf.inputs["Roughness"].default_value = 0.28
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = img
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
-    return mat
-
-def add_ichor_puddle(name, cx, cy, rx, ry, mat, z=0.005, yaw=0.0):
-    bm = bmesh.new()
-    segs = 20
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    center = bm.verts.new((0.0, 0.0, 0.0))
-    ring = []
-    for i in range(segs):
-        a = 2.0 * math.pi * i / segs
-        ring.append(bm.verts.new((math.cos(a) * rx, math.sin(a) * ry, 0.0)))
-    for i in range(segs):
-        f = bm.faces.new((center, ring[i], ring[(i + 1) % segs]))
-        for loop in f.loops:
-            co = loop.vert.co
-            loop[uv_layer].uv = (0.5 + co.x / (2.0 * rx), 0.5 + co.y / (2.0 * ry))
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new(name, me)
-    bpy.context.collection.objects.link(o)
-    o.location = (cx, cy, z)
-    o.rotation_euler = (0.0, 0.0, yaw)
-    o.data.materials.append(mat)
-    return o
-
 def freeze_and_strip_rigs():
     bpy.context.view_layer.update()
-    for o in list(bpy.data.objects):
-        if o.type == 'MESH':
-            for mod in list(o.modifiers):
-                if mod.type == 'ARMATURE':
-                    o.modifiers.remove(mod)
-            mw = o.matrix_world.copy()
-            o.parent = None
-            o.data.transform(mw)
-            o.matrix_world = Matrix.Identity(4)
-            o.vertex_groups.clear()
-    for o in list(bpy.data.objects):
-        if o.type in ('ARMATURE', 'EMPTY', 'LIGHT', 'CAMERA'):
-            bpy.data.objects.remove(o, do_unlink=True)
-    for act in list(bpy.data.actions):
-        bpy.data.actions.remove(act)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for obj in list(bpy.data.objects):
+        if obj.type == 'MESH':
+            eval_obj = obj.evaluated_get(depsgraph)
+            new_me = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=depsgraph)
+            mw = obj.matrix_world.copy()
+            obj.modifiers.clear()
+            obj.vertex_groups.clear()
+            obj.parent = None
+            obj.data = new_me
+            obj.data.transform(mw)
+            obj.matrix_world = Matrix.Identity(4)
+            obj.data.update()
+    for obj in list(bpy.data.objects):
+        if obj.type != 'MESH':
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for arm in list(bpy.data.armatures): bpy.data.armatures.remove(arm)
+    for act in list(bpy.data.actions): bpy.data.actions.remove(act)
 
-def strip_loose_verts(o):
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    loose = [v for v in bm.verts if len(v.link_faces) == 0]
-    if loose:
-        bmesh.ops.delete(bm, geom=loose, context='VERTS')
-        bm.to_mesh(o.data)
-    bm.free()
-    o.data.update()
-
-def bake_and_ground(center_xy=False):
+def bake_and_ground(center_xy=True):
     bpy.context.view_layer.update()
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     for o in meshes:
         mw = o.matrix_world.copy()
-        if mw != Matrix.Identity(4):
-            o.parent = None
-            o.data.transform(mw)
-            o.matrix_world = Matrix.Identity(4)
-    for o in meshes:
-        strip_loose_verts(o)
-    meshes = [o for o in meshes if len(o.data.polygons) > 0]
-    all_pts = [v.co for o in meshes for v in o.data.vertices]
-    min_x = min(p.x for p in all_pts); max_x = max(p.x for p in all_pts)
-    min_y = min(p.y for p in all_pts); max_y = max(p.y for p in all_pts)
-    min_z = min(p.z for p in all_pts); max_z = max(p.z for p in all_pts)
-    dx = -(min_x + max_x) * 0.5 if center_xy else 0.0
-    dy = -(min_y + max_y) * 0.5 if center_xy else 0.0
-    dz = -min_z
-    for o in meshes:
-        for v in o.data.vertices:
-            v.co.x += dx
-            v.co.y += dy
-            v.co.z += dz
-            if v.co.z < 0.0:
-                v.co.z = 0.0
+        o.parent = None
+        o.data.transform(mw)
+        o.matrix_world = Matrix.Identity(4)
         o.data.update()
-    return Vector((min_x + dx, min_y + dy, 0.0)), Vector((max_x + dx, max_y + dy, max_z + dz))
+    all_v = [v.co for o in meshes for v in o.data.vertices]
+    mins = Vector((min(p.x for p in all_v), min(p.y for p in all_v), min(p.z for p in all_v)))
+    maxs = Vector((max(p.x for p in all_v), max(p.y for p in all_v), max(p.z for p in all_v)))
+    dx = -(mins.x + maxs.x) * 0.5 if center_xy else 0.0
+    dy = -(mins.y + maxs.y) * 0.5 if center_xy else 0.0
+    dz = -mins.z
+    T = Matrix.Translation((dx, dy, dz))
+    for o in meshes:
+        o.data.transform(T)
+        o.data.update()
+    return mins, maxs
 
 def decimate_to_budget(max_tris=13500):
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     total = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
     if total <= max_tris:
         return total
-    # Only decimate heavy meshes (>500 tris) so low-poly puddles/debris stay intact
-    heavy = [o for o in meshes if sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) > 500]
-    light_tris = total - sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in heavy)
+    light_tris = 0
+    heavy = []
+    for o in meshes:
+        t = sum(max(0, len(p.vertices) - 2) for p in o.data.polygons)
+        if t < 600: light_tris += t
+        else: heavy.append(o)
     heavy_tris = max(1, total - light_tris)
     ratio = max(0.05, min(0.99, (max_tris - light_tris) / float(heavy_tris) * 0.96))
     for o in heavy:
@@ -186,9 +117,6 @@ def decimate_to_budget(max_tris=13500):
         mod.ratio = ratio
         bpy.ops.object.modifier_apply(modifier=mod.name)
     return sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
-
-SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "vanguard_valkyrie.glb")
-OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "vanguard_valkyrie_wreck.glb")
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -202,76 +130,105 @@ def main():
     for img in bpy.data.images:
         n = img.name.lower()
         if "emissive" in n:
-            regrade_image(img, scale_rgb=(0.85, 0.55, 0.18), sat=1.05, gamma=1.10, noise_char=0.12, max_res=768, seed=61)
+            regrade_image(img, scale_rgb=(0.95, 0.58, 0.16), sat=1.08, gamma=1.02, noise_char=0.10, max_res=768, seed=61)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.80, 0.80, 0.79), sat=0.86, gamma=1.08, noise_char=0.30, max_res=768, seed=63)
+            # Bright weathered white-grey mech armor matching concept plate!
+            regrade_image(img, scale_rgb=(0.74, 0.73, 0.71), sat=0.84, gamma=1.08, noise_char=0.22, max_res=768, seed=63)
         elif "orm" in n or "rough" in n:
-            regrade_image(img, scale_rgb=(1.0, 1.12, 0.88), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=65)
+            regrade_image(img, scale_rgb=(1.0, 1.05, 0.92), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=65)
         else:
             regrade_image(img, max_res=768)
 
-    # Compact kneeling/squatting mech pose with dorsal fins trimmed to match concept proportions
+    # Structural kneeling/squatting pose using exact rig joint pivots:
+    # Pelvis=(-0.02,0,0.78), Thigh=(-0.02,±0.26,0.78), Shin=(0.07,±0.27,0.50), UpperArm=(-0.06,±0.40,1.20)
     for o in meshes:
         for v in o.data.vertices:
             p = v.co.copy()
-            # Slightly compact tall dorsal fin tips (Z > 1.32) to match concept fin height
-            if p.z > 1.28:
-                p.z = 1.28 + (p.z - 1.28) * 0.60
-            # Slightly tuck long shoulder autocannon tips (X > 0.38, Z > 0.95) to match concept silhouette
-            if p.x > 0.38 and p.z > 0.95:
-                p.x = 0.38 + (p.x - 0.38) * 0.72
-            # Squat legs cleanly
-            if p.z < 0.82:
-                if p.z > 0.14:
-                    t = (p.z - 0.14) / (0.82 - 0.14)
+            # 1) Compact dorsal fin tips slightly (Z > 1.30) and shorten long autocannon barrels (X > 0.26, Z > 0.96)
+            if p.z > 1.30:
+                p.z = 1.30 + (p.z - 1.30) * 0.68
+            if p.x > 0.26 and p.z > 0.96:
+                p.x = 0.26 + (p.x - 0.26) * 0.48
+            # 2) Deep kneeling/squatting legs (Z < 0.80): push knees wide forward-outward, compress height deeply!
+            if p.z < 0.80:
+                side = 1.0 if p.y >= 0.0 else -1.0
+                if p.z > 0.12:
+                    t = (p.z - 0.12) / (0.80 - 0.12)
                     knee_bump = math.sin(t * math.pi)
-                    p.x += 0.15 * knee_bump
-                    p.z = 0.14 + (p.z - 0.14) * 0.56
+                    p.x += 0.24 * knee_bump
+                    p.y += side * 0.10 * knee_bump
+                    p.z = 0.12 + (p.z - 0.12) * 0.46
+                else:
+                    # Keep feet planted wide and slightly forward
+                    p.x += 0.06
+                    p.y += side * 0.05
             else:
-                p.z -= 0.30
-                piv = Vector((0.0, 0.0, 0.54))
-                # Limp arms hanging down beside knees
-                if abs(p.y) > 0.34 and p.z < 0.94:
-                    wa = smoothstep(0.34, 0.44, abs(p.y)) * smoothstep(0.94, 0.76, p.z)
+                # 3) Drop torso deeply into squat (-0.37 Z) and tilt forward +13 deg
+                p.z -= 0.37
+                # Hang arms limply down beside splayed knees
+                if abs(p.y) > 0.34 and p.z < 0.88:
+                    wa = smoothstep(0.34, 0.44, abs(p.y)) * smoothstep(0.88, 0.68, p.z)
                     side = 1.0 if p.y > 0 else -1.0
-                    apiv = Vector((0.02, side * 0.40, 0.86))
-                    Ra = Euler((math.radians(-6.0 * side) * wa, math.radians(10.0) * wa, 0.0), 'XYZ').to_matrix()
+                    apiv = Vector((-0.06, side * 0.40, 0.82))
+                    Ra = Euler((math.radians(-10.0 * side) * wa, math.radians(14.0) * wa, 0.0), 'XYZ').to_matrix()
                     p = apiv + Ra @ (p - apiv)
-                    p.z -= 0.12 * wa
-                R_slump = Euler((0.0, math.radians(10.0), 0.0), 'XYZ').to_matrix()
+                    p.z -= 0.14 * wa
+                piv = Vector((-0.02, 0.0, 0.46))
+                R_slump = Euler((0.0, math.radians(13.0), 0.0), 'XYZ').to_matrix()
                 p = piv + R_slump @ (p - piv)
             v.co = p
         o.data.update()
 
     bake_and_ground(True)
 
-    mat_plate = make_mat("ValkDebrisPlate", (0.50, 0.50, 0.48), metallic=0.28, roughness=0.62)
-    mat_dark  = make_mat("ValkDebrisDark", (0.14, 0.15, 0.16), metallic=0.55, roughness=0.55)
-    mat_ember = make_mat("ValkEmber", (1.0, 0.48, 0.10), metallic=0.0, roughness=0.22, emission=(1.0, 0.48, 0.10), emission_strength=2.2)
+    mat_plate = make_mat("ValkDebrisPlate", (0.32, 0.32, 0.31), metallic=0.28, roughness=0.62)
+    mat_ember = make_mat("ValkEmber", (1.0, 0.48, 0.10), metallic=0.0, roughness=0.22, emission=(1.0, 0.48, 0.10), emission_strength=2.0)
 
-    for i, (loc, dim, mat) in enumerate([
-        ((0.40, 0.24, 0.014), (0.13, 0.08, 0.022), mat_plate),
-        ((0.36, -0.30, 0.012), (0.10, 0.06, 0.018), mat_dark),
-    ]):
-        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
-        for v in bm.verts:
-            v.co.x *= dim[0]; v.co.y *= dim[1]; v.co.z *= dim[2]
-        me = bpy.data.meshes.new(f"Debris_{i}"); bm.to_mesh(me); bm.free()
-        o = bpy.data.objects.new(f"Debris_{i}", me); bpy.context.collection.objects.link(o)
-        o.location = loc; o.rotation_euler = (0, 0, i * 0.8 + 0.3)
-        o.data.materials.append(mat)
-    for i, loc in enumerate([(0.30, 0.16, 0.010), (0.26, -0.20, 0.010)]):
-        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.011)
-        me = bpy.data.meshes.new(f"Spark_{i}"); bm.to_mesh(me); bm.free()
-        o = bpy.data.objects.new(f"Spark_{i}", me); bpy.context.collection.objects.link(o)
-        o.location = loc; o.data.materials.append(mat_ember)
+    # Small fallen armor plate at front-right matching concept
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x *= 0.11; v.co.y *= 0.08; v.co.z *= 0.024
+    me = bpy.data.meshes.new("Debris_0"); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new("Debris_0", me); bpy.context.collection.objects.link(o)
+    o.location = (0.36, 0.24, 0.012); o.rotation_euler = (0, 0, 0.4); o.data.materials.append(mat_plate)
+
+    pass
 
     bake_and_ground(False)
     tris = decimate_to_budget(13500)
     bake_and_ground(False)
+    # Ensure Spark/Debris sit strictly >= 0 and lowest vertex is exactly 0.0
+    for o in [x for x in bpy.data.objects if x.type == "MESH"]:
+        o.data.transform(o.matrix_world)
+        o.matrix_world = Matrix.Identity(4)
+        o.data.update()
+    _ms = [o for o in bpy.data.objects if o.type == "MESH"]
+    _mz = min(o.data.vertices[vi].co.z for o in _ms for p in o.data.polygons for vi in p.vertices)
+    print("VALK_PRE_MZ:", _mz, [(o.name, round(min(v.co.z for v in o.data.vertices), 5)) for o in _ms])
+    for o in _ms:
+        for v in o.data.vertices: v.co.z -= _mz
+        o.data.update()
+    bpy.context.view_layer.update()
+    _ms = [o for o in bpy.data.objects if o.type == "MESH"]
+    for o in _ms:
+        mw = o.matrix_world.copy(); o.parent = None; o.data.transform(mw); o.matrix_world = Matrix.Identity(4); o.data.update()
+    _mz = min(v.co.z for o in _ms for v in o.data.vertices)
+    for o in _ms:
+        for v in o.data.vertices: v.co.z -= _mz
+        o.data.update()
+    for o in [x for x in bpy.data.objects if x.type == "MESH"]:
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        loose = [v for v in bm.verts if not v.link_faces]
+        if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS')
+        bm.to_mesh(o.data); bm.free(); o.data.update()
+    _ms2 = [o for o in bpy.data.objects if o.type == "MESH"]
+    _mz2 = min(v.co.z for o in _ms2 for v in o.data.vertices)
+    for o in _ms2:
+        for v in o.data.vertices: v.co.z -= _mz2
+        o.data.update()
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT vanguard_valkyrie_wreck v2b tris={tris}")
+    print(f"BUILT vanguard_valkyrie_wreck v5c tris={tris}")
 
 if __name__ == "__main__":
     main()
