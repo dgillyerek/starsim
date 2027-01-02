@@ -191,6 +191,48 @@ SRC_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "va
 OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "vanguard_aegis_wreck.glb")
 
 
+
+def add_detached_helmet(loc, rot, mat_armor, mat_dark, mat_visor):
+    objs = []
+    # Main helmet dome
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.108)
+    for v in bm.verts:
+        v.co.x *= 1.12
+        v.co.y *= 0.96
+        v.co.z *= 0.98
+        if v.co.z < -0.04:
+            v.co.z = -0.04 + (v.co.z + 0.04) * 0.35
+    me = bpy.data.meshes.new("HelmDome"); bm.to_mesh(me); bm.free()
+    o0 = bpy.data.objects.new("HelmDome", me); bpy.context.collection.objects.link(o0)
+    o0.data.materials.append(mat_armor); objs.append(o0)
+    # Visor band
+    b2 = bmesh.new(); bmesh.ops.create_cube(b2, size=1.0)
+    for v in b2.verts:
+        v.co.x = v.co.x * 0.045 + 0.095
+        v.co.y *= 0.135
+        v.co.z = v.co.z * 0.036 + 0.005
+    m2 = bpy.data.meshes.new("HelmVisor"); b2.to_mesh(m2); b2.free()
+    o1 = bpy.data.objects.new("HelmVisor", m2); bpy.context.collection.objects.link(o1)
+    o1.data.materials.append(mat_visor); objs.append(o1)
+    # Chin guard
+    b3 = bmesh.new(); bmesh.ops.create_cube(b3, size=1.0)
+    for v in b3.verts:
+        v.co.x = v.co.x * 0.055 + 0.082
+        v.co.y *= 0.11
+        v.co.z = v.co.z * 0.038 - 0.036
+    m3 = bpy.data.meshes.new("HelmChin"); b3.to_mesh(m3); b3.free()
+    o2 = bpy.data.objects.new("HelmChin", m3); bpy.context.collection.objects.link(o2)
+    o2.data.materials.append(mat_dark); objs.append(o2)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    h = bpy.context.view_layer.objects.active
+    h.name = "AegisDetachedHelmet"
+    h.location = loc; h.rotation_euler = rot
+    return h
+
 def make_cracked_shield_mat(name):
     res = 256
     img = bpy.data.images.new(name + "_tex", width=res, height=res, alpha=False)
@@ -220,12 +262,12 @@ def make_cracked_shield_mat(name):
     tex.image = img
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
-    bsdf.inputs["Emission Strength"].default_value = 0.35
+    bsdf.inputs["Emission Strength"].default_value = 0.36
     return mat
 
 def make_cracked_shield(loc, rot):
-    mat_frame = make_mat("ShieldFrame", (0.12, 0.13, 0.16), metallic=0.60, roughness=0.52)
-    mat_armor = make_mat("ShieldArmor", (0.26, 0.26, 0.26), metallic=0.30, roughness=0.60)
+    mat_frame = make_mat("ShieldFrame", (0.09, 0.10, 0.12), metallic=0.58, roughness=0.50)
+    mat_armor = make_mat("ShieldArmor", (0.24, 0.24, 0.23), metallic=0.28, roughness=0.58)
     mat_cyan  = make_cracked_shield_mat("ShieldCyanCracked")
 
     objs = []
@@ -287,7 +329,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.45, 0.85, 1.0), sat=1.05, gamma=1.05, noise_char=0.12, max_res=768, seed=51)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.82, 0.81), sat=0.86, gamma=1.06, noise_char=0.26, max_res=768, seed=53)
+            regrade_image(img, scale_rgb=(0.72, 0.72, 0.70), sat=0.84, gamma=1.10, noise_char=0.22, max_res=768, seed=53)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.14, 0.88), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=55)
         else:
@@ -321,10 +363,11 @@ def main():
         for v in o.data.vertices:
             p = v.co.copy()
             if p.z < 0.56:
+                p.z = 0.56 - (0.56 - p.z) * 0.88
                 w = smoothstep(0.56, 0.36, p.z)
                 side = 1.0 if p.y > 0 else -1.0
                 piv = Vector((0.0, side * 0.12, 0.54))
-                Rl = Euler((math.radians(-3.0 * side) * w, math.radians(-10.0) * w, 0.0), 'XYZ').to_matrix()
+                Rl = Euler((math.radians(8.0 if side < 0 else 2.0) * w, math.radians(-14.0) * w, math.radians(-10.0 if side < 0 else -4.0) * w), 'XYZ').to_matrix()
                 p = piv + Rl @ (p - piv)
                 if p.z < 0.32:
                     ws = smoothstep(0.32, 0.12, p.z)
@@ -346,16 +389,11 @@ def main():
         o.data.update()
 
     if helmet_obj is not None:
-        pts = [v.co for v in helmet_obj.data.vertices]
-        hcx = sum(p.x for p in pts) / len(pts)
-        hcy = sum(p.y for p in pts) / len(pts)
-        hmz = min(p.z for p in pts)
-        for v in helmet_obj.data.vertices:
-            v.co.x -= hcx; v.co.y -= hcy; v.co.z -= hmz
-        helmet_obj.data.update()
-        # Upright on ground just past head/upper-right of plate!
-        helmet_obj.location = (-0.54, -0.08, 0.0)
-        helmet_obj.rotation_euler = (math.radians(6), math.radians(-4), math.radians(25))
+        bpy.data.objects.remove(helmet_obj, do_unlink=True)
+    mat_ha = make_mat("HelmArmor", (0.44, 0.44, 0.43), metallic=0.24, roughness=0.52)
+    mat_hd = make_mat("HelmDark", (0.11, 0.12, 0.14), metallic=0.45, roughness=0.55)
+    mat_hv = make_mat("HelmVisor", (0.06, 0.10, 0.14), metallic=0.65, roughness=0.28)
+    add_detached_helmet((-0.44, 0.24, 0.075), (math.radians(6), math.radians(-6), math.radians(32)), mat_ha, mat_hd, mat_hv)
 
     make_cracked_shield((-0.08, 0.29, 0.0), (0.0, 0.0, math.radians(-14)))
 
@@ -364,7 +402,7 @@ def main():
     bake_and_ground(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT vanguard_aegis_wreck v2c tris={tris}")
+    print(f"BUILT vanguard_aegis_wreck v5b tris={tris}")
 
 if __name__ == "__main__":
     main()

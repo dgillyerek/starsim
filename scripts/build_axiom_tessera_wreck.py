@@ -190,7 +190,7 @@ def main():
                 spiv = Vector((0.0, side * 0.25, 1.02))
                 if side < 0:
                     # Right arm (lance): splay outward (-Y) and forward (+X)
-                    Ra = Euler((math.radians(-48.0)*w_arm, math.radians(-22.0)*w_arm, math.radians(-26.0)*w_arm), 'XYZ').to_matrix()
+                    Ra = Euler((math.radians(-58.0)*w_arm, math.radians(-28.0)*w_arm, math.radians(-32.0)*w_arm), 'XYZ').to_matrix()
                 else:
                     # Left arm: droop down-out toward fallen crystal cube
                     Ra = Euler((math.radians(34.0)*w_arm, math.radians(-18.0)*w_arm, math.radians(16.0)*w_arm), 'XYZ').to_matrix()
@@ -205,7 +205,7 @@ def main():
 
     mat_dark = make_mat("TesseraFinDark", (0.14, 0.15, 0.18), metallic=0.68, roughness=0.44)
     mat_gold = make_mat("TesseraFinGold", (0.64, 0.50, 0.24), metallic=0.84, roughness=0.34)
-    mat_cyan = make_mat("TesseraCyanCore", (0.24, 0.72, 0.94), metallic=0.06, roughness=0.20, emission=(0.22, 0.74, 0.98), emission_strength=0.95)
+    mat_cyan = make_mat("TesseraCyanCore", (0.24, 0.72, 0.94), metallic=0.06, roughness=0.20, emission=(0.22, 0.74, 0.98), emission_strength=0.50)
     mat_char = make_mat("TesseraDebris", (0.11, 0.12, 0.14), metallic=0.5, roughness=0.65)
 
     # 6 wide fanned gold-trimmed cyan back fins behind upper back (matching concept crown!)
@@ -218,6 +218,7 @@ def main():
         ((bx + 0.02,  0.24, bz - 0.02), (math.radians(56),  math.radians(-50), 0), 0.40, 0.088, 0.028),
         ((bx + 0.02, -0.24, bz - 0.02), (math.radians(-56), math.radians(-50), 0), 0.40, 0.088, 0.028),
         ((bx + 0.06,  0.28, bz - 0.10), (math.radians(80),  math.radians(-55), 0), 0.34, 0.078, 0.026),
+        ((bx + 0.06, -0.28, bz - 0.10), (math.radians(-80), math.radians(-55), 0), 0.34, 0.078, 0.026),
     ]):
         add_back_fin(f"BackFin_{i}", loc, rot, l, w, t, mat_dark, mat_gold, mat_cyan)
 
@@ -248,7 +249,7 @@ def main():
     ground_and_center(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT axiom_tessera_wreck v4b tris={tris}")
+    print(f"BUILT axiom_tessera_wreck v5b tris={tris}")
 
 if __name__ == "__main__":
     main()
