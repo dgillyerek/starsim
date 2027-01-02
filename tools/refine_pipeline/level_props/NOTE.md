@@ -12,3 +12,5 @@ Grades below match the bundled R1 promotion for each asset.
 | env_cryo_bridge_and_cliff | 99 |
 | env_cryo_dish_ruin | 99 |
 | env_cryo_outpost_bunker | 99 |
+
+R4: `env_rift_bio_spire`, `env_rift_chasm_bridge`, and `env_rift_chitin_arch` stay graded 98, with locked-camera IoU 0.9561, 0.9663, and 0.9641.
