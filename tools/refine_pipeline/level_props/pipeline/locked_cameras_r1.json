@@ -1,0 +1,110 @@
+{
+  "env_rift_chitin_arch": {
+    "biome": "rift",
+    "prev_grade": 89,
+    "walkable": true,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_rift_chitin_arch.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_rift_chitin_arch/work/concept_mask_rembg.png",
+    "bg_hex": "#26292e",
+    "az": 233,
+    "el": 27,
+    "dist": 35.5,
+    "fov": 22,
+    "target": [
+      -0.2102,
+      3.35,
+      -0.5822
+    ],
+    "source": "env_rift_chitin_arch/work/cfg_final.json"
+  },
+  "env_rift_chasm_bridge": {
+    "biome": "rift",
+    "prev_grade": 90,
+    "walkable": true,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_rift_chasm_bridge.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_rift_chasm_bridge/work/concept_mask_rembg.png",
+    "bg_hex": "#24282c",
+    "az": 37.5,
+    "el": 46,
+    "dist": 43.239,
+    "fov": 22,
+    "target": [
+      0.112,
+      2.897,
+      -0.0784
+    ],
+    "source": "env_rift_chasm_bridge/work/cfg_final.json"
+  },
+  "env_rift_bio_spire": {
+    "biome": "rift",
+    "prev_grade": 91,
+    "walkable": false,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_rift_bio_spire.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_rift_bio_spire/work/concept_mask_rembg.png",
+    "bg_hex": "#212429",
+    "az": 206,
+    "el": 31,
+    "dist": 26.358,
+    "fov": 22,
+    "target": [
+      -0.1674,
+      2.8644,
+      -0.3591
+    ],
+    "source": "env_rift_bio_spire/work/cfg_final.json"
+  },
+  "env_cryo_bridge_and_cliff": {
+    "biome": "cryo",
+    "prev_grade": 90,
+    "walkable": true,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_cryo_bridge_and_cliff.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_cryo_bridge_and_cliff/work/concept_mask_rembg.png",
+    "bg_hex": "#24272c",
+    "az": 317.5,
+    "el": 40,
+    "dist": 57.644,
+    "fov": 22,
+    "target": [
+      0.3683,
+      6.3321,
+      -0.7189
+    ],
+    "source": "env_cryo_bridge_and_cliff/work/cfg_final.json"
+  },
+  "env_cryo_dish_ruin": {
+    "biome": "cryo",
+    "prev_grade": 90,
+    "walkable": false,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_cryo_dish_ruin.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_cryo_dish_ruin/work/concept_mask_rembg.png",
+    "bg_hex": "#27292f",
+    "az": 86,
+    "el": 26,
+    "dist": 32.0,
+    "fov": 22.0,
+    "target": [
+      0.0795,
+      3.431,
+      0.2925
+    ],
+    "source": "env_cryo_dish_ruin/work/cfg_final.json"
+  },
+  "env_cryo_outpost_bunker": {
+    "biome": "cryo",
+    "prev_grade": 90,
+    "walkable": false,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_cryo_outpost_bunker.jpg",
+    "concept_mask": "/workspace/starsim-99/level_props/round_r1/env_cryo_outpost_bunker/work/concept_mask_rembg.png",
+    "bg_hex": "#25292f",
+    "az": 132.0,
+    "el": 34.0,
+    "dist": 36.5,
+    "fov": 20.0,
+    "target": [
+      0.184,
+      1.9165,
+      -0.1318
+    ],
+    "source": "env_cryo_outpost_bunker/work/cfg_final.json"
+  }
+}
