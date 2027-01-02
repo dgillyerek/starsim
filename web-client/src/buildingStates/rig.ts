@@ -187,6 +187,7 @@ export function attachBuildingStateRig(
     kind,
     radius,
     model,
+    modelBaseY: model ? model.position.y : 0,
     stageModels,
     holo,
     kit: kit.group,
@@ -203,6 +204,7 @@ export function attachBuildingStateRig(
     smokes: damage.smokes,
     drips: damage.drips,
     workLights: kit.workLights,
+    dropIn: kit.dropIn,
     lastPhase: 'complete',
   };
 }
@@ -247,6 +249,150 @@ export function updateBuildingStateRig(
   rig.lastPhase = phase;
 
   const height = buildingHeight(rig.faction, rig.kind, rig.radius);
+
+  // Vanguard Orbital Drop-In animation path
+  if (rig.faction === Faction.Vanguard && rig.dropIn) {
+    const drop = rig.dropIn;
+    rig.clipPlane.constant = 1e6;
+    rig.holoClipPlane.constant = 1e6;
+
+    for (const [k, m] of Object.entries(rig.stageModels)) {
+      if (m) m.visible = !constructing && damaged && k === 'damaged';
+    }
+
+    const p = constructing ? Math.max(0, Math.min(1, constructProgress)) : 1;
+    if (constructing) {
+      rig.kit.visible = true;
+      rig.kit.scale.setScalar(1);
+
+      // Beacon lock-on (0.0 -> 0.56)
+      drop.beaconGroup.visible = p < 0.96;
+      const beamOn = p < 0.55;
+      drop.beaconBeam.visible = beamOn;
+      if (beamOn) {
+        const beamFade = p < 0.35 ? 1 : 1 - smoothstep(0.35, 0.55, p);
+        const pulse = 0.72 + Math.sin(elapsedSec * 14) * 0.28;
+        const beamMat = drop.beaconBeam.material as THREE.MeshBasicMaterial;
+        beamMat.opacity = 0.55 * beamFade * pulse;
+        const beamScale = 0.65 + beamFade * 0.45 + Math.sin(elapsedSec * 9) * 0.08;
+        drop.beaconBeam.scale.set(beamScale, 1, beamScale);
+      }
+      const ringMat = drop.beaconRing.material as THREE.MeshBasicMaterial;
+      ringMat.opacity = (p < 0.56 ? 0.82 : 0.82 * (1 - smoothstep(0.56, 0.94, p))) * (0.78 + Math.sin(elapsedSec * 8) * 0.22);
+      const ringScale = 0.94 + Math.sin(elapsedSec * 5) * 0.06;
+      drop.beaconRing.scale.setScalar(ringScale);
+      for (let i = 0; i < drop.beaconStrobes.length; i++) {
+        const strobe = drop.beaconStrobes[i];
+        const flash = Math.sin(elapsedSec * 18 + i * 1.57) > 0 ? 1 : 0.2;
+        strobe.material.opacity = flash * (1 - smoothstep(0.75, 0.96, p));
+      }
+
+      // Faint landing silhouette hologram on the ground during lock-on
+      if (rig.holo) {
+        const holoOp = (1 - smoothstep(0.18, 0.45, p)) * 0.45;
+        rig.holo.visible = holoOp > 0.02;
+        for (const mat of rig.holoMats) {
+          mat.uniforms.uTime.value = elapsedSec;
+          mat.uniforms.uOpacity.value = holoOp;
+          mat.uniforms.uReveal.value = 1;
+          mat.uniforms.uMinY.value = worldY;
+          mat.uniforms.uMaxY.value = worldY + height;
+        }
+      }
+
+      // Orbital descent (0.06 -> 0.56) with ease-out retro-braking & hydraulic settle bounce
+      const descending = p >= 0.06;
+      let dropAltitude = 0;
+      if (p < 0.56) {
+        const t = Math.max(0, Math.min(1, (p - 0.06) / 0.50));
+        const eased = 1 - Math.pow(1 - t, 3);
+        dropAltitude = (1 - eased) * 26.0;
+      } else if (p < 0.64) {
+        const bt = (p - 0.56) / 0.08;
+        dropAltitude = Math.sin(bt * Math.PI) * 0.14 * (1 - bt);
+      }
+      const retractOffset = p > 0.82 ? -smoothstep(0.82, 0.96, p) * rig.radius * 0.25 : 0;
+
+      if (rig.model) {
+        rig.model.visible = descending;
+        rig.model.position.y = rig.modelBaseY + dropAltitude;
+        rig.model.rotation.z = 0;
+      }
+      drop.descentGroup.visible = descending && p < 0.96;
+      drop.descentGroup.position.y = dropAltitude + retractOffset;
+
+      // Retro-thruster flames & burn light
+      const flamesOn = p >= 0.06 && p < 0.64;
+      const burnStrength = !flamesOn
+        ? 0
+        : p < 0.32
+          ? 0.55 + smoothstep(0.06, 0.32, p) * 0.45
+          : p < 0.56
+            ? 1.0
+            : 1 - smoothstep(0.56, 0.64, p);
+      for (let i = 0; i < drop.flames.length; i++) {
+        const fl = drop.flames[i];
+        fl.visible = flamesOn;
+        if (flamesOn) {
+          const flick = 0.82 + Math.sin(elapsedSec * 42 + i * 2.1) * 0.24;
+          fl.scale.set(0.85 + burnStrength * 0.35, burnStrength * flick, 0.85 + burnStrength * 0.35);
+          (fl.material as THREE.MeshBasicMaterial).opacity = (i % 2 === 0 ? 0.85 : 0.95) * burnStrength;
+        }
+      }
+      drop.burnLight.intensity = burnStrength * smoothstep(0.18, 0.54, p) * 2.8;
+
+      // Touchdown shockwave ring (0.56 -> 0.80)
+      const shockOn = p >= 0.56 && p < 0.80;
+      drop.shockwaveRing.visible = shockOn;
+      if (shockOn) {
+        const st = (p - 0.56) / 0.24;
+        const r = rig.radius * (0.7 + st * 1.8);
+        drop.shockwaveRing.scale.setScalar(r);
+        (drop.shockwaveRing.material as THREE.MeshBasicMaterial).opacity = (1 - st) * 0.85;
+      }
+
+      // Dust puffs (0.44 -> 0.88)
+      const dustOn = p >= 0.44 && p < 0.88;
+      for (let i = 0; i < drop.dustPuffs.length; i++) {
+        const puff = drop.dustPuffs[i];
+        puff.visible = dustOn;
+        if (dustOn) {
+          const dt = (p - 0.44) / 0.44;
+          const a = (i / drop.dustPuffs.length) * Math.PI * 2 + dt * 0.2;
+          const dist = rig.radius * (0.6 + dt * 1.3);
+          puff.position.set(Math.cos(a) * dist, rig.radius * (0.18 + dt * 0.55), Math.sin(a) * dist);
+          puff.scale.setScalar(rig.radius * (0.55 + dt * 0.65));
+          puff.material.opacity = Math.sin(dt * Math.PI) * 0.62;
+        }
+      }
+
+      // Hinged fairing petals unfold outward after touchdown (0.58 -> 0.86)
+      const unfold = smoothstep(0.58, 0.86, p);
+      for (const petal of drop.petals) {
+        petal.rotation.x = unfold * Math.PI * 0.46;
+      }
+    } else {
+      rig.kit.visible = false;
+      drop.burnLight.intensity = 0;
+      if (rig.holo) rig.holo.visible = false;
+      if (rig.model) {
+        rig.model.position.y = rig.modelBaseY;
+        rig.model.visible = !rig.stageModels.damaged || !damaged;
+        const charAmt = damaged ? Math.min(1, (1 - smoothstep(0.18, 0.72, hpRatio)) * 1.05) : 0;
+        if (rig.lastCharAmt === undefined || Math.abs(rig.lastCharAmt - charAmt) > 0.005) {
+          rig.lastCharAmt = charAmt;
+          applyChar(rig.cloned, charAmt, rig.root.position.x, worldY, rig.root.position.z, rig.radius);
+        }
+        if (damaged) {
+          for (const rec of rig.cloned) {
+            if (rec.burn) rec.burn.uBurnTime.value = elapsedSec;
+          }
+        }
+        applyBreakage(rig, hpRatio, damaged);
+        rig.model.rotation.z = damaged ? 0.03 * (1 - hpRatio) : 0;
+      }
+    }
+  } else {
   const reveal = constructing ? constructionReveal(rig.faction, constructProgress) : 1;
   const clipY = worldY + Math.max(0.02, height * reveal);
   rig.clipPlane.constant = constructing && reveal < 0.995 ? clipY : 1e6;
@@ -374,9 +520,10 @@ export function updateBuildingStateRig(
       }
     }
   }
+  }
 
   const severity = damaged ? 1 - hpRatio / 0.72 : 0;
-  rig.damageFx.visible = damaged && !stageModel;
+  rig.damageFx.visible = damaged && !rig.stageModels.damaged;
   const scorch = rig.damageFx.userData.scorch as THREE.Mesh | undefined;
   if (scorch) {
     (scorch.material as THREE.MeshBasicMaterial).opacity = damaged ? 0.45 + severity * 0.4 : 0;

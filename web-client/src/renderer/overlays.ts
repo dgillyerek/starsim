@@ -1,10 +1,22 @@
 import * as THREE from 'three';
 import {
+  BuildingKind,
+  Faction,
   LINK_STRIDE,
   ORDER_QUEUE_STRIDE,
+  UnitKind,
   ZONE_STRIDE,
   ZoneKind,
 } from '../simBridge';
+import {
+  AXIOM_CAPACITOR_BUILD_RADIUS,
+  AXIOM_HQ_BUILD_RADIUS,
+  AXIOM_PYLON_BUILD_RADIUS,
+  AXIOM_UNIT_RELAY_BUILD_RADIUS,
+  XENOVIR_HQ_BLOOM_RADIUS,
+  XENOVIR_SUPPLY_BLOOM_RADIUS,
+  XENOVIR_TENDRIL_BLOOM_RADIUS,
+} from '../ui/placementCheck';
 import type {
   RenderedBuildingInfo,
   RenderedResourceInfo,
@@ -26,6 +38,8 @@ export class OverlayManager {
   private placementGhost: THREE.Mesh | null = null;
   private lastGhostValid: boolean | null = null;
   private lastGhostFaction = -1;
+  private buildFieldRings: THREE.Mesh[] = [];
+  private buildFieldGeo = new THREE.RingGeometry(0.975, 1.0, 48);
   readonly zoneGroup = new THREE.Group();
   private zoneMeshes: THREE.Mesh[] = [];
   private zoneKinds: number[] = [];
@@ -197,8 +211,92 @@ export class OverlayManager {
     }
   }
 
+  syncBuildFieldRings(
+    buildingKind: number,
+    lastBuildings: Map<number, RenderedBuildingInfo>,
+    lastRenderedUnits: Map<number, RenderedUnitInfo>,
+  ): void {
+    const isAxiomField =
+      buildingKind === BuildingKind.ChassisCompiler ||
+      buildingKind === BuildingKind.SingularityForge ||
+      buildingKind === BuildingKind.AxiomSentinel;
+    const isXenovirField =
+      buildingKind === BuildingKind.GestationPolyp ||
+      buildingKind === BuildingKind.ChrysalisPit ||
+      buildingKind === BuildingKind.XenovirSupplyNode ||
+      buildingKind === BuildingKind.XenovirSpine;
+
+    const specs: Array<{ x: number; y: number; z: number; r: number }> = [];
+    if (isAxiomField) {
+      for (const b of lastBuildings.values()) {
+        if (b.team !== 0 || b.constructProgress < 0.999) continue;
+        let r = 0;
+        if (b.kind === BuildingKind.CommandHQ && b.faction === Faction.Axiom) {
+          r = AXIOM_HQ_BUILD_RADIUS;
+        } else if (b.kind === BuildingKind.AxiomSupplyCapacitor) {
+          r = AXIOM_CAPACITOR_BUILD_RADIUS;
+        } else if (b.kind === BuildingKind.SiphonPylon) {
+          r = AXIOM_PYLON_BUILD_RADIUS;
+        }
+        if (r > 0) specs.push({ x: b.x, y: b.y, z: b.z, r });
+      }
+      for (const u of lastRenderedUnits.values()) {
+        if (u.team !== 0) continue;
+        const isRelay =
+          (u.kind === UnitKind.Tessera && u.formMode === 1) ||
+          u.kind === UnitKind.SanctumWarden;
+        if (isRelay) specs.push({ x: u.x, y: u.y, z: u.z, r: AXIOM_UNIT_RELAY_BUILD_RADIUS });
+      }
+    } else if (isXenovirField) {
+      for (const b of lastBuildings.values()) {
+        if (b.team !== 0 || b.constructProgress < 0.999) continue;
+        let r = 0;
+        if (b.kind === BuildingKind.CommandHQ && b.faction === Faction.Xenovir) {
+          r = XENOVIR_HQ_BLOOM_RADIUS;
+        } else if (b.kind === BuildingKind.XenovirSupplyNode) {
+          r = XENOVIR_SUPPLY_BLOOM_RADIUS;
+        } else if (b.kind === BuildingKind.BloomTendril) {
+          r = XENOVIR_TENDRIL_BLOOM_RADIUS;
+        }
+        if (r > 0) specs.push({ x: b.x, y: b.y, z: b.z, r });
+      }
+    }
+
+    const color = isAxiomField ? 0x3ef0ff : 0xd06bff;
+    while (this.buildFieldRings.length < specs.length) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(this.buildFieldGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      this.overlayGroup.add(mesh);
+      this.buildFieldRings.push(mesh);
+    }
+    for (let i = 0; i < this.buildFieldRings.length; i++) {
+      const m = this.buildFieldRings[i];
+      if (i >= specs.length) {
+        m.visible = false;
+        continue;
+      }
+      const sp = specs[i];
+      m.visible = true;
+      m.position.set(sp.x, sp.z + 0.14, sp.y);
+      m.scale.setScalar(sp.r);
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(color);
+    }
+  }
+
   clearPlacementGhost(): void {
     if (this.placementGhost) this.placementGhost.visible = false;
+    for (const r of this.buildFieldRings) {
+      r.visible = false;
+    }
   }
 
   updateGroundZones(zoneData: Float32Array, zoneCount: number, elapsedSec: number): void {

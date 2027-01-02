@@ -227,33 +227,33 @@ function supplyIconSrc(faction: number): string {
 
 function supplyBuildingTip(faction: number): string {
   if (faction === Faction.Axiom) {
-    return 'Axiom Supply Capacitor — crystal capacitor that stores lattice charge and raises supply.';
+    return 'Axiom Supply Capacitor — expands Mesh-Link build field & raises supply by 8. Fabricator Drone seeds beacon, then self-compiles.';
   }
   if (faction === Faction.Xenovir) {
-    return 'Xenovir Supply Node — brood sac cluster that feeds the chorus and raises supply.';
+    return 'Xenovir Supply Node — brood sac cluster that emits permanent BioBloom & raises supply by 8. Sprouts on BioBloom (no worker needed).';
   }
-  return 'Vanguard Supply Depot — armored stores that raise supply for the coalition.';
+  return 'Vanguard Supply Depot — armored stores that raise supply by 8. Orbital Drop-In anywhere in active vision (no worker needed).';
 }
 
 function defenseBuildTip(kind: number, name: string, hotkey?: string): string {
   const key = hotkey ? ` [${hotkey}]` : '';
   if (kind === BuildingKind.VanguardBastion) {
-    return `Vanguard Bastion${key} — armored splash cannon bunker. Build from a worker or HQ.`;
+    return `Vanguard Bastion${key} — armored splash cannon bunker. Orbital Drop-In anywhere in active vision (no worker needed).`;
   }
   if (kind === BuildingKind.AxiomSentinel) {
-    return `Axiom Sentinel${key} — gold-and-obsidian beam spire. Build from a worker or HQ.`;
+    return `Axiom Sentinel${key} — gold-and-obsidian beam spire. Seeded by a Fabricator Drone inside Mesh-Link field, then self-compiles.`;
   }
   if (kind === BuildingKind.XenovirSpine) {
-    return `Xenovir Spine${key} — bio-plasma turret that slows and burns. Build from a worker or HQ.`;
+    return `Xenovir Spine${key} — bio-plasma turret that slows and burns. Sprouts directly from friendly BioBloom (no worker needed).`;
   }
   if (kind === BuildingKind.VanguardSupplyDepot) {
-    return `Vanguard Supply Depot${key} — armored stores that raise supply by 8. Build from a worker or HQ.`;
+    return `Vanguard Supply Depot${key} — armored stores that raise supply by 8. Orbital Drop-In anywhere in active vision (no worker needed).`;
   }
   if (kind === BuildingKind.AxiomSupplyCapacitor) {
-    return `Axiom Supply Capacitor${key} — crystal capacitor that stores lattice charge and raises supply by 8. Build from a worker or HQ.`;
+    return `Axiom Supply Capacitor${key} — expands Mesh-Link build field & raises supply by 8. Seeded by a Fabricator Drone anywhere, then self-compiles.`;
   }
   if (kind === BuildingKind.XenovirSupplyNode) {
-    return `Xenovir Supply Node${key} — brood sac cluster that feeds the chorus and raises supply by 8. Build from a worker or HQ.`;
+    return `Xenovir Supply Node${key} — emits permanent BioBloom & raises supply by 8. Sprouts directly from friendly BioBloom (no worker needed).`;
   }
   return `Build ${name}${key}`;
 }

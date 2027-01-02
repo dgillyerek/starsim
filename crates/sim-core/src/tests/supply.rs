@@ -31,8 +31,9 @@ fn assert_faction_can_build_supply(
     sim.economies[0].flux = 800;
     sim.economies[0].resonance = 200;
     let cap_before = sim.supply_cap(0);
+    // (-40, 12) sits within Vanguard Drop Armory sight, Axiom HQ Mesh-Link, and Xenovir HQ BioBloom.
     assert!(
-        sim.cmd_build(0, kind as u8, Fx::from_int(-40), Fx::from_int(18)),
+        sim.cmd_build(0, kind as u8, Fx::from_int(-40), Fx::from_int(12)),
         "{:?} should be buildable for its faction",
         kind
     );

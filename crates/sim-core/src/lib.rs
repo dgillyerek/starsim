@@ -611,6 +611,7 @@ impl Simulation {
             mix(b.construct_ticks_left as u64);
             mix(b.construct_total_ticks as u64);
             mix(b.builder_id.unwrap_or(0) as u64);
+            mix(b.build_seeded as u64);
             mix(b.rally_set as u64);
             mix(b.rally_x.raw() as u32 as u64);
             mix(b.rally_y.raw() as u32 as u64);

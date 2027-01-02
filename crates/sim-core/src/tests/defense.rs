@@ -52,7 +52,7 @@ fn test_faction_turrets_construct_from_workers() {
         0,
         BuildingKind::VanguardBastion as u8,
         Fx::from_int(-40),
-        Fx::from_int(18)
+        Fx::from_int(12)
     ));
     finish_latest_construction(&mut sim, BuildingKind::VanguardBastion);
     let bastion = sim
@@ -280,7 +280,7 @@ fn test_turret_destruction_releases_nav_footprint() {
         0,
         BuildingKind::VanguardBastion as u8,
         Fx::from_int(-40),
-        Fx::from_int(18)
+        Fx::from_int(12)
     ));
     finish_latest_construction(&mut sim, BuildingKind::VanguardBastion);
     let (bx, by, br) = {

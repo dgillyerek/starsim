@@ -8,6 +8,17 @@ pub const SUPPLY_MAX: i32 = 200;
 pub const CONSTRUCT_START_HP_PCT: i32 = 10;
 pub const CANCEL_BUILD_REFUND_PCT: i32 = 75;
 
+// Axiom Mesh-Link build field radii
+pub const AXIOM_HQ_BUILD_RADIUS: Fx = Fx::from_int(20);
+pub const AXIOM_CAPACITOR_BUILD_RADIUS: Fx = Fx::from_int(13);
+pub const AXIOM_PYLON_BUILD_RADIUS: Fx = Fx::from_int(10);
+pub const AXIOM_UNIT_RELAY_BUILD_RADIUS: Fx = Fx::from_int(12);
+
+// Xenovir permanent BioBloom aura radii
+pub const XENOVIR_HQ_BLOOM_RADIUS: Fx = Fx::from_int(20);
+pub const XENOVIR_SUPPLY_BLOOM_RADIUS: Fx = Fx::from_int(12);
+pub const XENOVIR_TENDRIL_BLOOM_RADIUS: Fx = Fx::from_int(8);
+
 pub const ARENA_HALF_W: Fx = Fx::from_int(60);
 pub const ARENA_HALF_H: Fx = Fx::from_int(42);
 
@@ -901,6 +912,21 @@ impl BuildingKind {
         )
     }
 
+    /// True when placement and self-compilation require a friendly Axiom Mesh-Link build field.
+    /// `AxiomSupplyCapacitor` returns `false` so Axiom can expand its field.
+    pub const fn requires_mesh_link_field(self) -> bool {
+        matches!(
+            self,
+            Self::ChassisCompiler | Self::SingularityForge | Self::AxiomSentinel
+        )
+    }
+
+    /// True when a worker (`FabricatorDrone`) must physically arrive to seed construction.
+    /// Vanguard uses Orbital Drop-In; Xenovir grows directly from BioBloom.
+    pub const fn requires_worker_seed(self) -> bool {
+        matches!(self.faction(), Some(Faction::Axiom))
+    }
+
     pub const fn faction(self) -> Option<Faction> {
         match self {
             Self::DropArmory
@@ -1210,6 +1236,10 @@ pub struct Building {
     pub construct_ticks_left: u16,
     pub construct_total_ticks: u16,
     pub builder_id: Option<u32>,
+    /// True once construction is actively unfolding/self-compiling (always true for
+    /// Vanguard drop-ins and Xenovir bloom growth; flipped true for Axiom when the
+    /// FabricatorDrone arrives to seed the beacon).
+    pub build_seeded: bool,
     pub rally_set: bool,
     pub rally_x: Fx,
     pub rally_y: Fx,
@@ -1276,6 +1306,7 @@ impl Building {
             construct_ticks_left: 0,
             construct_total_ticks: 0,
             builder_id: None,
+            build_seeded: true,
             rally_set: false,
             rally_x: x,
             rally_y: y,

@@ -623,8 +623,18 @@ export class RtsRenderer {
     this.props.clearGhost();
   }
 
-  setPlacementGhost(x: number, y: number, z: number, radius: number, valid: boolean): void {
+  setPlacementGhost(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    valid: boolean,
+    buildingKind: number | null = null,
+  ): void {
     this.overlays.setPlacementGhost(x, y, z, radius, valid);
+    if (buildingKind !== null) {
+      this.overlays.syncBuildFieldRings(buildingKind, this.lastBuildings, this.lastRenderedUnits);
+    }
   }
 
   clearPlacementGhost(): void {

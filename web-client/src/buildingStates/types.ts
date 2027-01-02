@@ -27,12 +27,26 @@ export interface ClonedMatRecord {
   burn?: BurnUniforms;
 }
 
+export interface VanguardDropInRig {
+  beaconGroup: THREE.Group;
+  beaconBeam: THREE.Mesh;
+  beaconRing: THREE.Mesh;
+  beaconStrobes: THREE.Sprite[];
+  descentGroup: THREE.Group;
+  flames: THREE.Mesh[];
+  petals: THREE.Group[];
+  shockwaveRing: THREE.Mesh;
+  dustPuffs: THREE.Sprite[];
+  burnLight: THREE.PointLight;
+}
+
 export interface BuildingStateRig {
   root: THREE.Group;
   faction: number;
   kind: number;
   radius: number;
   model: THREE.Object3D | null;
+  modelBaseY: number;
   stageModels: Partial<Record<'construct_early' | 'construct_mid' | 'damaged', THREE.Object3D>>;
   holo: THREE.Object3D | null;
   kit: THREE.Group;
@@ -49,6 +63,7 @@ export interface BuildingStateRig {
   smokes: THREE.Sprite[];
   drips: THREE.Mesh[];
   workLights: THREE.PointLight[];
+  dropIn?: VanguardDropInRig;
   lastPhase: BuildingStatePhase;
   lastCharAmt?: number;
   lastBreakTier?: number;

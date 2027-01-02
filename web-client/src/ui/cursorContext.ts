@@ -1,10 +1,24 @@
 import {
+  BuildingKind,
+  Faction,
+  UnitKind,
+  ZoneKind,
   isHarvesterKind,
   isProductionBuilding,
 } from '../simBridge';
 import type { RtsRenderer } from '../renderer/RtsRenderer';
 import type { GameCursorKind } from './cursors';
-import { isCliffBlocked } from './placementCheck';
+import {
+  AXIOM_CAPACITOR_BUILD_RADIUS,
+  AXIOM_HQ_BUILD_RADIUS,
+  AXIOM_PYLON_BUILD_RADIUS,
+  AXIOM_UNIT_RELAY_BUILD_RADIUS,
+  XENOVIR_HQ_BLOOM_RADIUS,
+  XENOVIR_SUPPLY_BLOOM_RADIUS,
+  XENOVIR_TENDRIL_BLOOM_RADIUS,
+  isCliffBlocked,
+  unitSightRadius,
+} from './placementCheck';
 
 export interface CursorHoverState {
   placingBuildingKind: number | null;
@@ -63,6 +77,8 @@ export function sampleHoverState(
         world.y,
         opts.placementRadius,
         opts.terrainHeight,
+        0,
+        opts.placingBuildingKind,
       );
     }
   } else if (opts.placingBuildingKind !== null) {
@@ -103,6 +119,7 @@ export function isPlacementValid(
   radius: number,
   terrainHeight: (x: number, y: number) => number,
   team = 0,
+  buildingKind: number | null = null,
 ): boolean {
   if (isCliffBlocked(x, y)) return false;
   if (terrainHeight(x, y) < -1.4) return false;
@@ -124,6 +141,94 @@ export function isPlacementValid(
     const minD = radius + u.radius;
     if (Math.hypot(u.x - x, u.y - y) <= minD && (u.team !== team || u.onHold)) return false;
   }
+  if (buildingKind !== null) {
+    return isFactionPlacementAllowed(renderer, buildingKind, x, y, team);
+  }
+  return true;
+}
+
+function isFactionPlacementAllowed(
+  renderer: RtsRenderer,
+  buildingKind: number,
+  x: number,
+  y: number,
+  team: number,
+): boolean {
+  // Vanguard: Orbital Drop-In anywhere in active vision
+  if (
+    buildingKind === BuildingKind.DropArmory ||
+    buildingKind === BuildingKind.StriderGantry ||
+    buildingKind === BuildingKind.VanguardSupplyDepot ||
+    buildingKind === BuildingKind.VanguardBastion
+  ) {
+    for (const u of renderer.lastRenderedUnits.values()) {
+      if (u.team !== team) continue;
+      if (Math.hypot(u.x - x, u.y - y) <= unitSightRadius(u.kind)) return true;
+    }
+    for (const b of renderer.lastBuildings.values()) {
+      if (b.team !== team) continue;
+      if (Math.hypot(b.x - x, b.y - y) <= b.radius + 9) return true;
+    }
+    return false;
+  }
+
+  // Axiom: Non-capacitor structures require friendly Mesh-Link build field
+  if (
+    buildingKind === BuildingKind.ChassisCompiler ||
+    buildingKind === BuildingKind.SingularityForge ||
+    buildingKind === BuildingKind.AxiomSentinel
+  ) {
+    for (const b of renderer.lastBuildings.values()) {
+      if (b.team !== team || b.constructProgress < 0.999) continue;
+      let fieldR = 0;
+      if (b.kind === BuildingKind.CommandHQ && b.faction === Faction.Axiom) {
+        fieldR = AXIOM_HQ_BUILD_RADIUS;
+      } else if (b.kind === BuildingKind.AxiomSupplyCapacitor) {
+        fieldR = AXIOM_CAPACITOR_BUILD_RADIUS;
+      } else if (b.kind === BuildingKind.SiphonPylon) {
+        fieldR = AXIOM_PYLON_BUILD_RADIUS;
+      }
+      if (fieldR > 0 && Math.hypot(b.x - x, b.y - y) <= fieldR) return true;
+    }
+    for (const u of renderer.lastRenderedUnits.values()) {
+      if (u.team !== team) continue;
+      const isRelay =
+        (u.kind === UnitKind.Tessera && u.formMode === 1) ||
+        u.kind === UnitKind.SanctumWarden;
+      if (isRelay && Math.hypot(u.x - x, u.y - y) <= AXIOM_UNIT_RELAY_BUILD_RADIUS) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Xenovir: All structures must be placed on active friendly BioBloom
+  if (
+    buildingKind === BuildingKind.GestationPolyp ||
+    buildingKind === BuildingKind.ChrysalisPit ||
+    buildingKind === BuildingKind.XenovirSupplyNode ||
+    buildingKind === BuildingKind.XenovirSpine
+  ) {
+    for (const b of renderer.lastBuildings.values()) {
+      if (b.team !== team || b.constructProgress < 0.999) continue;
+      let bloomR = 0;
+      if (b.kind === BuildingKind.CommandHQ && b.faction === Faction.Xenovir) {
+        bloomR = XENOVIR_HQ_BLOOM_RADIUS;
+      } else if (b.kind === BuildingKind.XenovirSupplyNode) {
+        bloomR = XENOVIR_SUPPLY_BLOOM_RADIUS;
+      } else if (b.kind === BuildingKind.BloomTendril) {
+        bloomR = XENOVIR_TENDRIL_BLOOM_RADIUS;
+      }
+      if (bloomR > 0 && Math.hypot(b.x - x, b.y - y) <= bloomR) return true;
+    }
+    for (const z of renderer.lastZones) {
+      if (z.kind === ZoneKind.BioBloom && z.team === team && Math.hypot(z.x - x, z.y - y) <= z.radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   return true;
 }
 

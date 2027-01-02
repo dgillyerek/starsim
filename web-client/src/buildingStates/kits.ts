@@ -14,6 +14,7 @@ import {
   stdMat,
 } from './shared';
 import { createGrowthPulseShader } from './shaders';
+import type { VanguardDropInRig } from './types';
 
 export interface FactionKit {
   group: THREE.Group;
@@ -22,222 +23,216 @@ export interface FactionKit {
   sparks: THREE.Sprite[];
   workLights: THREE.PointLight[];
   extras: THREE.Object3D[];
+  dropIn?: VanguardDropInRig;
 }
 
-function iBeam(h: number, mat: THREE.Material, scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const flange = 0.07 * scale;
-  const web = 0.018 * scale;
-  g.add(boxMesh(flange, h, web * 1.4, mat, 0, h * 0.5, 0));
-  g.add(boxMesh(flange, web, flange, mat, 0, web * 0.5, 0));
-  g.add(boxMesh(flange, web, flange, mat, 0, h - web * 0.5, 0));
-  return g;
-}
-
-function makeWeldArm(scale: number): THREE.Group {
-  const arm = new THREE.Group();
-  const yellow = stdMat(0xe0b024, 0.38, 0.48);
-  const dark = stdMat(0x3a4048, 0.46, 0.58);
-  const base = cylMesh(0.13 * scale, 0.16 * scale, 0.12 * scale, dark, 12);
-  base.position.y = 0.06 * scale;
-  arm.add(base);
-  const shoulder = new THREE.Group();
-  shoulder.position.y = 0.14 * scale;
-  arm.add(shoulder);
-  shoulder.add(boxMesh(0.09 * scale, 0.42 * scale, 0.09 * scale, yellow, 0, 0.21 * scale, 0));
-  const elbow = new THREE.Group();
-  elbow.position.y = 0.42 * scale;
-  shoulder.add(elbow);
-  elbow.add(boxMesh(0.07 * scale, 0.34 * scale, 0.07 * scale, yellow, 0, 0.17 * scale, 0));
-  const tip = cylMesh(0.02 * scale, 0.034 * scale, 0.1 * scale, dark, 8);
-  tip.position.y = 0.38 * scale;
-  elbow.add(tip);
-  const flash = makeSprite(getGlowTex(), 0xffd27a, 0.28 * scale, true);
-  flash.position.y = 0.44 * scale;
-  elbow.add(flash);
-  arm.userData.shoulder = shoulder;
-  arm.userData.elbow = elbow;
-  arm.userData.flash = flash;
-  arm.userData.stage = 'assembly';
-  return arm;
-}
-
-function makeCrane(scale: number): THREE.Group {
-  const crane = new THREE.Group();
-  crane.userData.stage = 'assembly';
-  const yellow = stdMat(0xe0b024, 0.36, 0.5);
-  const dark = stdMat(0x3a4048, 0.48, 0.55);
-  crane.add(boxMesh(0.1 * scale, 1.15 * scale, 0.1 * scale, yellow, 0, 0.58 * scale, 0));
-  crane.add(boxMesh(0.92 * scale, 0.07 * scale, 0.07 * scale, yellow, 0.38 * scale, 1.12 * scale, 0));
-  crane.add(boxMesh(0.18 * scale, 0.14 * scale, 0.16 * scale, dark, -0.02 * scale, 0.2 * scale, 0));
-  const cable = cylMesh(0.01 * scale, 0.01 * scale, 0.38 * scale, dark, 6);
-  cable.position.set(0.74 * scale, 0.9 * scale, 0);
-  crane.add(cable);
-  const hook = boxMesh(0.06 * scale, 0.05 * scale, 0.04 * scale, yellow, 0.74 * scale, 0.7 * scale, 0);
-  crane.add(hook);
-  return crane;
-}
-
-function makeScaffold(radius: number, height: number): THREE.Group {
-  const g = new THREE.Group();
-  g.userData.stage = 'assembly';
-  const steel = stdMat(0x9aa1aa, 0.4, 0.62);
-  const plank = stdMat(0x8a7350, 0.72, 0.1);
-  const posts = 8;
-  for (let i = 0; i < posts; i++) {
-    const a = (i / posts) * Math.PI * 2 + 0.15;
-    const x = Math.cos(a) * radius * 1.12;
-    const z = Math.sin(a) * radius * 1.12;
-    const post = cylMesh(0.022 * radius, 0.024 * radius, height, steel, 6);
-    post.position.set(x, height * 0.5, z);
-    g.add(post);
-  }
-  for (const hy of [height * 0.42, height * 0.78]) {
-    for (let i = 0; i < posts; i++) {
-      const a0 = (i / posts) * Math.PI * 2 + 0.15;
-      const a1 = ((i + 1) / posts) * Math.PI * 2 + 0.15;
-      const x0 = Math.cos(a0) * radius * 1.12;
-      const z0 = Math.sin(a0) * radius * 1.12;
-      const x1 = Math.cos(a1) * radius * 1.12;
-      const z1 = Math.sin(a1) * radius * 1.12;
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const rail = boxMesh(len, 0.02 * radius, 0.02 * radius, steel, (x0 + x1) * 0.5, hy, (z0 + z1) * 0.5);
-      rail.rotation.y = Math.atan2(z0 - z1, x1 - x0);
-      g.add(rail);
-      const deck = boxMesh(len * 0.92, 0.018 * radius, 0.12 * radius, plank, (x0 + x1) * 0.5, hy - 0.03 * radius, (z0 + z1) * 0.5);
-      deck.rotation.y = rail.rotation.y;
-      g.add(deck);
-    }
-  }
-  return g;
-}
-
-export function buildVanguardKit(kind: number, radius: number): FactionKit {
+export function buildVanguardKit(_kind: number, radius: number): FactionKit {
   const group = new THREE.Group();
-  group.name = 'vanguardBuildKit';
-  const weldArms: THREE.Group[] = [];
-  const sparks: THREE.Sprite[] = [];
-  const workLights: THREE.PointLight[] = [];
-  const extras: THREE.Object3D[] = [];
+  group.name = 'vanguardDropInKit';
 
-  const concrete = stdMat(0xb7b3aa, 0.82, 0.08);
-  const steel = stdMat(0x9aa3ad, 0.34, 0.7);
-  const darkSteel = stdMat(0x5a616a, 0.42, 0.64);
-  const panel = stdMat(0x9a968c, 0.62, 0.22);
-  const hazard = new THREE.MeshStandardMaterial({
+  // --- Grounded Landing Beacon ---
+  const beaconGroup = new THREE.Group();
+  beaconGroup.name = 'vanguardDropBeacon';
+  const hazard = new THREE.MeshBasicMaterial({
     map: getHazardTex(),
-    roughness: 0.58,
-    metalness: 0.16,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
   });
+  const hazardRing = new THREE.Mesh(new THREE.RingGeometry(radius * 0.92, radius * 1.14, 8), hazard);
+  hazardRing.rotation.x = -Math.PI / 2;
+  hazardRing.position.y = 0.06;
+  beaconGroup.add(hazardRing);
 
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.14, radius * 1.18, radius * 0.08, 8), concrete);
-  pad.position.y = radius * 0.04;
-  pad.receiveShadow = true;
-  pad.castShadow = true;
-  group.add(pad);
+  const beaconRingMat = new THREE.MeshBasicMaterial({
+    color: 0x6ad8ff,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beaconRing = new THREE.Mesh(new THREE.RingGeometry(radius * 0.62, radius * 0.72, 24), beaconRingMat);
+  beaconRing.rotation.x = -Math.PI / 2;
+  beaconRing.position.y = 0.09;
+  beaconGroup.add(beaconRing);
 
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.0, radius * 1.0, radius * 0.018, 8), panel);
-  deck.position.y = radius * 0.085;
-  deck.receiveShadow = true;
-  group.add(deck);
+  const beaconBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xffb44c,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.08, radius * 0.22, 28, 12, 1, true),
+    beaconBeamMat,
+  );
+  beaconBeam.position.y = 14;
+  beaconGroup.add(beaconBeam);
 
-  const stripe = new THREE.Mesh(new THREE.RingGeometry(radius * 0.98, radius * 1.12, 8), hazard);
-  stripe.rotation.x = -Math.PI / 2;
-  stripe.position.y = radius * 0.096;
-  group.add(stripe);
-
-  const ramp = boxMesh(radius * 0.48, radius * 0.03, radius * 0.58, panel, radius * 0.98, radius * 0.028, 0);
-  ramp.rotation.z = -0.06;
-  group.add(ramp);
-
-  const frameH = radius * (kind === BuildingKind.DropArmory ? 0.88 : kind === BuildingKind.StriderGantry ? 1.12 : 0.74);
-  const frameR = radius * 0.82;
+  const beaconStrobes: THREE.Sprite[] = [];
   for (let i = 0; i < 4; i++) {
     const sx = i < 2 ? -1 : 1;
     const sz = i % 2 === 0 ? -1 : 1;
-    const post = iBeam(frameH, steel, radius);
-    post.position.set(sx * frameR, radius * 0.09, sz * frameR);
-    group.add(post);
-    const lamp = makeSprite(getGlowTex(), 0xffb24a, radius * 0.2, true);
-    lamp.position.set(sx * radius * 1.04, radius * 0.18, sz * radius * 1.04);
-    lamp.visible = true;
-    lamp.material.opacity = 0.95;
-    group.add(lamp);
+    const strobe = makeSprite(getGlowTex(), 0xffa838, radius * 0.34, true);
+    strobe.position.set(sx * radius * 0.92, radius * 0.16, sz * radius * 0.92);
+    strobe.visible = true;
+    beaconGroup.add(strobe);
+    beaconStrobes.push(strobe);
+  }
+  group.add(beaconGroup);
+
+  // --- Descending Orbital Cradle / Heat Shield / Retro-Thrusters / Fairing Petals ---
+  const descentGroup = new THREE.Group();
+  descentGroup.name = 'vanguardDropDescent';
+
+  const darkSteel = stdMat(0x2d333b, 0.52, 0.66);
+  const ceramicWhite = stdMat(0xd6dae0, 0.44, 0.26);
+  const cobalt = stdMat(0x3162a6, 0.48, 0.34);
+
+  const shieldCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.04, radius * 1.12, radius * 0.14, 8),
+    darkSteel,
+  );
+  shieldCollar.position.y = radius * 0.07;
+  shieldCollar.castShadow = true;
+  shieldCollar.receiveShadow = true;
+  descentGroup.add(shieldCollar);
+
+  const thermalMat = new THREE.MeshBasicMaterial({
+    color: 0xff6820,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const thermalRing = new THREE.Mesh(new THREE.RingGeometry(radius * 0.72, radius * 1.04, 8), thermalMat);
+  thermalRing.rotation.x = Math.PI / 2;
+  thermalRing.position.y = 0.01;
+  descentGroup.add(thermalRing);
+
+  const flames: THREE.Mesh[] = [];
+  const flameOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff7a22,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const flameCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff0b8,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  for (let i = 0; i < 4; i++) {
+    const sx = i < 2 ? -1 : 1;
+    const sz = i % 2 === 0 ? -1 : 1;
+    const px = sx * radius * 0.86;
+    const pz = sz * radius * 0.86;
+    const bell = cylMesh(radius * 0.10, radius * 0.16, radius * 0.24, darkSteel, 10);
+    bell.position.set(px, radius * 0.12, pz);
+    descentGroup.add(bell);
+
+    const outerCone = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.20, radius * 1.35, 10, 1, true),
+      flameOuterMat,
+    );
+    outerCone.rotation.x = Math.PI;
+    outerCone.position.set(px, -radius * 0.68, pz);
+    descentGroup.add(outerCone);
+    flames.push(outerCone);
+
+    const innerCone = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.10, radius * 0.85, 8, 1, true),
+      flameCoreMat,
+    );
+    innerCone.rotation.x = Math.PI;
+    innerCone.position.set(px, -radius * 0.42, pz);
+    descentGroup.add(innerCone);
+    flames.push(innerCone);
   }
 
-  const beamY = radius * 0.09 + frameH;
-  group.add(boxMesh(frameR * 2.08, radius * 0.04, radius * 0.04, steel, 0, beamY, frameR));
-  group.add(boxMesh(frameR * 2.08, radius * 0.04, radius * 0.04, steel, 0, beamY, -frameR));
-  group.add(boxMesh(radius * 0.04, radius * 0.04, frameR * 2.08, steel, frameR, beamY, 0));
-  group.add(boxMesh(radius * 0.04, radius * 0.04, frameR * 2.08, steel, -frameR, beamY, 0));
-
-  for (const sz of [-1, 1]) {
-    const brace = boxMesh(radius * 0.028, frameH * 0.95, radius * 0.028, darkSteel, 0, radius * 0.09 + frameH * 0.5, sz * frameR);
-    brace.rotation.z = 0.7;
-    group.add(brace);
-    const brace2 = brace.clone();
-    brace2.rotation.z = -0.7;
-    group.add(brace2);
-  }
-  for (const sx of [-1, 1]) {
-    const brace = boxMesh(radius * 0.028, frameH * 0.95, radius * 0.028, darkSteel, sx * frameR, radius * 0.09 + frameH * 0.5, 0);
-    brace.rotation.x = 0.7;
-    group.add(brace);
-    const brace2 = brace.clone();
-    brace2.rotation.x = -0.7;
-    group.add(brace2);
-  }
-
-  if (kind === BuildingKind.DropArmory) {
-    const chuteH = radius * 1.22;
-    const chute = new THREE.Group();
-    chute.position.set(-radius * 0.58, radius * 0.09, 0);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const post = iBeam(chuteH, steel, radius * 0.85);
-        post.position.set(sx * radius * 0.15, 0, sz * radius * 0.15);
-        chute.add(post);
-      }
-    }
-    chute.add(boxMesh(radius * 0.38, radius * 0.04, radius * 0.38, steel, 0, chuteH, 0));
-    const xbrace = boxMesh(radius * 0.026, chuteH * 0.88, radius * 0.026, darkSteel, 0, chuteH * 0.48, radius * 0.15);
-    xbrace.rotation.x = 0.52;
-    chute.add(xbrace);
-    const xbrace2 = xbrace.clone();
-    xbrace2.rotation.x = -0.52;
-    chute.add(xbrace2);
-    group.add(chute);
-    extras.push(chute);
-  }
-
-  const scaffold = makeScaffold(radius, radius * 0.7);
-  group.add(scaffold);
-  extras.push(scaffold);
-
-  const armSpots: Array<[number, number]> = [
-    [radius * 0.98, radius * 0.58],
-    [radius * 0.98, -radius * 0.58],
-    [-radius * 0.12, radius * 1.05],
+  // 4 hinged fairing petals wrapping the descending building
+  const petals: THREE.Group[] = [];
+  const petalConfigs: Array<{ x: number; z: number; rotY: number }> = [
+    { x: 0, z: radius * 1.02, rotY: 0 },
+    { x: 0, z: -radius * 1.02, rotY: Math.PI },
+    { x: radius * 1.02, z: 0, rotY: Math.PI / 2 },
+    { x: -radius * 1.02, z: 0, rotY: -Math.PI / 2 },
   ];
-  for (const [x, z] of armSpots) {
-    const arm = makeWeldArm(radius * 1.05);
-    arm.position.set(x, 0, z);
-    arm.lookAt(0, radius * 0.45, 0);
-    group.add(arm);
-    weldArms.push(arm);
-    const spark = makeSprite(getGlowTex(), 0xffe08a, radius * 0.22, true);
-    spark.position.set(x * 0.42, radius * 0.48, z * 0.42);
-    spark.userData.stage = 'assembly';
-    group.add(spark);
-    sparks.push(spark);
+  for (const cfg of petalConfigs) {
+    const yaw = new THREE.Group();
+    yaw.position.set(cfg.x, radius * 0.12, cfg.z);
+    yaw.rotation.y = cfg.rotY;
+
+    const hinge = new THREE.Group();
+    const panel = boxMesh(radius * 0.78, radius * 0.88, radius * 0.06, ceramicWhite, 0, radius * 0.44, 0);
+    hinge.add(panel);
+    const stripe = boxMesh(radius * 0.80, radius * 0.18, radius * 0.075, cobalt, 0, radius * 0.68, 0.005);
+    hinge.add(stripe);
+    const rim = boxMesh(radius * 0.80, radius * 0.08, radius * 0.08, darkSteel, 0, radius * 0.04, 0);
+    hinge.add(rim);
+
+    yaw.add(hinge);
+    descentGroup.add(yaw);
+    petals.push(hinge);
+  }
+  group.add(descentGroup);
+
+  // --- Touchdown Shockwave Ring ---
+  const shockMat = new THREE.MeshBasicMaterial({
+    color: 0xff9b42,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const shockwaveRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 1.0, 32), shockMat);
+  shockwaveRing.rotation.x = -Math.PI / 2;
+  shockwaveRing.position.y = 0.08;
+  shockwaveRing.visible = false;
+  group.add(shockwaveRing);
+
+  // --- Touchdown Dust Puffs ---
+  const dustPuffs: THREE.Sprite[] = [];
+  for (let i = 0; i < 6; i++) {
+    const puff = makeSprite(getSmokeTex(), 0xcfa47a, radius * 0.75, false);
+    const a = (i / 6) * Math.PI * 2;
+    puff.position.set(Math.cos(a) * radius * 0.6, radius * 0.25, Math.sin(a) * radius * 0.6);
+    puff.visible = false;
+    group.add(puff);
+    dustPuffs.push(puff);
   }
 
-  const crane = makeCrane(radius * 1.15);
-  crane.position.set(-radius * 0.08, 0, -radius * 1.18);
-  group.add(crane);
-  extras.push(crane);
+  // --- Retro-Burn Point Light ---
+  const burnLight = new THREE.PointLight(0xff8c32, 0, radius * 6);
+  burnLight.position.set(0, radius * 0.8, 0);
+  group.add(burnLight);
 
-  return { group, weldArms, nanites: [], sparks, workLights, extras };
+  const dropIn: VanguardDropInRig = {
+    beaconGroup,
+    beaconBeam,
+    beaconRing,
+    beaconStrobes,
+    descentGroup,
+    flames,
+    petals,
+    shockwaveRing,
+    dustPuffs,
+    burnLight,
+  };
+
+  return { group, weldArms: [], nanites: [], sparks: [], workLights: [burnLight], extras: [], dropIn };
 }
 
 export function buildAxiomKit(kind: number, radius: number): FactionKit {

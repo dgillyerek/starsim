@@ -858,9 +858,18 @@ export class RtsInput {
     if (this.placingBuildingKind === null) return;
     const world = this.renderer.screenToGround(clientX, clientY);
     if (!world) return;
-    const radius = this.placementRadiusFor(this.placingBuildingKind);
-    const valid = isPlacementValid(this.renderer, world.x, world.y, radius, (x, y) => this.sim.getTerrainHeight(x, y));
-    this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, valid);
+    const kind = this.placingBuildingKind;
+    const radius = this.placementRadiusFor(kind);
+    const valid = isPlacementValid(
+      this.renderer,
+      world.x,
+      world.y,
+      radius,
+      (x, y) => this.sim.getTerrainHeight(x, y),
+      0,
+      kind,
+    );
+    this.renderer.setPlacementGhost(world.x, world.y, this.sim.getTerrainHeight(world.x, world.y), radius, valid, kind);
     this.refreshCursor();
   }
 
@@ -870,7 +879,17 @@ export class RtsInput {
     if (!world) return;
     const kind = this.placingBuildingKind;
     const radius = this.placementRadiusFor(kind);
-    if (!isPlacementValid(this.renderer, world.x, world.y, radius, (x, y) => this.sim.getTerrainHeight(x, y))) {
+    if (
+      !isPlacementValid(
+        this.renderer,
+        world.x,
+        world.y,
+        radius,
+        (x, y) => this.sim.getTerrainHeight(x, y),
+        0,
+        kind,
+      )
+    ) {
       this.refreshCursor();
       return;
     }

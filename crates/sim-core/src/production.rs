@@ -4,8 +4,10 @@ use crate::fixed::Fx;
 use crate::terrain::{is_cliff_blocked, terrain_height};
 use crate::types::{
     AttackPhase, Building, BuildingKind, Faction, Order, SimEvent, SimEventKind, TeamEconomy,
-    UnitKind, ARENA_HALF_H, ARENA_HALF_W, CANCEL_BUILD_REFUND_PCT, CONSTRUCT_START_HP_PCT,
-    SUPPLY_MAX, TRAIN_QUEUE_CAP,
+    UnitKind, ZoneKind, ARENA_HALF_H, ARENA_HALF_W, AXIOM_CAPACITOR_BUILD_RADIUS,
+    AXIOM_HQ_BUILD_RADIUS, AXIOM_PYLON_BUILD_RADIUS, AXIOM_UNIT_RELAY_BUILD_RADIUS,
+    CANCEL_BUILD_REFUND_PCT, CONSTRUCT_START_HP_PCT, SUPPLY_MAX, TRAIN_QUEUE_CAP,
+    XENOVIR_HQ_BLOOM_RADIUS, XENOVIR_SUPPLY_BLOOM_RADIUS, XENOVIR_TENDRIL_BLOOM_RADIUS,
 };
 use crate::Simulation;
 
@@ -37,6 +39,127 @@ fn stair_corridor_hits(
 }
 
 impl Simulation {
+    /// True if `(x, y)` is currently visible to `team` (or its allies), matching `FogOfWar`.
+    /// When fog is disabled (or on tick 0 before the first `step()`), checks live unit/building sight directly.
+    pub fn has_vision_at(&self, team: u8, x: Fx, y: Fx) -> bool {
+        if self.fog_enabled && self.tick > 0 {
+            return self.fog.is_visible_to(team, &self.map, x, y);
+        }
+        let ti = (team as usize).min(crate::fog::MAX_TEAMS - 1);
+        let team_mask = self.alliances[ti] | (1u8 << ti);
+        let (tgx, tgy) = self.map.world_to_cell(x, y);
+        let target_cliff = self.map.cells[self.map.idx(tgx as usize, tgy as usize)].cliff_level;
+
+        for u in &self.units {
+            if !u.alive {
+                continue;
+            }
+            let ut = (u.team as usize).min(crate::fog::MAX_TEAMS - 1);
+            if (team_mask & (1u8 << ut)) == 0 {
+                continue;
+            }
+            let sight = u.kind.stats().aggro_range.add(Fx::from_int(3));
+            if !Fx::within_dist(u.x.sub(x), u.y.sub(y), sight) {
+                continue;
+            }
+            let (ogx, ogy) = self.map.world_to_cell(u.x, u.y);
+            let obs_cliff = self.map.cells[self.map.idx(ogx as usize, ogy as usize)].cliff_level;
+            if target_cliff > obs_cliff && !Fx::within_dist(u.x.sub(x), u.y.sub(y), Fx::from_int(2))
+            {
+                continue;
+            }
+            return true;
+        }
+        for b in &self.buildings {
+            if !b.alive {
+                continue;
+            }
+            let bt = (b.team as usize).min(crate::fog::MAX_TEAMS - 1);
+            if (team_mask & (1u8 << bt)) == 0 {
+                continue;
+            }
+            let sight = b.radius.add(Fx::from_int(9));
+            if !Fx::within_dist(b.x.sub(x), b.y.sub(y), sight) {
+                continue;
+            }
+            let (ogx, ogy) = self.map.world_to_cell(b.x, b.y);
+            let obs_cliff = self.map.cells[self.map.idx(ogx as usize, ogy as usize)].cliff_level;
+            if target_cliff > obs_cliff && !Fx::within_dist(b.x.sub(x), b.y.sub(y), Fx::from_int(2))
+            {
+                continue;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// True if `(x, y)` lies inside a friendly Axiom Mesh-Link build field.
+    pub fn has_axiom_mesh_field_at(&self, team: u8, x: Fx, y: Fx) -> bool {
+        for b in &self.buildings {
+            if !b.is_operational() || b.team != team {
+                continue;
+            }
+            let radius = match b.kind {
+                BuildingKind::CommandHQ if b.faction == Faction::Axiom => AXIOM_HQ_BUILD_RADIUS,
+                BuildingKind::AxiomSupplyCapacitor => AXIOM_CAPACITOR_BUILD_RADIUS,
+                BuildingKind::SiphonPylon => AXIOM_PYLON_BUILD_RADIUS,
+                _ => continue,
+            };
+            if Fx::within_dist(b.x.sub(x), b.y.sub(y), radius) {
+                return true;
+            }
+        }
+        for u in &self.units {
+            if !u.alive || u.team != team {
+                continue;
+            }
+            let is_relay = (u.kind == UnitKind::Tessera && u.form_mode == 1)
+                || u.kind == UnitKind::SanctumWarden;
+            if is_relay && Fx::within_dist(u.x.sub(x), u.y.sub(y), AXIOM_UNIT_RELAY_BUILD_RADIUS) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// True if `(x, y)` is covered by active friendly Xenovir BioBloom.
+    pub fn has_xenovir_biobloom_at(&self, team: u8, x: Fx, y: Fx) -> bool {
+        for b in &self.buildings {
+            if !b.is_operational() || b.team != team {
+                continue;
+            }
+            let radius = match b.kind {
+                BuildingKind::CommandHQ if b.faction == Faction::Xenovir => XENOVIR_HQ_BLOOM_RADIUS,
+                BuildingKind::XenovirSupplyNode => XENOVIR_SUPPLY_BLOOM_RADIUS,
+                BuildingKind::BloomTendril => XENOVIR_TENDRIL_BLOOM_RADIUS,
+                _ => continue,
+            };
+            if Fx::within_dist(b.x.sub(x), b.y.sub(y), radius) {
+                return true;
+            }
+        }
+        for z in &self.zones {
+            if z.kind == ZoneKind::BioBloom
+                && z.team == team
+                && Fx::within_dist(z.x.sub(x), z.y.sub(y), z.radius)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Checks each faction's unique placement authority rule.
+    pub fn faction_placement_allowed(&self, team: u8, kind: BuildingKind, x: Fx, y: Fx) -> bool {
+        match self.team_faction(team) {
+            Faction::Vanguard => self.has_vision_at(team, x, y),
+            Faction::Axiom => {
+                !kind.requires_mesh_link_field() || self.has_axiom_mesh_field_at(team, x, y)
+            }
+            Faction::Xenovir => self.has_xenovir_biobloom_at(team, x, y),
+        }
+    }
+
     pub(crate) fn step_construction(&mut self) {
         let b_len = self.buildings.len();
         for bi in 0..b_len {
@@ -45,32 +168,63 @@ impl Simulation {
             }
             let bid = self.buildings[bi].id;
             let team = self.buildings[bi].team;
+            let kind = self.buildings[bi].kind;
             let bx = self.buildings[bi].x;
             let by = self.buildings[bi].y;
             let br = self.buildings[bi].radius;
 
-            let builder_ok = self.buildings[bi].builder_id.and_then(|uid| {
-                find_unit_idx_by_id(&self.units, uid).filter(|&ui| {
-                    let u = &self.units[ui];
-                    u.alive
-                        && u.team == team
-                        && (matches!(u.order, Order::Build { building_id } if building_id == bid)
-                            || (u.exiting_building_id == Some(bid)
-                                && matches!(u.pending_exit_order, Order::Build { building_id } if building_id == bid)))
-                })
-            });
-            if builder_ok.is_none() {
+            // Phase 1: Axiom sites require a FabricatorDrone to arrive and seed the beacon.
+            if !self.buildings[bi].build_seeded {
+                let builder_ok = self.buildings[bi].builder_id.and_then(|uid| {
+                    find_unit_idx_by_id(&self.units, uid).filter(|&ui| {
+                        let u = &self.units[ui];
+                        u.alive
+                            && u.team == team
+                            && (matches!(u.order, Order::Build { building_id } if building_id == bid)
+                                || (u.exiting_building_id == Some(bid)
+                                    && matches!(u.pending_exit_order, Order::Build { building_id } if building_id == bid)))
+                    })
+                });
+                if builder_ok.is_none() {
+                    self.buildings[bi].builder_id = None;
+                    continue;
+                }
+                let ui = builder_ok.unwrap();
+                if self.units[ui].exiting_building_id == Some(bid) {
+                    continue;
+                }
+                let ur = self.units[ui].kind.stats().radius;
+                let arrive = br.add(ur).add(Fx::from_ratio(55, 100));
+                if !Fx::within_dist(self.units[ui].x.sub(bx), self.units[ui].y.sub(by), arrive) {
+                    continue;
+                }
+                // Drone arrived: seed beacon and release immediately to self-compile.
+                self.buildings[bi].build_seeded = true;
                 self.buildings[bi].builder_id = None;
-                continue;
+                self.units[ui].order = Order::Idle;
+                if !self.units[ui].order_queue.is_empty() {
+                    let next = self.units[ui].order_queue.remove(0);
+                    self.apply_order(ui, next);
+                }
             }
-            let ui = builder_ok.unwrap();
-            if self.units[ui].exiting_building_id == Some(bid) {
-                continue;
-            }
-            let ur = self.units[ui].kind.stats().radius;
-            let arrive = br.add(ur).add(Fx::from_ratio(55, 100));
-            if !Fx::within_dist(self.units[ui].x.sub(bx), self.units[ui].y.sub(by), arrive) {
-                continue;
+
+            // Phase 2: Self-construction sustain check per faction.
+            match self.buildings[bi].faction {
+                Faction::Vanguard => {
+                    // Orbital drop-pod unfolds automatically once called down.
+                }
+                Faction::Axiom => {
+                    if kind.requires_mesh_link_field()
+                        && !self.has_axiom_mesh_field_at(team, bx, by)
+                    {
+                        continue;
+                    }
+                }
+                Faction::Xenovir => {
+                    if !self.has_xenovir_biobloom_at(team, bx, by) {
+                        continue;
+                    }
+                }
             }
 
             if self.buildings[bi].construct_ticks_left > 0 {
@@ -91,11 +245,6 @@ impl Simulation {
                 }
                 self.buildings[bi].shield = self.buildings[bi].max_shield;
                 self.buildings[bi].builder_id = None;
-                self.units[ui].order = Order::Idle;
-                if !self.units[ui].order_queue.is_empty() {
-                    let next = self.units[ui].order_queue.remove(0);
-                    self.apply_order(ui, next);
-                }
             }
         }
     }
@@ -413,8 +562,17 @@ impl Simulation {
         if kind == BuildingKind::DropArmory && self.drop_armory_stairs_blocked(team, cx, cy, stats.radius) {
             return false;
         }
-        let Some(worker_idx) = self.pick_builder(team, worker_ids, cx, cy) else {
+        if !self.faction_placement_allowed(team, kind, cx, cy) {
             return false;
+        }
+        let needs_worker = kind.requires_worker_seed();
+        let worker_idx = if needs_worker {
+            let Some(idx) = self.pick_builder(team, worker_ids, cx, cy) else {
+                return false;
+            };
+            Some(idx)
+        } else {
+            None
         };
         if !self.economies[(team as usize).min(1)].spend(ca, cf, cr) {
             return false;
@@ -426,6 +584,7 @@ impl Simulation {
         let start_hp = stats
             .max_hp
             .mul(Fx::from_ratio(CONSTRUCT_START_HP_PCT, 100));
+        let builder_id = worker_idx.map(|idx| self.units[idx].id);
         self.buildings.push(Building {
             id: bid,
             team,
@@ -449,7 +608,8 @@ impl Simulation {
             alive: true,
             construct_ticks_left: total,
             construct_total_ticks: total,
-            builder_id: Some(self.units[worker_idx].id),
+            builder_id,
+            build_seeded: !needs_worker,
             rally_set: false,
             rally_x: cx,
             rally_y: cy,
@@ -460,7 +620,9 @@ impl Simulation {
             nav_stamped: true,
         });
         self.map.stamp_building(cx, cy, stats.radius, true);
-        self.assign_build_order(worker_idx, bid, false);
+        if let Some(idx) = worker_idx {
+            self.assign_build_order(idx, bid, false);
+        }
         self.displace_units_for_building(bid);
         self.events.push(SimEvent {
             kind: SimEventKind::BuildingPlaced,
@@ -534,6 +696,7 @@ impl Simulation {
         if !self.buildings[bi].alive
             || self.buildings[bi].team != team
             || self.buildings[bi].is_complete()
+            || self.buildings[bi].build_seeded
         {
             return false;
         }

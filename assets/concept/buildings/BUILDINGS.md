@@ -20,7 +20,19 @@
 
 ---
 
+## Faction Construction Mechanics
+
+| Faction | Build Doctrine | Placement Authority | Worker Required? | Completion / Pause Rule | Visual Language |
+|---|---|---|---|---|---|
+| **Vanguard Coalition** | **Orbital Drop-In** | Any ground with **active friendly vision** (including unit sightlines over ramps/plateaus). | **No** | Self-unfolds automatically once called down. | Pulsing hazard landing beacon + vertical targeting beam, retro-thruster descent cradle, hinged fairing petals unfolding on touchdown, shockwave & dust burst. |
+| **The Axiom Collective** | **Mesh-Link Warp-In** | Inside friendly **Mesh-Link** field: `Consensus Spire` (20u), `Axiom Supply Capacitor` (13u), `Siphon Pylon` (10u), Relay-form `Tessera` (12u), or `Sanctum Warden` (12u). *(`Axiom Supply Capacitor` may be placed anywhere to expand the field.)* | **Seed Only** (`Fabricator Drone` arrives to plant beacon, then immediately disengages) | Self-compiles after seeding; pauses if Mesh-Link coverage is lost (except `Axiom Supply Capacitor`). | Cyan Mesh-Link placement rings, holographic blueprint projection, orbital nanite compilation. |
+| **The Xenovir** | **Pure BioBloom Growth** | Any active friendly **BioBloom**: permanent aura from `Brood-Ark Heart` (20u), `Xenovir Supply Node` (12u), `Bloom Tendril` (8u), or temporary combat-seeded bloom zones. | **No** | Self-grows inside cocoon while covered by friendly BioBloom; pauses if temporary bloom expires. | Violet BioBloom aura rings, bioluminescent mycelial mat, erupting organic cocoon. |
+
+---
+
 ## 1. Vanguard Coalition (Humans)
+
+> **Construction Mechanic — Orbital Drop-In:** All constructable Vanguard structures (`Drop Armory`, `Strider Gantry`, `Vanguard Supply Depot`, `Vanguard Bastion`) can be called down anywhere the coalition holds **active vision**—no `Scavenger Rig` required. A ground beacon guides a retro-thruster descent cradle wrapped in hinged ceramic-white/cobalt fairing petals that unfold automatically after touchdown.
 
 ![Vanguard Coalition Buildings Lineup](../vanguard_buildings_lineup.jpg)
 
@@ -59,6 +71,8 @@
 
 ## 2. The Axiom Collective (AI Robots)
 
+> **Construction Mechanic — Mesh-Link Warp-In (Fire-and-Forget):** A `Fabricator Drone` walks to the site to seed a holographic compilation beacon and is **immediately released** while the building self-compiles. Non-capacitor structures (`Chassis Compiler`, `Singularity Forge`, `Axiom Sentinel`) must remain inside a friendly **Mesh-Link** build field (`Consensus Spire` 20u, `Axiom Supply Capacitor` 13u, `Siphon Pylon` 10u, Relay-form `Tessera` 12u, or `Sanctum Warden` 12u) or compilation pauses. `Axiom Supply Capacitor` can be placed anywhere to expand the field.
+
 ![Axiom Collective Buildings Lineup](../axiom_buildings_lineup.jpg)
 
 ### 2.1 Consensus Spire *(Home Base / HQ)*
@@ -94,6 +108,8 @@
 ---
 
 ## 3. The Xenovir (Deep-Space Bio-Symbionts)
+
+> **Construction Mechanic — Pure BioBloom Growth:** All constructable Xenovir organisms (`Gestation Polyp`, `Chrysalis Pit`, `Xenovir Supply Node`, `Xenovir Spine`) sprout directly from active friendly **BioBloom** with **no `Spore Forager` required**. Permanent BioBloom radiates from operational `Brood-Ark Hearts` (20u), `Xenovir Supply Nodes` (12u), and `Bloom Tendrils` (8u), while combat units seed temporary forward bloom for offensive growth. If temporary bloom expires before completion, growth pauses until re-seeded.
 
 ![Xenovir Organisms Lineup](../xenovir_buildings_lineup.jpg)
 

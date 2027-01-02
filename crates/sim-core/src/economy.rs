@@ -947,6 +947,35 @@ pub fn step_economy(
             }
         }
 
+        // Permanent BioBloom aura emitted by operational Xenovir Command HQ and Supply Nodes
+        if buildings[bi].is_operational()
+            && ((buildings[bi].kind == BuildingKind::CommandHQ
+                && buildings[bi].faction == Faction::Xenovir)
+                || buildings[bi].kind == BuildingKind::XenovirSupplyNode)
+        {
+            if buildings[bi].bloom_timer == 0 {
+                buildings[bi].bloom_timer = 24;
+                if zones.len() < 64 {
+                    let radius = if buildings[bi].kind == BuildingKind::CommandHQ {
+                        crate::types::XENOVIR_HQ_BLOOM_RADIUS
+                    } else {
+                        crate::types::XENOVIR_SUPPLY_BLOOM_RADIUS
+                    };
+                    zones.push(GroundZone {
+                        kind: ZoneKind::BioBloom,
+                        team: buildings[bi].team,
+                        x: buildings[bi].x,
+                        y: buildings[bi].y,
+                        z: buildings[bi].z,
+                        radius,
+                        ticks_left: 36,
+                    });
+                }
+            } else {
+                buildings[bi].bloom_timer -= 1;
+            }
+        }
+
         match buildings[bi].kind {
             BuildingKind::SiphonPylon => {
                 let team = buildings[bi].team;

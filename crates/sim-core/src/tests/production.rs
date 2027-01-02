@@ -1,5 +1,6 @@
 use super::economy::west_node;
-use crate::types::{UnitKind, CONSTRUCT_START_HP_PCT, TRAIN_QUEUE_CAP};
+use crate::terrain::terrain_height;
+use crate::types::{UnitKind, ZoneKind, CONSTRUCT_START_HP_PCT, TRAIN_QUEUE_CAP};
 use crate::*;
 
     #[test]
@@ -387,7 +388,7 @@ use crate::*;
             0,
             BuildingKind::DropArmory as u8,
             Fx::from_int(-40),
-            Fx::from_int(18)
+            Fx::from_int(12)
         ));
         finish_latest_construction(&mut sim, BuildingKind::DropArmory);
         let second_armory = sim
@@ -472,7 +473,7 @@ use crate::*;
             0,
             BuildingKind::DropArmory as u8,
             Fx::from_int(-40),
-            Fx::from_int(18)
+            Fx::from_int(12)
         ));
         let unfinished = sim
             .buildings
@@ -482,7 +483,7 @@ use crate::*;
                     && b.team == 0
                     && b.kind == BuildingKind::DropArmory
                     && b.x == Fx::from_int(-40)
-                    && b.y == Fx::from_int(18)
+                    && b.y == Fx::from_int(12)
             })
             .expect("placed extra armory site");
         assert!(
@@ -508,13 +509,13 @@ use crate::*;
             0,
             BuildingKind::ChassisCompiler as u8,
             Fx::from_int(-40),
-            Fx::from_int(-18)
+            Fx::from_int(-12)
         ));
         assert!(!sim.cmd_build(
             0,
             BuildingKind::CommandHQ as u8,
             Fx::from_int(-40),
-            Fx::from_int(-18)
+            Fx::from_int(-12)
         ));
         assert!(!sim.cmd_build(0, BuildingKind::DropArmory as u8, Fx::ZERO, Fx::ZERO));
 
@@ -525,7 +526,7 @@ use crate::*;
                 b.alive
                     && b.team == 0
                     && b.kind == BuildingKind::DropArmory
-                    && b.y == Fx::from_int(18)
+                    && b.y == Fx::from_int(12)
                     && b.x == Fx::from_int(-40)
             })
             .expect("placed extra armory")
@@ -535,7 +536,7 @@ use crate::*;
             0,
             BuildingKind::StriderGantry as u8,
             Fx::from_int(-40),
-            Fx::from_int(-18)
+            Fx::from_int(-12)
         ));
         finish_latest_construction(&mut sim, BuildingKind::StriderGantry);
         let gantry_id = sim
@@ -545,7 +546,7 @@ use crate::*;
                 b.alive
                     && b.team == 0
                     && b.kind == BuildingKind::StriderGantry
-                    && b.y == Fx::from_int(-18)
+                    && b.y == Fx::from_int(-12)
                     && b.x == Fx::from_int(-40)
             })
             .expect("placed extra gantry")
@@ -556,29 +557,31 @@ use crate::*;
 
     #[test]
     fn test_worker_construction_and_hp_ramp() {
-        let mut sim = Simulation::new(0, 2, 901);
+        // Axiom uses FabricatorDrone fire-and-forget beacon seeding + HP ramp while self-compiling.
+        let mut sim = Simulation::new(1, 0, 901);
         sim.economies[0].alloy = 800;
         sim.economies[0].flux = 400;
         let worker_id = sim
             .units
             .iter()
-            .find(|u| u.alive && u.team == 0 && u.kind.is_harvester())
+            .find(|u| u.alive && u.team == 0 && u.kind == UnitKind::FabricatorDrone)
             .unwrap()
             .id;
         assert!(sim.cmd_build_with_workers(
             0,
-            BuildingKind::DropArmory as u8,
+            BuildingKind::ChassisCompiler as u8,
             Fx::from_int(-40),
-            Fx::from_int(18),
+            Fx::from_int(12),
             &[worker_id]
         ));
         let site = sim
             .buildings
             .iter()
-            .find(|b| b.team == 0 && b.kind == BuildingKind::DropArmory && !b.is_complete())
+            .find(|b| b.team == 0 && b.kind == BuildingKind::ChassisCompiler && !b.is_complete())
             .cloned()
             .expect("construction site");
         assert_eq!(site.builder_id, Some(worker_id));
+        assert!(!site.build_seeded);
         let start_hp = site.max_hp.mul(Fx::from_ratio(CONSTRUCT_START_HP_PCT, 100));
         assert_eq!(site.hp, start_hp);
         assert!(matches!(
@@ -587,10 +590,17 @@ use crate::*;
         ));
 
         let mut saw_ramp = false;
+        let mut saw_released_early = false;
         let mut finished = false;
         for _ in 0..2400 {
             sim.step();
             let b = sim.buildings.iter().find(|b| b.id == site.id).unwrap();
+            if b.build_seeded && !b.is_complete() {
+                let w = sim.units.iter().find(|u| u.id == worker_id).unwrap();
+                if matches!(w.order, Order::Idle) {
+                    saw_released_early = true;
+                }
+            }
             if !b.is_complete() && b.hp > start_hp && b.hp < b.max_hp {
                 saw_ramp = true;
             }
@@ -600,28 +610,32 @@ use crate::*;
                 break;
             }
         }
+        assert!(
+            saw_released_early,
+            "Axiom FabricatorDrone should be released immediately after seeding"
+        );
         assert!(saw_ramp, "construction HP should ramp between 10% and 100%");
-        assert!(finished, "worker should finish the Drop Armory");
-        assert!(sim.cmd_train_at(0, UnitKind::Ranger as u8, site.id));
+        assert!(finished, "Chassis Compiler should self-compile to completion");
+        assert!(sim.cmd_train_at(0, UnitKind::VectorDrone as u8, site.id));
     }
 
     #[test]
     fn test_cancel_construction_refunds_and_releases_worker() {
-        let mut sim = Simulation::new(0, 2, 902);
+        let mut sim = Simulation::new(1, 0, 902);
         sim.economies[0].alloy = 400;
         sim.economies[0].flux = 80;
         let alloy_before = sim.economies[0].alloy;
         let flux_before = sim.economies[0].flux;
         assert!(sim.cmd_build(
             0,
-            BuildingKind::DropArmory as u8,
+            BuildingKind::ChassisCompiler as u8,
             Fx::from_int(-40),
-            Fx::from_int(18)
+            Fx::from_int(12)
         ));
         let site_id = sim
             .buildings
             .iter()
-            .find(|b| b.team == 0 && b.kind == BuildingKind::DropArmory && !b.is_complete())
+            .find(|b| b.team == 0 && b.kind == BuildingKind::ChassisCompiler && !b.is_complete())
             .unwrap()
             .id;
         let builder = sim
@@ -1110,7 +1124,7 @@ use crate::*;
             0,
             BuildingKind::DropArmory as u8,
             Fx::from_int(-40),
-            Fx::from_int(18)
+            Fx::from_int(12)
         ));
         assert_eq!(
             sim.supply_cap(0),
@@ -1599,15 +1613,16 @@ use crate::*;
 
     #[test]
     fn test_builder_standing_on_site_exits_and_completes_construction() {
-        let mut sim = Simulation::new(0, 2, 1305);
+        // Test with Axiom FabricatorDrone seeding a Supply Capacitor while standing on the site.
+        let mut sim = Simulation::new(1, 0, 1305);
         sim.economies[0].alloy = 500;
         sim.economies[0].flux = 200;
         let site_x = Fx::from_int(-40);
-        let site_y = Fx::from_int(18);
+        let site_y = Fx::from_int(12);
         let worker_id = sim
             .units
             .iter()
-            .find(|u| u.alive && u.team == 0 && u.kind.is_harvester())
+            .find(|u| u.alive && u.team == 0 && u.kind == UnitKind::FabricatorDrone)
             .expect("player harvester")
             .id;
         {
@@ -1621,7 +1636,7 @@ use crate::*;
         assert!(
             sim.cmd_build_with_workers(
                 0,
-                BuildingKind::VanguardSupplyDepot as u8,
+                BuildingKind::AxiomSupplyCapacitor as u8,
                 site_x,
                 site_y,
                 &[worker_id],
@@ -1649,4 +1664,232 @@ use crate::*;
             !Fx::within_dist(w.x.sub(bx), w.y.sub(by), br.add(wr).sub(Fx::from_ratio(8, 100))),
             "builder should remain outside completed building footprint"
         );
+    }
+
+    #[test]
+    fn test_vanguard_orbital_drop_in_requires_vision_no_worker() {
+        let mut sim = Simulation::new(0, 2, 1401);
+        sim.tuning.ai_aggressiveness = Fx::ZERO;
+        sim.economies[0].alloy = 1000;
+        sim.economies[0].flux = 500;
+        // Kill all ScavengerRigs to prove no worker is needed.
+        for u in &mut sim.units {
+            if u.team == 0 && u.kind == UnitKind::ScavengerRig {
+                u.alive = false;
+            }
+        }
+        // Use (5, 5) in the open sunken basin (away from the central Relay Core obstacle at (0, 0)).
+        let fx = Fx::from_int(5);
+        let fy = Fx::from_int(5);
+        // Outside active vision should be rejected.
+        assert!(
+            !sim.cmd_build(0, BuildingKind::VanguardBastion as u8, fx, fy),
+            "Vanguard orbital drop-in must be rejected outside vision"
+        );
+        // Move a Ranger to spot (5, 5), then drop-in succeeds with no worker.
+        let spotter = sim
+            .units
+            .iter_mut()
+            .find(|u| u.alive && u.team == 0 && u.kind == UnitKind::Ranger)
+            .expect("starting ranger");
+        spotter.x = Fx::from_int(1);
+        spotter.y = Fx::from_int(5);
+        spotter.order = Order::HoldPosition;
+        assert!(
+            sim.cmd_build(0, BuildingKind::VanguardBastion as u8, fx, fy),
+            "Vanguard orbital drop-in should succeed in Ranger vision without workers"
+        );
+        let site = sim.buildings.last().cloned().unwrap();
+        assert_eq!(site.builder_id, None);
+        assert!(site.build_seeded);
+        finish_latest_construction(&mut sim, BuildingKind::VanguardBastion);
+        let done = sim.buildings.iter().find(|b| b.id == site.id).unwrap();
+        assert!(done.is_complete());
+        assert_eq!(done.hp, done.max_hp);
+    }
+
+    #[test]
+    fn test_axiom_mesh_link_field_and_relay_tessera() {
+        let mut sim = Simulation::new(1, 0, 1402);
+        sim.tuning.ai_aggressiveness = Fx::ZERO;
+        sim.economies[0].alloy = 1000;
+        sim.economies[0].flux = 500;
+
+        let fx = Fx::from_int(5);
+        let fy = Fx::from_int(5);
+        // AxiomSentinel cannot be placed at (5, 5) outside Mesh-Link field.
+        assert!(
+            !sim.cmd_build(0, BuildingKind::AxiomSentinel as u8, fx, fy),
+            "AxiomSentinel must require Mesh-Link build field"
+        );
+        // AxiomSupplyCapacitor CAN be placed outside Mesh-Link field to expand the grid.
+        assert!(
+            sim.cmd_build(
+                0,
+                BuildingKind::AxiomSupplyCapacitor as u8,
+                Fx::from_int(5),
+                Fx::from_int(12)
+            ),
+            "AxiomSupplyCapacitor should be placeable outside Mesh-Link field"
+        );
+
+        // Spawn a Tessera at (2, 5) in Relay Form (form_mode == 1) and a drone next to (5, 5).
+        let tid = sim.next_unit_id;
+        sim.next_unit_id += 1;
+        let mut tessera = Unit::new(
+            tid,
+            0,
+            UnitKind::Tessera,
+            Fx::from_int(2),
+            fy,
+            terrain_height(Fx::from_int(2), fy),
+            0,
+        );
+        tessera.form_mode = 1;
+        tessera.order = Order::HoldPosition;
+        sim.units.push(tessera);
+
+        let drone_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && u.kind == UnitKind::FabricatorDrone)
+            .unwrap()
+            .id;
+        if let Some(d) = sim.units.iter_mut().find(|u| u.id == drone_id) {
+            d.x = Fx::from_int(3);
+            d.y = Fx::from_int(7);
+            d.order = Order::Idle;
+        }
+
+        assert!(
+            sim.cmd_build_with_workers(
+                0,
+                BuildingKind::AxiomSentinel as u8,
+                fx,
+                fy,
+                &[drone_id],
+            ),
+            "Relay-form Tessera should project a Mesh-Link build field for AxiomSentinel"
+        );
+        let site_id = sim.buildings.last().unwrap().id;
+        // Let the drone arrive and seed the beacon.
+        for _ in 0..120 {
+            sim.step();
+            if sim.buildings.iter().any(|b| b.id == site_id && b.build_seeded) {
+                break;
+            }
+        }
+        let ticks_after_seed = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == site_id)
+            .unwrap()
+            .construct_ticks_left;
+        assert!(
+            sim.buildings.iter().find(|b| b.id == site_id).unwrap().build_seeded,
+            "drone should seed the AxiomSentinel beacon"
+        );
+
+        // Shifting Tessera out of Relay Form pauses self-compilation.
+        if let Some(t) = sim.units.iter_mut().find(|u| u.id == tid) {
+            t.form_mode = 0;
+        }
+        for _ in 0..30 {
+            sim.step();
+        }
+        let ticks_paused = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == site_id)
+            .unwrap()
+            .construct_ticks_left;
+        assert_eq!(
+            ticks_paused, ticks_after_seed,
+            "Axiom compilation must pause when Mesh-Link field is lost"
+        );
+
+        // Re-entering Relay Form resumes self-compilation.
+        if let Some(t) = sim.units.iter_mut().find(|u| u.id == tid) {
+            t.form_mode = 1;
+        }
+        finish_latest_construction(&mut sim, BuildingKind::AxiomSentinel);
+        assert!(sim.buildings.iter().find(|b| b.id == site_id).unwrap().is_complete());
+    }
+
+    #[test]
+    fn test_xenovir_biobloom_growth_and_pause_without_worker() {
+        let mut sim = Simulation::new(2, 0, 1403);
+        sim.tuning.ai_aggressiveness = Fx::ZERO;
+        sim.economies[0].alloy = 1000;
+        sim.economies[0].flux = 500;
+        // Kill all SporeForagers to prove no worker is needed.
+        for u in &mut sim.units {
+            if u.team == 0 && u.kind == UnitKind::SporeForager {
+                u.alive = false;
+            }
+        }
+        let fx = Fx::from_int(5);
+        let fy = Fx::from_int(5);
+        // Bare ground outside BioBloom must be rejected.
+        assert!(
+            !sim.cmd_build(0, BuildingKind::XenovirSpine as u8, fx, fy),
+            "Xenovir structures must require friendly BioBloom"
+        );
+        // Seed a temporary BioBloom zone at (5, 5).
+        sim.zones.push(GroundZone {
+            kind: ZoneKind::BioBloom,
+            team: 0,
+            x: fx,
+            y: fy,
+            z: terrain_height(fx, fy),
+            radius: Fx::from_int(6),
+            ticks_left: 20,
+        });
+        assert!(
+            sim.cmd_build(0, BuildingKind::XenovirSpine as u8, fx, fy),
+            "XenovirSpine should sprout on combat-seeded BioBloom without workers"
+        );
+        let site = sim.buildings.last().cloned().unwrap();
+        assert_eq!(site.builder_id, None);
+        assert!(site.build_seeded);
+
+        // Advance past the temporary bloom expiry (20 ticks).
+        for _ in 0..25 {
+            sim.step();
+        }
+        let ticks_when_expired = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == site.id)
+            .unwrap()
+            .construct_ticks_left;
+        assert!(ticks_when_expired < site.construct_total_ticks);
+
+        // Growth must pause while no BioBloom covers the site.
+        for _ in 0..30 {
+            sim.step();
+        }
+        let ticks_while_paused = sim
+            .buildings
+            .iter()
+            .find(|b| b.id == site.id)
+            .unwrap()
+            .construct_ticks_left;
+        assert_eq!(
+            ticks_while_paused, ticks_when_expired,
+            "Xenovir growth must pause when temporary BioBloom expires"
+        );
+
+        // Re-seeding BioBloom resumes growth to completion.
+        sim.zones.push(GroundZone {
+            kind: ZoneKind::BioBloom,
+            team: 0,
+            x: fx,
+            y: fy,
+            z: terrain_height(fx, fy),
+            radius: Fx::from_int(6),
+            ticks_left: 1200,
+        });
+        finish_latest_construction(&mut sim, BuildingKind::XenovirSpine);
+        assert!(sim.buildings.iter().find(|b| b.id == site.id).unwrap().is_complete());
     }
