@@ -1,0 +1,93 @@
+{
+  "asset": "vanguard_turret_bastion",
+  "glb": "/workspace/starsim-99/turrets/round_r1/vanguard_turret_bastion/vanguard_turret_bastion.glb",
+  "hero": {
+    "iou": 0.9662,
+    "l1_all": 15.37,
+    "l1_fg": 16.33,
+    "ssim": 0.8013,
+    "concept_bbox": [
+      84,
+      132,
+      939,
+      889
+    ],
+    "render_bbox": [
+      84,
+      132,
+      946,
+      885
+    ],
+    "concept_area": 396791,
+    "render_area": 396703,
+    "headline_grade": 100.0,
+    "harsh_grade": 90.61
+  },
+  "turnaround": {
+    "mean_iou": 0.8934,
+    "mean_l1_fg": 44.36,
+    "mean_ssim": 0.0,
+    "front": {
+      "iou": 0.8913,
+      "l1_fg": 42.1,
+      "l1_all": 24.05
+    },
+    "side": {
+      "iou": 0.8902,
+      "l1_fg": 40.24,
+      "l1_all": 24.0
+    },
+    "back": {
+      "iou": 0.8805,
+      "l1_fg": 42.66,
+      "l1_all": 24.92
+    },
+    "top": {
+      "iou": 0.9116,
+      "l1_fg": 52.43,
+      "l1_all": 41.62
+    }
+  },
+  "rig": {
+    "bytes": 4364568,
+    "tris": 63153,
+    "nodes": [
+      "CyanSlit_0",
+      "CyanSlit_1",
+      "CyanSlit_2",
+      "CyanSlit_3",
+      "CyanSlit_4",
+      "AntennaBeacon",
+      "TurretPitch",
+      "TurretYaw",
+      "Base"
+    ],
+    "animations": [
+      "Attack",
+      "Idle"
+    ],
+    "materials": [
+      "VanguardCyanSlitEmissive",
+      "VanguardBeaconEmissive",
+      "VanguardBastionPBR"
+    ]
+  },
+  "ingame_mask_components": {
+    "35": [
+      25640
+    ],
+    "125": [
+      25292
+    ],
+    "215": [
+      25496
+    ],
+    "305": [
+      25260,
+      1,
+      1,
+      1,
+      1
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "asset": "axiom_turret_sentinel",
+  "glb": "/workspace/starsim-99/turrets/round_r1/axiom_turret_sentinel/axiom_turret_sentinel.glb",
+  "hero": {
+    "iou": 0.9349,
+    "l1_all": 16.08,
+    "l1_fg": 16.1,
+    "ssim": 0.7994,
+    "concept_bbox": [
+      179,
+      87,
+      845,
+      948
+    ],
+    "render_bbox": [
+      179,
+      99,
+      841,
+      939
+    ],
+    "concept_area": 259722,
+    "render_area": 249470,
+    "headline_grade": 100.0,
+    "harsh_grade": 89.49
+  },
+  "turnaround": {
+    "mean_iou": 0.7938,
+    "mean_l1_fg": 44.41,
+    "mean_ssim": 0.0,
+    "front": {
+      "iou": 0.821,
+      "l1_fg": 33.33,
+      "l1_all": 18.31
+    },
+    "side": {
+      "iou": 0.7453,
+      "l1_fg": 48.63,
+      "l1_all": 23.78
+    },
+    "back": {
+      "iou": 0.7727,
+      "l1_fg": 48.41,
+      "l1_all": 23.6
+    },
+    "top": {
+      "iou": 0.8363,
+      "l1_fg": 47.27,
+      "l1_all": 32.25
+    }
+  },
+  "rig": {
+    "bytes": 4293228,
+    "tris": 59529,
+    "nodes": [
+      "TurretPitch",
+      "TurretYaw",
+      "Base"
+    ],
+    "animations": [
+      "Attack",
+      "Idle"
+    ],
+    "materials": [
+      "AxiomBlades",
+      "AxiomCrystal",
+      "AxiomBase",
+      "AxiomGoldHalo"
+    ]
+  },
+  "ingame_mask_components": {
+    "35": [
+      15983,
+      1,
+      1
+    ],
+    "125": [
+      15098,
+      4,
+      2,
+      1,
+      1
+    ],
+    "215": [
+      16381,
+      3,
+      1
+    ],
+    "305": [
+      15641,
+      3,
+      2,
+      1,
+      1
+    ]
+  }
+}
