@@ -56,32 +56,16 @@ async function bootstrap(): Promise<void> {
 
   const wasmPromise = SimWorkerBridge.load('/sim_core.wasm', (loaded, total) => {
     const ratio = total > 0 ? loaded / total : 0;
-    loadingScreen.setProgress(0.05 + ratio * 0.11, 'Initializing simulation WASM');
+    loadingScreen.setProgress(0.05 + ratio * 0.80, 'Initializing simulation WASM');
   });
 
   const renderer = new RtsRenderer(canvas, hpLayer);
-  loadingScreen.setProgress(0.16, 'Loading map & catalog');
-
-  const assetsPromise = renderer.loadMatchupAssets(playerFaction, enemyFaction, (tick) => {
-    const ratio = assetRatio(tick);
-    if (tick.phase === 'map') {
-      loadingScreen.setProgress(0.16 + ratio * 0.30, 'Loading map & catalog');
-    } else {
-      const loaded = tick.modelFilesLoaded;
-      const total = Math.max(tick.modelFilesTotal, loaded);
-      loadingScreen.setProgress(
-        0.46 + ratio * 0.42,
-        total > 0 ? `Loading 3D assets ${loaded} / ${total}` : 'Loading 3D assets',
-      );
-    }
-  });
 
   const sim = await wasmPromise;
   const simAsBridge = sim as unknown as SimBridge;
   void sim.getCatalogJson();
   void sim.getMapMeta();
-  loadingScreen.setProgress(0.18, 'Loading map & catalog');
-  await assetsPromise;
+  loadingScreen.setProgress(0.92, 'Preparing interface');
   const audio = new SoundEngine();
 
   let paused = true;
@@ -104,24 +88,40 @@ async function bootstrap(): Promise<void> {
   let toggleEditor = () => {};
   let toggleFog = () => {};
   let sceneReady = false;
+  let startingMatch = false;
   let matchupLoadToken = 0;
 
-  const loadMatchup = async (pf: number, ef: number) => {
+  const loadMatchup = async (
+    pf: number,
+    ef: number,
+    opts?: { keepLoadingScreen?: boolean },
+  ) => {
     const token = ++matchupLoadToken;
     playerFaction = pf;
     enemyFaction = ef;
 
-    if (!renderer.hasMatchupAssets(pf, ef)) {
+    const hadAssets = renderer.hasMatchupAssets(pf, ef);
+    const wasSceneReady = sceneReady;
+    const managedLoadingScreen = !opts?.keepLoadingScreen && (!hadAssets || !wasSceneReady);
+
+    if (!hadAssets) {
       sceneReady = false;
-      loadingScreen.show('Loading 3D assets');
+      if (!opts?.keepLoadingScreen) {
+        loadingScreen.show('Loading map & 3D assets');
+      }
       try {
         await renderer.loadMatchupAssets(pf, ef, (tick) => {
-          const loaded = tick.modelFilesLoaded;
-          const total = Math.max(tick.modelFilesTotal, loaded, 1);
-          loadingScreen.setProgress(
-            Math.min(0.92, loaded / total),
-            `Loading 3D assets ${loaded} / ${total}`,
-          );
+          const ratio = assetRatio(tick);
+          if (tick.phase === 'map') {
+            loadingScreen.setProgress(0.06 + ratio * 0.36, 'Loading map & catalog');
+          } else {
+            const loaded = tick.modelFilesLoaded;
+            const total = Math.max(tick.modelFilesTotal, loaded);
+            loadingScreen.setProgress(
+              0.42 + ratio * 0.48,
+              total > 0 ? `Loading 3D assets ${loaded} / ${total}` : 'Loading 3D assets',
+            );
+          }
         });
       } catch (err) {
         loadingScreen.fail(`Failed to load faction assets: ${String(err)}`);
@@ -183,30 +183,54 @@ async function bootstrap(): Promise<void> {
       orders.count,
     );
 
-    if (!sceneReady && token === matchupLoadToken) {
-      await nextFrame();
-      await loadingScreen.hide();
+    if (token === matchupLoadToken) {
       sceneReady = true;
+      if (managedLoadingScreen) {
+        await nextFrame();
+        await loadingScreen.hide();
+      }
     }
     void renderer.loadWreckAssets(pf, ef);
   };
 
-  const startMatch = async (pf: number, ef: number, nextBiome: BiomeId = biome) => {
-    playerFaction = pf;
-    enemyFaction = ef;
-    biome = nextBiome;
-    hud.setMatchupSelectors(pf, ef);
-    await renderer.applyBiome(biome);
-    await loadMatchup(pf, ef);
-    renderer.restoreGameplayCamera();
-    matchStarted = true;
-    paused = false;
-    hud.setPaused(false);
-    hudRoot.classList.remove('is-prematch');
-    menu.hide();
-    sim.setPaused(true);
-    await renderer.startMatchIntro(biome);
-    sim.setPaused(renderer.isMatchIntro());
+  const startMatch = async (
+    pf: number,
+    ef: number,
+    nextBiome: BiomeId = biome,
+    opts?: { openEditor?: boolean },
+  ) => {
+    if (startingMatch) return;
+    startingMatch = true;
+    try {
+      const needsAssetLoad = !renderer.hasMatchupAssets(pf, ef);
+      if (needsAssetLoad) {
+        loadingScreen.show('Loading map & 3D assets');
+      }
+      playerFaction = pf;
+      enemyFaction = ef;
+      biome = nextBiome;
+      hud.setMatchupSelectors(pf, ef);
+      await renderer.applyBiome(biome);
+      await loadMatchup(pf, ef, { keepLoadingScreen: needsAssetLoad });
+      renderer.restoreGameplayCamera();
+      matchStarted = true;
+      paused = false;
+      hud.setPaused(false);
+      hudRoot.classList.remove('is-prematch');
+      sim.setPaused(true);
+      await renderer.startMatchIntro(biome);
+      sim.setPaused(renderer.isMatchIntro());
+      if (opts?.openEditor) {
+        editor.toggle(true);
+      }
+      menu.hide();
+      if (needsAssetLoad) {
+        await nextFrame();
+        await loadingScreen.hide();
+      }
+    } finally {
+      startingMatch = false;
+    }
   };
 
   const togglePause = () => {
@@ -242,13 +266,13 @@ async function bootstrap(): Promise<void> {
       void loadMatchup(playerFaction, enemyFaction);
     },
     onReturnToMenu: () => {
+      menu.show();
       paused = true;
       matchStarted = false;
       sim.setPaused(true);
       hud.hideOutcome();
       hud.setPaused(true);
       hudRoot.classList.add('is-prematch');
-      menu.show();
     },
     onTogglePause: togglePause,
     onSpeedChange: (spd) => {
@@ -467,8 +491,8 @@ async function bootstrap(): Promise<void> {
     onDeploy: (setup) => {
       void startMatch(setup.playerFaction, setup.enemyFaction, setup.biome);
     },
-    onOpenEditor: () => {
-      window.setTimeout(() => editor.toggle(true), 50);
+    onOpenEditor: (setup) => {
+      void startMatch(setup.playerFaction, setup.enemyFaction, setup.biome, { openEditor: true });
     },
   });
   window.addEventListener('starsim-menu-mute', ((e: CustomEvent<boolean>) => {
@@ -477,10 +501,7 @@ async function bootstrap(): Promise<void> {
     menu.setMuted(audio.isMuted());
   }) as EventListener);
 
-  loadingScreen.setProgress(0.90, 'Compiling scene');
   if (bootQuery.get('biome')) menu.setBiome(biome, true);
-  await renderer.applyBiome(biome);
-  await loadMatchup(playerFaction, enemyFaction);
   paused = true;
   hud.setPaused(true);
   if (conceptPreview) {
@@ -488,6 +509,7 @@ async function bootstrap(): Promise<void> {
     if (conceptPreview.kind === 'sky') {
       const skyBiome = conceptPreview.biome === 'sector09' ? 'mars' : conceptPreview.biome;
       await renderer.applyBiome(skyBiome);
+      await loadMatchup(playerFaction, enemyFaction, { keepLoadingScreen: true });
       renderer.enterSkyPreview(skyBiome);
       matchStarted = true;
     }
@@ -506,6 +528,7 @@ async function bootstrap(): Promise<void> {
     await startMatch(previewFaction, enemyFaction);
   } else {
     menu.show();
+    await loadingScreen.hide();
   }
   const skipIntro = (e: Event) => {
     if (!renderer.isMatchIntro()) return;
@@ -531,32 +554,7 @@ async function bootstrap(): Promise<void> {
     const frameDt = Math.min((now - prevTime) / 1000, 0.1);
     prevTime = now;
 
-    if (!sceneReady) return;
-
-    if (!matchStarted) {
-      renderer.renderFrame(
-        sim.getUnitsView().data,
-        sim.getUnitsView().count,
-        sim.getProjectilesView().data,
-        sim.getProjectilesView().count,
-        sim.getZonesView().data,
-        sim.getZonesView().count,
-        sim.getLinksView().data,
-        sim.getLinksView().count,
-        sim.getResourcesView().data,
-        sim.getResourcesView().count,
-        sim.getBuildingsView().data,
-        sim.getBuildingsView().count,
-        input.selectedIds,
-        1,
-        frameDt,
-        now / 1000,
-        input.selectedBuildingId,
-        sim.getOrderQueueView().data,
-        sim.getOrderQueueView().count,
-      );
-      return;
-    }
+    if (!sceneReady || !matchStarted) return;
 
     if (renderer.isMatchIntro()) {
       sim.setPaused(true);

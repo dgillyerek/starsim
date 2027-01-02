@@ -13,7 +13,7 @@ export interface MatchSetup {
 
 export interface MainMenuCallbacks {
   onDeploy: (setup: MatchSetup) => void;
-  onOpenEditor?: () => void;
+  onOpenEditor?: (setup: MatchSetup) => void;
 }
 
 type MenuView = 'home' | 'setup' | 'campaign' | 'codex' | 'settings';
@@ -234,8 +234,8 @@ export class MainMenu {
         return;
       }
       if (menu === 'editor') {
-        this.cb.onDeploy(this.getSetup());
-        this.cb.onOpenEditor?.();
+        if (this.cb.onOpenEditor) this.cb.onOpenEditor(this.getSetup());
+        else this.cb.onDeploy(this.getSetup());
         return;
       }
       if (btn.id === 'menu-deploy') {
