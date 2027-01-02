@@ -252,7 +252,7 @@ export function buildingModelKey(faction: number, kind: number): string | null {
 /** GLB height at scale 1. Multiplied by building.radius (normalized extent 2.0). */
 export const BUILDING_GLB_HEIGHT: Record<string, number> = {
   vanguard_hq: 1.42,
-  vanguard_armory: 0.95,
+  vanguard_armory: 0.914,
   vanguard_gantry: 1.374,
   axiom_hq: 1.586,
   axiom_compiler: 1.398,
