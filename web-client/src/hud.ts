@@ -27,6 +27,8 @@ export interface HudCallbacks {
   onSpeedChange: (speed: number) => void;
   onToggleMute: () => void;
   onToggleHp: () => void;
+  onToggleFog: () => void;
+  onToggleEditor: () => void;
   onToggleShowcaseCam: () => void;
   onToggleEdgePan: (enabled: boolean) => void;
   onTuningChange: (paramId: number, value: number) => void;
@@ -284,17 +286,23 @@ export class HudController {
   private playerFactionSel!: HTMLSelectElement;
   private enemyFactionSel!: HTMLSelectElement;
   private pauseBtn!: HTMLButtonElement;
+  private speedCycleBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private hpBtn!: HTMLButtonElement;
+  private fogBtn!: HTMLButtonElement;
+  private statsToggleBtn!: HTMLButtonElement;
   private speedBtns: HTMLButtonElement[] = [];
 
+  private matchClockEl!: HTMLSpanElement;
   private telemetryEl!: HTMLDivElement;
   private modeBadgeEl!: HTMLSpanElement;
   private bannerEl!: HTMLDivElement;
 
-  private feelDrawer!: HTMLDivElement;
-  private feelToggleBtn!: HTMLButtonElement;
+  private toolsDrawer!: HTMLDivElement;
+  private toolsToggleBtn!: HTMLButtonElement;
   private resStripEl!: HTMLDivElement;
+  private currentSpeed = 1;
+  private statsVisible = false;
 
   private controlGroupsEl!: HTMLDivElement;
   private consolePortraitEl!: HTMLDivElement;
@@ -322,104 +330,134 @@ export class HudController {
 
   private buildDom(): void {
     this.root.innerHTML = `
-      <div class="hud-topbar">
-        <div class="brand">
-          <span class="brand-dot"></span>
-          <span class="brand-title">STARSIM</span>
-          <span class="brand-sub">Sector 09 · 3 Races</span>
-        </div>
-
-        <div class="toolbar-group">
-          <span class="vs-label">You</span>
-          <select id="player-faction" class="hud-select">
-            ${FACTIONS.map((f) => `<option value="${f.id}">${f.name}</option>`).join('')}
-          </select>
-          <span class="vs-label">vs</span>
-          <select id="enemy-faction" class="hud-select">
-            ${FACTIONS.map((f) => `<option value="${f.id}" ${f.id === 2 ? 'selected' : ''}>${f.name}</option>`).join('')}
-          </select>
-          <button id="restart-btn" class="hud-btn primary" title="Space">Restart [Space]</button>
-          <button id="launch-attack-btn" class="hud-btn warn" title="Immediately start an enemy attack wave">Launch Attack</button>
-          <button id="pause-btn" class="hud-btn">Pause</button>
-          <div class="speed-group">
-            <button class="hud-btn speed-btn" data-speed="0.7">0.7x</button>
-            <button class="hud-btn speed-btn active" data-speed="1">1.0x</button>
-            <button class="hud-btn speed-btn" data-speed="1.3">1.3x</button>
-          </div>
-          <button id="cam-btn" class="hud-btn" title="Zoom Close [Z]">Cam [Z]</button>
-          <button id="hp-btn" class="hud-btn" title="Alt">HP: Auto</button>
-          <button id="mute-btn" class="hud-btn">SFX: On</button>
-          <button id="feel-toggle" class="hud-btn accent">Feel Lab</button>
-        </div>
-
-        <div id="telemetry-pill" class="telemetry-pill">Loading Sector 09...</div>
-      </div>
+      <div id="telemetry-pill" class="telemetry-pill" hidden>Loading Sector 09...</div>
 
       <div id="resource-strip" class="resource-strip">
-        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><span class="res-well"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" /></span><span class="res-track">Alloy <b id="res-alloy">2000</b></span></span>
-        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><span class="res-well"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" /></span><span class="res-track">Flux <b id="res-flux">800</b></span></span>
-        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track">Res <b id="res-res">400</b></span></span>
+        <span class="res-item alloy" title="Ferrite Alloy — Base Matter"><span class="res-well"><img class="res-icon" src="/assets/icons/res_alloy.png" alt="" /></span><span class="res-track"><span class="res-label">Alloy</span><b id="res-alloy">2000</b></span></span>
+        <span class="res-item flux" title="Plasma Flux — High-Energy Fuel"><span class="res-well"><img class="res-icon" src="/assets/icons/res_flux.png" alt="" /></span><span class="res-track"><span class="res-label">Flux</span><b id="res-flux">800</b></span></span>
+        <span class="res-item resonance" title="Resonance Crystal — Relay Catalyst"><span class="res-well"><img class="res-icon" src="/assets/icons/res_resonance.png" alt="" /></span><span class="res-track"><span class="res-label">Res</span><b id="res-res">400</b></span></span>
         <div class="res-meta-bar">
-          <span class="res-meta" id="res-workers">3 Workers</span>
-          <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/concept/ui/hud/vanguard_supply_depot.webp" alt="" />Supply 0/0</span>
-          <span class="res-style" id="res-style">Modular Rigs</span>
+          <span class="res-meta" id="res-workers" title="Modular Rigs">3 Workers</span>
+          <span class="res-meta" id="res-supply" title="Supply used / supply cap"><img class="res-supply-icon" id="res-supply-icon" src="/assets/concept/ui/hud/vanguard_supply_depot.webp" alt="" />0/0</span>
         </div>
       </div>
 
-      <aside id="feel-drawer" class="feel-drawer">
-        <div class="drawer-header">
-          <span>SC2 Feel Lab (Live Sim Tuning)</span>
-          <label class="mini-check">
-            <input type="checkbox" id="edge-pan-chk" />
-            Edge Pan
-          </label>
+      <div class="hud-top-actions">
+        <span id="match-clock" class="match-clock" title="Match Time">00:00</span>
+        <button id="pause-btn" class="hud-btn compact" title="Pause / Resume [K]">Pause</button>
+        <button id="speed-cycle-btn" class="hud-btn compact" title="Cycle Simulation Speed">1.0x</button>
+        <button id="mute-btn" class="hud-btn compact" title="Toggle Sound Effects">SFX</button>
+        <button id="tools-toggle" class="hud-btn compact accent" title="Match Options, Sandbox &amp; Feel Lab">Menu &#x25BE;</button>
+      </div>
+
+      <aside id="tools-drawer" class="tools-drawer" aria-label="Match Options and Feel Lab">
+        <div class="tools-drawer-header">
+          <div class="tools-tabs" role="tablist">
+            <button type="button" class="tools-tab-btn active" data-drawer-tab="match" role="tab" aria-selected="true">Match</button>
+            <button type="button" class="tools-tab-btn" data-drawer-tab="feel" role="tab" aria-selected="false">Feel Lab</button>
+          </div>
+          <button type="button" id="tools-close" class="tools-close-btn" title="Close Menu">&times;</button>
         </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>Move Speed</span>
-            <span id="val-speed">1.00x</span>
+        <div id="tools-tab-match" class="tools-tab-pane active" role="tabpanel">
+          <div class="tools-section-label">Matchup</div>
+          <div class="tools-matchup-row">
+            <span class="vs-label">You</span>
+            <select id="player-faction" class="hud-select">
+              ${FACTIONS.map((f) => `<option value="${f.id}">${f.name}</option>`).join('')}
+            </select>
           </div>
-          <input type="range" id="tune-speed" min="0.5" max="2.0" step="0.05" value="1.0" />
+          <div class="tools-matchup-row">
+            <span class="vs-label">vs</span>
+            <select id="enemy-faction" class="hud-select">
+              ${FACTIONS.map((f) => `<option value="${f.id}" ${f.id === 2 ? 'selected' : ''}>${f.name}</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="tools-section-label">Match</div>
+          <div class="tools-grid-2">
+            <button id="restart-btn" class="hud-btn primary" title="Space">Restart [Space]</button>
+            <button id="drawer-menu-btn" class="hud-btn">Main Menu</button>
+          </div>
+          <div class="tools-speed-row">
+            <span class="vs-label">Speed</span>
+            <div class="speed-group">
+              <button class="hud-btn compact speed-btn" data-speed="0.7">0.7x</button>
+              <button class="hud-btn compact speed-btn active" data-speed="1">1.0x</button>
+              <button class="hud-btn compact speed-btn" data-speed="1.3">1.3x</button>
+            </div>
+          </div>
+
+          <div class="tools-section-label">Display</div>
+          <div class="tools-grid-2">
+            <button id="cam-btn" class="hud-btn" title="Zoom Close [Z]">Cam [Z]</button>
+            <button id="hp-btn" class="hud-btn" title="Alt">HP: Auto</button>
+            <button id="fog-btn" class="hud-btn">Fog: Off</button>
+            <button id="stats-toggle-btn" class="hud-btn">Stats: Off</button>
+          </div>
+
+          <div class="tools-section-label">Sandbox</div>
+          <div class="tools-grid-2">
+            <button id="launch-attack-btn" class="hud-btn warn" title="Immediately start an enemy attack wave">Launch Attack</button>
+            <button id="editor-btn" class="hud-btn accent">Editor [M]</button>
+          </div>
         </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>Backswing Cancel (Stutter-Step)</span>
-            <input type="checkbox" id="tune-backswing" checked />
+        <div id="tools-tab-feel" class="tools-tab-pane" role="tabpanel">
+          <div class="drawer-header">
+            <span>SC2 Feel Lab (Live Sim Tuning)</span>
+            <label class="mini-check">
+              <input type="checkbox" id="edge-pan-chk" />
+              Edge Pan
+            </label>
           </div>
-        </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>Accel Snappiness</span>
-            <span id="val-accel">1.00x</span>
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>Move Speed</span>
+              <span id="val-speed">1.00x</span>
+            </div>
+            <input type="range" id="tune-speed" min="0.5" max="2.0" step="0.05" value="1.0" />
           </div>
-          <input type="range" id="tune-accel" min="0.15" max="1.5" step="0.05" value="1.0" />
-        </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>Damage Point Windup</span>
-            <span id="val-dp">1.00x</span>
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>Backswing Cancel (Stutter-Step)</span>
+              <input type="checkbox" id="tune-backswing" checked />
+            </div>
           </div>
-          <input type="range" id="tune-dp" min="0.5" max="3.0" step="0.1" value="1.0" />
-        </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>Boid Separation Force</span>
-            <span id="val-sep">1.00x</span>
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>Accel Snappiness</span>
+              <span id="val-accel">1.00x</span>
+            </div>
+            <input type="range" id="tune-accel" min="0.15" max="1.5" step="0.05" value="1.0" />
           </div>
-          <input type="range" id="tune-sep" min="0.2" max="2.0" step="0.1" value="1.0" />
-        </div>
 
-        <div class="tuning-row">
-          <div class="tuning-label">
-            <span>AI Swarm Aggression</span>
-            <span id="val-ai">1.00x</span>
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>Damage Point Windup</span>
+              <span id="val-dp">1.00x</span>
+            </div>
+            <input type="range" id="tune-dp" min="0.5" max="3.0" step="0.1" value="1.0" />
           </div>
-          <input type="range" id="tune-ai" min="0.0" max="1.5" step="0.1" value="1.0" />
+
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>Boid Separation Force</span>
+              <span id="val-sep">1.00x</span>
+            </div>
+            <input type="range" id="tune-sep" min="0.2" max="2.0" step="0.1" value="1.0" />
+          </div>
+
+          <div class="tuning-row">
+            <div class="tuning-label">
+              <span>AI Swarm Aggression</span>
+              <span id="val-ai">1.00x</span>
+            </div>
+            <input type="range" id="tune-ai" min="0.0" max="1.5" step="0.1" value="1.0" />
+          </div>
         </div>
       </aside>
 
@@ -433,9 +471,9 @@ export class HudController {
           <div class="saved-groups-bar">
             <div id="control-groups" class="control-groups"></div>
             <div class="squad-quick-btns">
-              <button id="focus-hq-btn" class="hud-btn small" title="Center Camera on HQ [Home]">HQ [Home]</button>
-              <button id="select-workers-btn" class="hud-btn small" title="Select Harvesters [W]">Workers [W]</button>
-              <button id="select-all-btn" class="hud-btn small" title="Select Combat Units [Q]">Army [Q]</button>
+              <button id="focus-hq-btn" class="hud-btn small" title="Center Camera on HQ [Home]">HQ</button>
+              <button id="select-workers-btn" class="hud-btn small" title="Select Harvesters [W]">Workers</button>
+              <button id="select-all-btn" class="hud-btn small" title="Select Combat Units [Q]">Army</button>
             </div>
           </div>
 
@@ -472,13 +510,17 @@ export class HudController {
     this.playerFactionSel = this.root.querySelector('#player-faction')!;
     this.enemyFactionSel = this.root.querySelector('#enemy-faction')!;
     this.pauseBtn = this.root.querySelector('#pause-btn')!;
+    this.speedCycleBtn = this.root.querySelector('#speed-cycle-btn')!;
     this.muteBtn = this.root.querySelector('#mute-btn')!;
     this.hpBtn = this.root.querySelector('#hp-btn')!;
+    this.fogBtn = this.root.querySelector('#fog-btn')!;
+    this.statsToggleBtn = this.root.querySelector('#stats-toggle-btn')!;
+    this.matchClockEl = this.root.querySelector('#match-clock')!;
     this.telemetryEl = this.root.querySelector('#telemetry-pill')!;
     this.modeBadgeEl = this.root.querySelector('#mode-badge')!;
     this.bannerEl = this.root.querySelector('#outcome-banner')!;
-    this.feelDrawer = this.root.querySelector('#feel-drawer')!;
-    this.feelToggleBtn = this.root.querySelector('#feel-toggle')!;
+    this.toolsDrawer = this.root.querySelector('#tools-drawer')!;
+    this.toolsToggleBtn = this.root.querySelector('#tools-toggle')!;
     this.resStripEl = this.root.querySelector('#resource-strip')!;
 
     this.controlGroupsEl = this.root.querySelector('#control-groups')!;
@@ -612,17 +654,60 @@ export class HudController {
       }
     });
 
-    this.feelToggleBtn.addEventListener('click', () => {
-      const open = this.feelDrawer.classList.toggle('open');
-      this.feelToggleBtn.classList.toggle('active', open);
+    this.root.querySelector('#drawer-menu-btn')!.addEventListener('click', () => {
+      this.toolsDrawer.classList.remove('open');
+      this.toolsToggleBtn.classList.remove('active');
+      this.cb.onReturnToMenu();
+    });
+    this.root.querySelector('#editor-btn')!.addEventListener('click', () => this.cb.onToggleEditor());
+    this.fogBtn.addEventListener('click', () => this.cb.onToggleFog());
+    this.statsToggleBtn.addEventListener('click', () => {
+      this.statsVisible = !this.statsVisible;
+      this.telemetryEl.hidden = !this.statsVisible;
+      this.statsToggleBtn.textContent = this.statsVisible ? 'Stats: On' : 'Stats: Off';
+      this.statsToggleBtn.classList.toggle('active', this.statsVisible);
     });
 
-    for (const btn of this.speedBtns) {
-      btn.addEventListener('click', () => {
-        for (const b of this.speedBtns) b.classList.remove('active');
-        btn.classList.add('active');
-        this.cb.onSpeedChange(Number(btn.dataset.speed));
+    this.toolsToggleBtn.addEventListener('click', () => {
+      const open = this.toolsDrawer.classList.toggle('open');
+      this.toolsToggleBtn.classList.toggle('active', open);
+    });
+    this.root.querySelector('#tools-close')!.addEventListener('click', () => {
+      this.toolsDrawer.classList.remove('open');
+      this.toolsToggleBtn.classList.remove('active');
+    });
+
+    const tabBtns = Array.from(this.root.querySelectorAll('.tools-tab-btn')) as HTMLButtonElement[];
+    const tabMatch = this.root.querySelector('#tools-tab-match') as HTMLElement;
+    const tabFeel = this.root.querySelector('#tools-tab-feel') as HTMLElement;
+    for (const tb of tabBtns) {
+      tb.addEventListener('click', () => {
+        const target = tb.dataset.drawerTab;
+        for (const b of tabBtns) {
+          const isActive = b === tb;
+          b.classList.toggle('active', isActive);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+        tabMatch.classList.toggle('active', target === 'match');
+        tabFeel.classList.toggle('active', target === 'feel');
       });
+    }
+
+    const speeds = [0.7, 1, 1.3];
+    const applySpeed = (speed: number) => {
+      this.currentSpeed = speed;
+      this.speedCycleBtn.textContent = `${speed.toFixed(1)}x`;
+      for (const b of this.speedBtns) {
+        b.classList.toggle('active', Math.abs(Number(b.dataset.speed) - speed) < 0.01);
+      }
+      this.cb.onSpeedChange(speed);
+    };
+    this.speedCycleBtn.addEventListener('click', () => {
+      const idx = speeds.findIndex((s) => Math.abs(s - this.currentSpeed) < 0.01);
+      applySpeed(speeds[(idx + 1) % speeds.length]);
+    });
+    for (const btn of this.speedBtns) {
+      btn.addEventListener('click', () => applySpeed(Number(btn.dataset.speed)));
     }
 
     const edgeChk = this.root.querySelector('#edge-pan-chk') as HTMLInputElement;
@@ -657,7 +742,13 @@ export class HudController {
   }
 
   setMuted(muted: boolean): void {
-    this.muteBtn.textContent = muted ? 'SFX: Off' : 'SFX: On';
+    this.muteBtn.textContent = muted ? 'Muted' : 'SFX';
+    this.muteBtn.classList.toggle('is-muted', muted);
+  }
+
+  setFogEnabled(enabled: boolean): void {
+    this.fogBtn.textContent = enabled ? 'Fog: On' : 'Fog: Off';
+    this.fogBtn.classList.toggle('active', enabled);
   }
 
   setAlwaysHp(always: boolean): void {
@@ -669,9 +760,9 @@ export class HudController {
     this.lastGroupsKey = '';
     this.lastConsoleKey = '';
     this.lastCtxKey = '';
-    const styleEl = this.resStripEl.querySelector('#res-style');
-    if (styleEl) {
-      styleEl.textContent = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
+    const workersMeta = this.resStripEl.querySelector('#res-workers') as HTMLElement | null;
+    if (workersMeta) {
+      workersMeta.title = HARVEST_STYLE_BADGES[faction] ?? 'Harvesters';
     }
     applyHudChrome(this.root, faction);
     const supplyIcon = this.resStripEl.querySelector('#res-supply-icon') as HTMLImageElement | null;
@@ -705,7 +796,13 @@ export class HudController {
   ): void {
     this.lastBuildingMap = buildings;
     this.updateTopResourceStrip(eco);
-    this.updateTelemetry(stats, fps, simMs, apm);
+    const totalSec = Math.floor(stats.tick / 60);
+    const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const secs = String(totalSec % 60).padStart(2, '0');
+    this.matchClockEl.textContent = `${mins}:${secs}`;
+    if (this.statsVisible) {
+      this.updateTelemetry(stats, fps, simMs, apm);
+    }
     this.updateModeBadge(cursorMode);
     this.updateBanner(stats);
 
@@ -756,6 +853,12 @@ export class HudController {
   private resRefs?: { a: Element | null; f: Element | null; r: Element | null; w: Element | null; s: Element | null };
   private telRefs?: { fps: HTMLElement; sim: HTMLElement; p0: HTMLElement; p1: HTMLElement; k: HTMLElement; apm: HTMLElement; hash: HTMLElement };
 
+  private formatResourceAmount(value: number): string {
+    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+    if (value >= 100_000) return `${Math.floor(value / 1000)}k`;
+    return String(value);
+  }
+
   private updateTopResourceStrip(eco: TeamEconomy): void {
     if (!this.resRefs) {
       this.resRefs = {
@@ -767,9 +870,19 @@ export class HudController {
       };
     }
     const { a, f, r, w, s } = this.resRefs;
-    if (a) a.textContent = String(eco.alloy);
-    if (f) f.textContent = String(eco.flux);
-    if (r) r.textContent = String(eco.resonance);
+    const setRes = (el: Element | null, val: number, label: string) => {
+      if (!el) return;
+      el.textContent = this.formatResourceAmount(val);
+      const item = el.closest('.res-item') as HTMLElement | null;
+      if (item) {
+        if (val >= 10_000) item.dataset.wide = '1';
+        else delete item.dataset.wide;
+        item.title = `${label} — ${val}`;
+      }
+    };
+    setRes(a, eco.alloy, 'Ferrite Alloy');
+    setRes(f, eco.flux, 'Plasma Flux');
+    setRes(r, eco.resonance, 'Resonance Crystal');
     if (w) {
       w.textContent =
         eco.extractors > 0
@@ -777,7 +890,7 @@ export class HudController {
           : `${eco.harvesters} Workers`;
     }
     if (s) {
-      s.innerHTML = `<img class="res-supply-icon" id="res-supply-icon" src="${supplyIconSrc(this.currentFaction)}" alt="" />Supply ${eco.supplyUsed}/${eco.supplyCap}`;
+      s.innerHTML = `<img class="res-supply-icon" id="res-supply-icon" src="${supplyIconSrc(this.currentFaction)}" alt="" />${eco.supplyUsed}/${eco.supplyCap}`;
       s.classList.toggle('supply-blocked', eco.supplyUsed >= eco.supplyCap);
     }
   }
@@ -1049,9 +1162,12 @@ export class HudController {
         this.consoleBodyEl.innerHTML = `<div class="console-empty">All production structures destroyed.</div>`;
         return;
       }
+      const shownBuildings = playerBuildings.slice(0, 12);
+      const rows = shownBuildings.length <= 3 ? 1 : 2;
+      const cols = rows === 1 ? Math.max(shownBuildings.length, 1) : Math.ceil(shownBuildings.length / 2);
       this.consoleBodyEl.innerHTML = `
-        <div class="idle-structures-grid">
-          ${playerBuildings
+        <div class="idle-structures-grid${rows > 1 ? ' is-compact' : ''}" style="--grid-cols:${cols};--grid-rows:${rows}">
+          ${shownBuildings
             .map((b) => {
               const constructing = b.constructProgress < 0.999;
               const training = !constructing && b.queueLen > 0;
@@ -1229,8 +1345,10 @@ export class HudController {
         `
         : '';
 
-      const tilesHtml = selectedBuildings
-        .slice(0, 12)
+      const shownBuildings = selectedBuildings.slice(0, 12);
+      const rows = shownBuildings.length <= 3 ? 1 : 2;
+      const cols = rows === 1 ? Math.max(shownBuildings.length, 1) : Math.ceil(shownBuildings.length / 2);
+      const tilesHtml = shownBuildings
         .map((b) => {
           const constructing = b.constructProgress < 0.999;
           const training = !constructing && b.queueLen > 0;
@@ -1268,7 +1386,7 @@ export class HudController {
       `;
       this.consoleBodyEl.innerHTML = `
         <div class="group-console-layout">
-          <div class="bldg-group-grid">${tilesHtml}</div>
+          <div class="bldg-group-grid${rows > 1 ? ' is-compact' : ''}" style="--grid-cols:${cols};--grid-rows:${rows}">${tilesHtml}</div>
           ${nextBanner}
         </div>
       `;
@@ -1437,7 +1555,10 @@ export class HudController {
           </div>
           <span class="portrait-count">×${selectedUnits.length}</span>
         `;
-        const cardsHtml = unitGroups
+        const shownGroups = unitGroups.slice(0, 10);
+        const rows = shownGroups.length <= 4 ? 1 : 2;
+        const cols = rows === 1 ? Math.max(shownGroups.length, 1) : Math.ceil(shownGroups.length / 2);
+        const cardsHtml = shownGroups
           .map((g) => {
             const gAvgHp = Math.round((g.units.reduce((s, u) => s + u.hpRatio, 0) / g.units.length) * 100);
             const isActive = g.kind === activeKind;
@@ -1454,7 +1575,7 @@ export class HudController {
 
         this.consoleBodyEl.innerHTML = `
           <div class="group-console-layout">
-            <div class="subgroup-grid">${cardsHtml}</div>
+            <div class="subgroup-grid${rows > 1 ? ' is-compact' : ''}" style="--grid-cols:${cols};--grid-rows:${rows}">${cardsHtml}</div>
             <div class="group-side-col">
               ${nextHtml}
               <div class="group-hp-summary">

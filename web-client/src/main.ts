@@ -101,6 +101,8 @@ async function bootstrap(): Promise<void> {
   let fogEnabled = false;
   let lastBanner = '';
   let showToast: (msg: string) => void = () => {};
+  let toggleEditor = () => {};
+  let toggleFog = () => {};
   let sceneReady = false;
   let matchupLoadToken = 0;
 
@@ -258,6 +260,8 @@ async function bootstrap(): Promise<void> {
       hud.setMuted(audio.isMuted());
     },
     onToggleHp: toggleHp,
+    onToggleFog: () => toggleFog(),
+    onToggleEditor: () => toggleEditor(),
     onToggleShowcaseCam: () => input.toggleShowcaseOnSelection(),
     onToggleEdgePan: (en) => {
       input.edgePanEnabled = en;
@@ -376,22 +380,13 @@ async function bootstrap(): Promise<void> {
     onToast: showToast,
   });
 
-  const quickbar = document.createElement('div');
-  quickbar.className = 'mod-quickbar';
-  quickbar.innerHTML = `
-    <button id="qb-editor" class="hud-btn accent">Editor [M]</button>
-    <button id="qb-fog" class="hud-btn">Fog: Off</button>
-  `;
-  hudRoot.appendChild(quickbar);
-  const fogBtn = quickbar.querySelector('#qb-fog') as HTMLButtonElement;
-  quickbar.querySelector('#qb-editor')!.addEventListener('click', () => editor.toggle());
-  fogBtn.addEventListener('click', () => {
+  toggleEditor = () => editor.toggle();
+  toggleFog = () => {
     fogEnabled = !fogEnabled;
     sim.setFogEnabled(fogEnabled);
-    fogBtn.textContent = fogEnabled ? 'Fog: On' : 'Fog: Off';
-    fogBtn.classList.toggle('active', fogEnabled);
+    hud.setFogEnabled(fogEnabled);
     showToast(fogEnabled ? 'Fog of War enabled' : 'Fog of War disabled');
-  });
+  };
 
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName;

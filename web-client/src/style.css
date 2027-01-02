@@ -1624,10 +1624,10 @@ body,
 
 .editor-drawer {
   position: fixed;
-  top: 56px;
+  top: 12px;
   left: -360px;
   width: 344px;
-  max-height: calc(100vh - 140px);
+  max-height: calc(100vh - 230px);
   background: rgba(11, 17, 27, 0.94);
   border: 1px solid rgba(90, 168, 255, 0.35);
   border-radius: 10px;
@@ -1773,7 +1773,7 @@ body,
 
 .sim-toast {
   position: fixed;
-  top: 102px;
+  top: 96px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(12, 24, 38, 0.94);

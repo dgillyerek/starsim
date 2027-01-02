@@ -82,35 +82,194 @@ img.chrome-frame {
   pointer-events: auto;
 }
 
-/* Top bar & glass chrome panels (do NOT stretch *_select.png onto them) */
-#hud[data-faction] .brand,
-#hud[data-faction] .toolbar-group,
-#hud[data-faction] .telemetry-pill,
-#hud[data-faction] .feel-drawer {
+/* Top-right compact utility pill & collapsible Match/Feel Lab drawer */
+#hud[data-faction] .hud-top-actions {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
   color: var(--hud-text);
   background: var(--fac-glass);
   border: 1px solid var(--fac-border);
   border-radius: 6px;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-  backdrop-filter: none;
-  padding: 5px 10px;
+  pointer-events: auto;
 }
 
-#hud[data-faction] .hud-topbar {
-  top: 84px;
-  left: 10px;
-  right: 10px;
+.match-clock {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--hud-muted);
+  padding: 0 5px;
+  letter-spacing: 0.04em;
 }
 
-.brand-emblem {
+#hud[data-faction] .hud-btn.compact {
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+#hud[data-faction] .hud-btn.is-muted {
+  color: #ff8b96;
+  border-color: rgba(255, 110, 120, 0.4);
+}
+
+#hud[data-faction] .telemetry-pill {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 33;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  font-size: 11px;
+  color: var(--hud-text);
+  background: var(--fac-glass);
+  border: 1px solid var(--fac-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  pointer-events: auto;
+}
+
+#hud[data-faction] #telemetry-pill[hidden] {
+  display: none !important;
+}
+
+#hud[data-faction] .tools-drawer {
+  position: absolute;
+  top: 44px;
+  right: 12px;
+  width: 276px;
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
+  padding: 10px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 35;
+  color: var(--hud-text);
+  background: var(--fac-glass);
+  border: 1px solid var(--fac-border);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  pointer-events: auto;
+}
+
+#hud[data-faction] .tools-drawer.open {
+  display: flex;
+}
+
+.tools-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 7px;
+}
+
+.tools-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.tools-tab-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--hud-muted);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 100ms, color 100ms, border-color 100ms;
+}
+
+.tools-tab-btn:hover {
+  color: var(--hud-text);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.tools-tab-btn.active {
+  color: var(--hud-text);
+  border-color: var(--fac-accent);
+  background: rgba(92, 168, 255, 0.18);
+}
+
+.tools-close-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  color: var(--hud-muted);
   width: 24px;
   height: 24px;
-  object-fit: contain;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-#hud[data-faction] .feel-drawer {
-  top: 120px;
-  padding: 12px;
+.tools-close-btn:hover {
+  color: var(--hud-text);
+  border-color: var(--fac-accent);
+}
+
+.tools-tab-pane {
+  display: none;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.tools-tab-pane.active {
+  display: flex;
+}
+
+.tools-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
+  margin-top: 2px;
+}
+
+.tools-matchup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tools-matchup-row .vs-label {
+  width: 24px;
+}
+
+.tools-matchup-row .hud-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.tools-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.tools-speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* Top Resource Strip — exact plate aspect ratio & capsule alignment */
@@ -126,17 +285,19 @@ img.chrome-frame {
 }
 
 #hud[data-faction='vanguard'] .resource-strip {
-  height: 66px;
+  width: min(458px, calc(100vw - 12px));
+  height: auto;
   aspect-ratio: 1088 / 176;
 }
 #hud[data-faction='axiom'] .resource-strip {
-  height: 60px;
+  width: min(468px, calc(100vw - 12px));
+  height: auto;
   aspect-ratio: 964 / 140;
 }
 #hud[data-faction='xenovir'] .resource-strip {
-  height: 62px;
+  width: min(740px, calc(100vw - 320px));
+  height: auto;
   aspect-ratio: 2440 / 180;
-  max-width: calc(100vw - 12px);
 }
 
 #hud[data-faction] .res-item {
@@ -145,7 +306,9 @@ img.chrome-frame {
   justify-content: flex-start;
   gap: 4px;
   min-width: 0;
-  padding: 0 6px;
+  padding: 0 3px;
+  container-type: inline-size;
+  overflow: hidden;
   background: transparent;
   color: var(--hud-text);
   font-size: 12px;
@@ -167,38 +330,61 @@ img.chrome-frame {
   display: none;
 }
 #hud[data-faction] .res-track {
-  gap: 4px;
-  font-size: 10px;
+  gap: 2px;
   color: var(--hud-muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
   width: 100%;
+  min-width: 0;
   justify-content: space-between;
+  align-items: center;
+}
+#hud[data-faction] .res-label {
+  font-size: clamp(7px, 12.5cqi, 8.5px);
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #hud[data-faction] .res-track b {
-  font-size: 12.5px;
+  font-size: clamp(9px, 17cqi, 11.5px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+  flex-shrink: 0;
+}
+#hud[data-faction] .res-item[data-wide='1'] .res-label {
+  font-size: clamp(6.5px, 10.5cqi, 7.5px);
+  letter-spacing: 0;
+}
+#hud[data-faction] .res-item[data-wide='1'] .res-track b {
+  font-size: clamp(8.5px, 15cqi, 10.5px);
 }
 
 /* Exact capsule well coordinates per faction */
-#hud[data-faction='vanguard'] .res-item.alloy { left: 17.8%; top: 31%; width: 15.6%; height: 32%; }
-#hud[data-faction='vanguard'] .res-item.flux  { left: 47.4%; top: 31%; width: 15.6%; height: 32%; }
-#hud[data-faction='vanguard'] .res-item.resonance { left: 77.1%; top: 31%; width: 15.6%; height: 32%; }
+#hud[data-faction='vanguard'] .res-item.alloy { left: 18.4%; top: 31%; width: 14.3%; height: 32%; }
+#hud[data-faction='vanguard'] .res-item.flux  { left: 48.0%; top: 31%; width: 14.4%; height: 32%; }
+#hud[data-faction='vanguard'] .res-item.resonance { left: 78.3%; top: 31%; width: 13.8%; height: 32%; }
 
-#hud[data-faction='axiom'] .res-item.alloy { left: 17.6%; top: 23%; width: 15.2%; height: 34%; }
-#hud[data-faction='axiom'] .res-item.flux  { left: 46.1%; top: 23%; width: 15.6%; height: 34%; }
-#hud[data-faction='axiom'] .res-item.resonance { left: 74.7%; top: 23%; width: 15.0%; height: 34%; }
+#hud[data-faction='axiom'] .res-item.alloy { left: 17.8%; top: 23%; width: 14.5%; height: 34%; }
+#hud[data-faction='axiom'] .res-item.flux  { left: 46.7%; top: 23%; width: 14.8%; height: 34%; }
+#hud[data-faction='axiom'] .res-item.resonance { left: 74.6%; top: 23%; width: 15.0%; height: 34%; }
 
-#hud[data-faction='xenovir'] .res-item.alloy { left: 39.8%; top: 18%; width: 5.2%; height: 30%; }
-#hud[data-faction='xenovir'] .res-item.flux  { left: 47.8%; top: 18%; width: 5.2%; height: 30%; }
-#hud[data-faction='xenovir'] .res-item.resonance { left: 55.8%; top: 18%; width: 5.4%; height: 30%; }
+#hud[data-faction='xenovir'] .res-item.alloy { left: 38.8%; top: 19%; width: 5.7%; height: 32%; }
+#hud[data-faction='xenovir'] .res-item.flux  { left: 47.3%; top: 19%; width: 5.6%; height: 32%; }
+#hud[data-faction='xenovir'] .res-item.resonance { left: 55.7%; top: 19%; width: 5.6%; height: 32%; }
+#hud[data-faction='xenovir'] .res-label {
+  display: none;
+}
 #hud[data-faction='xenovir'] .res-track {
-  font-size: 0;
   justify-content: center;
 }
 #hud[data-faction='xenovir'] .res-track b {
-  font-size: 12px;
+  font-size: clamp(8.5px, 24cqi, 12px);
+}
+#hud[data-faction='xenovir'] .res-item[data-wide='1'] .res-track b {
+  font-size: clamp(8px, 20cqi, 10.5px);
 }
 
 /* Compact secondary meta strip tucked cleanly under the top resource frame */
@@ -210,7 +396,7 @@ img.chrome-frame {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 10px;
+  padding: 2px 9px;
   border-radius: 0 0 6px 6px;
   background: var(--fac-glass);
   border: 1px solid var(--fac-border);
@@ -237,25 +423,27 @@ img.chrome-frame {
   background: rgba(255, 255, 255, 0.04);
 }
 
-/* Bottom HUD dock — locked aspect ratios, zero distortion */
+/* Bottom HUD dock — edge-to-edge concept-art layout */
 #hud[data-faction] .hud-bottom {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 6px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 0;
+  display: block;
   pointer-events: none;
+  --hud-unit: min(1vw, 1.55vh);
 }
 
 /* Minimap Panel */
 #hud[data-faction] .minimap-panel {
-  height: clamp(168px, 21vh, 224px);
-  width: auto;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
   padding: 0;
-  flex-shrink: 0;
+  aspect-ratio: auto;
   pointer-events: none;
 }
 #hud[data-faction] .minimap-caption { display: none; }
@@ -264,7 +452,8 @@ img.chrome-frame {
 }
 
 #hud[data-faction='vanguard'] .minimap-panel {
-  aspect-ratio: 600 / 556;
+  width: 22.32%;
+  height: calc(20.68 * var(--hud-unit));
 }
 #hud[data-faction='vanguard'] #minimap-canvas {
   left: 13.3%;
@@ -275,7 +464,8 @@ img.chrome-frame {
 }
 
 #hud[data-faction='axiom'] .minimap-panel {
-  aspect-ratio: 620 / 602;
+  width: 23.07%;
+  height: calc(22.40 * var(--hud-unit));
 }
 #hud[data-faction='axiom'] #minimap-canvas {
   left: 9.0%;
@@ -286,7 +476,8 @@ img.chrome-frame {
 }
 
 #hud[data-faction='xenovir'] .minimap-panel {
-  aspect-ratio: 680 / 572;
+  width: 25.30%;
+  height: calc(21.28 * var(--hud-unit));
 }
 #hud[data-faction='xenovir'] #minimap-canvas {
   left: 2.9%;
@@ -298,8 +489,9 @@ img.chrome-frame {
 
 /* Center Dock: Saved groups bar + Selection console */
 #hud[data-faction] .center-dock {
-  flex: 1 1 auto;
-  min-width: 0;
+  position: absolute;
+  bottom: 0;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -307,17 +499,30 @@ img.chrome-frame {
   gap: 4px;
   pointer-events: none;
 }
+#hud[data-faction='vanguard'] .center-dock {
+  left: 27.1%;
+  width: 44.94%;
+}
+#hud[data-faction='axiom'] .center-dock {
+  left: 27.4%;
+  width: 45.24%;
+}
+#hud[data-faction='xenovir'] .center-dock {
+  left: 26.79%;
+  width: 46.13%;
+}
 
 #hud[data-faction] .selection-console {
-  height: clamp(144px, 18vh, 192px);
-  width: auto;
-  max-width: 100%;
+  width: 100%;
+  max-width: none;
   padding: 0;
   flex-shrink: 0;
+  aspect-ratio: auto;
+  pointer-events: none;
 }
 
 #hud[data-faction='vanguard'] .selection-console {
-  aspect-ratio: 1208 / 404;
+  height: calc(15.03 * var(--hud-unit));
   --sel-port-l: 10.3%;
   --sel-port-t: 23.3%;
   --sel-port-w: 15.7%;
@@ -328,7 +533,7 @@ img.chrome-frame {
   --sel-main-h: 62.9%;
 }
 #hud[data-faction='axiom'] .selection-console {
-  aspect-ratio: 1216 / 392;
+  height: calc(14.58 * var(--hud-unit));
   --sel-port-l: 7.7%;
   --sel-port-t: 21.5%;
   --sel-port-w: 19.3%;
@@ -339,7 +544,7 @@ img.chrome-frame {
   --sel-main-h: 71.5%;
 }
 #hud[data-faction='xenovir'] .selection-console {
-  aspect-ratio: 1240 / 392;
+  height: calc(14.58 * var(--hud-unit));
   --sel-port-l: 8.2%;
   --sel-port-t: 26.5%;
   --sel-port-w: 16.8%;
@@ -352,22 +557,32 @@ img.chrome-frame {
 
 /* Saved groups bar tucked compactly above selection console */
 #hud[data-faction] .saved-groups-bar {
-  width: min(100%, 540px);
-  height: 30px;
+  width: fit-content;
+  max-width: 100%;
+  height: 26px;
   padding: 2px 6px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 6px;
-  background: var(--fac-glass);
+  background: rgba(8, 12, 20, 0.62);
   border: 1px solid var(--fac-border);
   border-radius: 5px;
   backdrop-filter: none;
   pointer-events: auto;
 }
 #hud[data-faction] .saved-groups-bar .cg-slot {
-  height: 22px;
+  height: 20px;
   width: 38px;
+}
+#hud[data-faction] .saved-groups-bar .cg-slot.empty {
+  width: 26px;
+  height: 20px;
+  opacity: 0.45;
+}
+#hud[data-faction] .saved-groups-bar .cg-slot.populated {
+  width: 38px;
+  height: 20px;
 }
 #hud[data-faction] .saved-groups-bar .hud-btn.small {
   padding: 2px 6px;
@@ -387,6 +602,7 @@ img.chrome-frame {
   padding: 4px;
   gap: 3px;
   overflow: hidden;
+  pointer-events: auto;
 }
 
 #hud[data-faction] .console-main-slot {
@@ -399,6 +615,7 @@ img.chrome-frame {
   padding: 5px 8px;
   gap: 4px;
   overflow: hidden;
+  pointer-events: auto;
 }
 
 #hud[data-faction] .console-portrait-slot .entity-portrait {
@@ -479,7 +696,10 @@ img.chrome-frame {
 }
 #hud[data-faction] .group-console-layout {
   gap: 6px;
-  align-items: center;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
 }
 #hud[data-faction] .group-side-col {
   width: 96px;
@@ -514,18 +734,70 @@ img.chrome-frame {
 #hud[data-faction] .idle-structures-grid,
 #hud[data-faction] .bldg-group-grid,
 #hud[data-faction] .subgroup-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-cols, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--grid-rows, 1), minmax(0, 1fr));
   gap: 4px;
-  align-items: center;
-  overflow-y: auto;
-  overflow-x: hidden;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  align-items: stretch;
+  align-content: stretch;
+  overflow: hidden;
 }
 #hud[data-faction] .bldg-tile {
-  width: 94px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 3px 5px;
+  justify-content: center;
+  overflow: hidden;
+}
+#hud[data-faction] .bldg-tile-icon {
+  width: 18px;
+  height: 18px;
+}
+#hud[data-faction] .bldg-tile-name {
+  font-size: 9.5px;
+}
+#hud[data-faction] .tile-next {
+  min-height: 12px;
+  gap: 4px;
+}
+#hud[data-faction] .tile-next-icon {
+  width: 12px;
+  height: 12px;
+}
+#hud[data-faction] .mini-fill-track {
+  min-width: 0;
+}
+#hud[data-faction] .is-compact .bldg-tile {
+  padding: 2px 4px;
+  gap: 2px;
+}
+#hud[data-faction] .is-compact .bldg-tile-icon {
+  width: 14px;
+  height: 14px;
+}
+#hud[data-faction] .is-compact .bldg-tile-name {
+  font-size: 8.5px;
+}
+#hud[data-faction] .is-compact .tile-next {
+  min-height: 0;
+}
+#hud[data-faction] .is-compact .tile-next.idle-tag {
+  display: none;
 }
 #hud[data-faction] .subgroup-card {
-  width: 48px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 2px;
+  justify-content: center;
+  overflow: hidden;
 }
 #hud[data-faction] .sg-icon {
   width: 24px;
@@ -534,13 +806,22 @@ img.chrome-frame {
 #hud[data-faction] .sg-name {
   font-size: 8.5px;
 }
+#hud[data-faction] .is-compact .sg-icon {
+  width: 18px;
+  height: 18px;
+}
+#hud[data-faction] .is-compact .sg-name {
+  display: none;
+}
 
 /* Command Card Panel — exact 4x3 grid alignment */
 #hud[data-faction] .context-menu-panel {
-  height: clamp(176px, 22vh, 232px);
-  width: auto;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
   padding: 0;
-  flex-shrink: 0;
+  aspect-ratio: auto;
   overflow: visible;
   pointer-events: none;
 }
@@ -549,21 +830,24 @@ img.chrome-frame {
 }
 
 #hud[data-faction='vanguard'] .context-menu-panel {
-  aspect-ratio: 656 / 504;
+  width: 24.40%;
+  height: calc(18.75 * var(--hud-unit));
   --cmd-l: 16.2%;
   --cmd-t: 19.2%;
   --cmd-w: 73.2%;
   --cmd-h: 70.0%;
 }
 #hud[data-faction='axiom'] .context-menu-panel {
-  aspect-ratio: 600 / 488;
+  width: 22.32%;
+  height: calc(18.15 * var(--hud-unit));
   --cmd-l: 11.4%;
   --cmd-t: 16.4%;
   --cmd-w: 84.0%;
   --cmd-h: 78.8%;
 }
 #hud[data-faction='xenovir'] .context-menu-panel {
-  aspect-ratio: 828 / 512;
+  width: 30.80%;
+  height: calc(19.05 * var(--hud-unit));
   --cmd-l: 35.4%;
   --cmd-t: 24.0%;
   --cmd-w: 61.8%;
@@ -792,9 +1076,9 @@ body.chrome-preview #app {
 body.chrome-preview #viewport,
 body.chrome-preview #hp-layer,
 body.chrome-preview #selection-box,
-body.chrome-preview .hud-topbar,
-body.chrome-preview .feel-drawer,
-body.chrome-preview .mod-quickbar,
+body.chrome-preview .hud-top-actions,
+body.chrome-preview .tools-drawer,
+body.chrome-preview .telemetry-pill,
 body.chrome-preview .saved-groups-bar,
 body.chrome-preview .sim-toast,
 body.chrome-preview .res-meta-bar {
@@ -920,19 +1204,4 @@ body.chrome-preview #minimap-canvas,
 body.chrome-preview #ctx-body {
   opacity: 0;
   pointer-events: none;
-}
-
-@media (max-width: 1180px) {
-  #hud[data-faction] .minimap-panel {
-    height: clamp(132px, 18vh, 172px);
-  }
-  #hud[data-faction] .selection-console {
-    height: clamp(114px, 15vh, 148px);
-  }
-  #hud[data-faction] .context-menu-panel {
-    height: clamp(140px, 19vh, 180px);
-  }
-  #hud[data-faction] .hud-topbar {
-    top: 84px;
-  }
 }

@@ -86,32 +86,9 @@ export function applyHudChrome(root: HTMLElement, faction: number): void {
   decorate(root.querySelector('.selection-console'), faction);
   decorate(root.querySelector('.context-menu-panel'), faction);
   decorate(root.querySelector('.saved-groups-bar'), faction);
-  decorate(root.querySelector('.brand'), faction);
-  decorate(root.querySelector('.toolbar-group'), faction);
+  decorate(root.querySelector('.hud-top-actions'), faction);
+  decorate(root.querySelector('.tools-drawer'), faction);
   decorate(root.querySelector('.telemetry-pill'), faction);
-  decorate(root.querySelector('.feel-drawer'), faction);
-
-  const brandDot = root.querySelector('.brand-dot') as HTMLElement | null;
-  if (brandDot) brandDot.hidden = true;
-  let emblem = root.querySelector('.brand-emblem') as HTMLImageElement | null;
-  if (!emblem) {
-    const brand = root.querySelector('.brand');
-    if (brand) {
-      brand.insertAdjacentHTML(
-        'afterbegin',
-        `<img class="brand-emblem" alt="" />`,
-      );
-      emblem = brand.querySelector('.brand-emblem');
-    }
-  }
-  if (emblem) {
-    emblem.src =
-      key === 'axiom'
-        ? '/assets/concept/ui/emblem_axiom.png'
-        : key === 'xenovir'
-          ? '/assets/concept/ui/emblem_xenovir.png'
-          : '/assets/concept/ui/emblem_vanguard.png';
-  }
 }
 
 export function initHudChrome(root: HTMLElement, faction: number): void {
