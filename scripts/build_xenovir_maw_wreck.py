@@ -219,9 +219,9 @@ def main():
     for img in bpy.data.images:
         n = img.name.lower()
         if "emissive" in n:
-            regrade_image(img, scale_rgb=(0.72, 0.38, 0.85), sat=1.10, gamma=1.15, noise_char=0.18, max_res=768, seed=81)
+            regrade_image(img, scale_rgb=(0.56, 0.30, 0.68), sat=1.05, gamma=1.20, noise_char=0.20, max_res=768, seed=81)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.76, 0.68, 0.80), sat=1.00, gamma=1.10, noise_char=0.28, max_res=768, seed=83)
+            regrade_image(img, scale_rgb=(0.56, 0.50, 0.60), sat=0.96, gamma=1.22, noise_char=0.32, max_res=768, seed=83)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 0.92, 0.94), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=85)
         else:
@@ -248,7 +248,7 @@ def main():
                 if p.z < 1.25:
                     p.z *= (1.0 - 0.30 * wt)
                 else:
-                    p.z -= 0.30 * 1.25 * wt
+                    p.z = 1.25 * (1.0 - 0.30 * wt) + (p.z - 1.25) * 0.78
                 if p.x > 0.15 and p.z < 0.95:
                     wh = smoothstep(0.15, 0.55, p.x) * smoothstep(0.95, 0.65, p.z)
                     p.z -= 0.20 * wh
@@ -256,7 +256,8 @@ def main():
             if p.x < -0.35:
                 wta = smoothstep(-0.35, -1.45, p.x)
                 p.z = max(0.08, p.z * (1.0 - 0.18 * wta) + 0.18 * wta)
-                p.y += 0.32 * wta
+                p.y += 0.38 * wta
+                p.z += 0.10 * wta
             v.co = p
         R_slump = Euler((math.radians(0.0), math.radians(8.0), 0.0), 'XYZ').to_matrix().to_4x4()
         o.data.transform(R_slump)
@@ -268,14 +269,14 @@ def main():
     add_broken_horn((0.82, -0.24, 0.018), (math.radians(4), math.radians(2), math.radians(-115)), mat_horn)
 
     mat_ichor = make_ichor_mat("MawIchor", core_rgb=(0.04, 0.02, 0.07), vein_rgb=(0.02, 0.13, 0.16), peak_alpha=0.48, seed=19)
-    add_ichor_puddle("Ichor_Chest", 0.46, 0.00, 0.42, 0.34, mat_ichor, z=0.005, yaw=0.1)
+    add_ichor_puddle("Ichor_Chest", 0.40, 0.00, 0.35, 0.27, mat_ichor, z=0.005, yaw=0.1)
 
     bake_and_ground(False)
     tris = decimate_to_budget(13500)
     bake_and_ground(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT xenovir_maw_wreck v2d tris={tris}")
+    print(f"BUILT xenovir_maw_wreck v5b tris={tris}")
 
 if __name__ == "__main__":
     main()
