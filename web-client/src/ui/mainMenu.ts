@@ -98,7 +98,6 @@ export class MainMenu {
               <button type="button" class="menu-btn" data-menu="setup"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Skirmish</button>
               <button type="button" class="menu-btn" data-menu="codex"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Codex</button>
               <button type="button" class="menu-btn" data-menu="settings"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Settings</button>
-              <button type="button" class="menu-btn" data-menu="editor"><img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_btn.png" alt="" />Editor</button>
             </nav>
           </div>
 
@@ -119,6 +118,7 @@ export class MainMenu {
             <img class="menu-plate-art" src="/assets/concept/ui/chrome/menu_foot.png" alt="" />
             <span>Vanguard · Axiom · Xenovir</span>
             <span>Air-gapped RTS</span>
+            <button type="button" class="menu-foot-btn" data-menu="editor">Editor</button>
           </div>
         </aside>
 

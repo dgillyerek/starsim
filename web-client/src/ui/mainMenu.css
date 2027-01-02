@@ -138,9 +138,9 @@
 #main-menu[data-view='home'] .menu-nav {
   position: absolute;
   left: 8.631%;
-  top: 34.2%;
-  width: 21.875%;
-  height: 48.4%;
+  top: 37.4339%;
+  width: 22.3214%;
+  height: 36.7725%;
   margin: 0;
   gap: 0;
   justify-content: space-between;
@@ -148,7 +148,12 @@
 
 #main-menu[data-view='home'] .menu-btn {
   min-height: 0;
-  height: 15.4%;
+  height: 19.4245%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 0 0.26em;
+  line-height: 1;
   font-family: 'StarSim Plate', sans-serif;
   font-size: calc(16px * var(--plate-scale));
   font-weight: 600;
@@ -161,41 +166,59 @@
     0 -1px 1px rgba(4, 16, 28, 0.65);
 }
 
-#main-menu[data-view='home'] .menu-foot {
-  position: absolute;
-  left: 3.4226%;
-  top: 87.3016%;
-  width: 15.0298%;
-  height: 9.2593%;
-  min-height: 0;
-  margin: 0;
-  padding: 0 calc(16px * var(--plate-scale));
-  background: transparent;
-  justify-content: center;
-  font-family: 'StarSim Plate', sans-serif;
-  font-size: calc(11px * var(--plate-scale));
-  letter-spacing: 0.22em;
-  white-space: nowrap;
-  color: rgba(168, 220, 236, 0.62);
-  mix-blend-mode: screen;
-  text-shadow:
-    0 0 7px rgba(80, 210, 255, 0.28),
-    0 1px 0 rgba(220, 245, 255, 0.18),
-    0 -1px 1px rgba(4, 16, 28, 0.6);
-}
-
-#main-menu[data-view='home'] .menu-foot span:last-child {
+.menu-foot-btn {
   display: none;
 }
 
-#main-menu[data-view='home'] .menu-foot span:first-of-type {
-  font-size: 0;
+#main-menu[data-view='home'] .menu-foot {
+  position: absolute;
+  left: 3.7202%;
+  top: 88.4921%;
+  width: 14.8810%;
+  height: 7.9365%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  justify-content: center;
 }
 
-#main-menu[data-view='home'] .menu-foot span:first-of-type::after {
-  content: 'SECTOR 09';
-  font-size: calc(11px * var(--plate-scale));
+#main-menu[data-view='home'] .menu-foot span {
+  display: none;
+}
+
+#main-menu[data-view='home'] .menu-foot-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 0 0 0.22em;
+  border: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+  font-family: 'StarSim Plate', sans-serif;
+  font-size: calc(13px * var(--plate-scale));
+  font-weight: 600;
   letter-spacing: 0.22em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: rgba(176, 230, 246, 0.7);
+  mix-blend-mode: screen;
+  text-shadow:
+    0 0 8px rgba(80, 210, 255, 0.32),
+    0 1px 0 rgba(230, 250, 255, 0.22),
+    0 -1px 1px rgba(4, 16, 28, 0.65);
+}
+
+#main-menu[data-view='home'] .menu-foot-btn:hover,
+#main-menu[data-view='home'] .menu-foot-btn:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 22px rgba(70, 210, 255, 0.28),
+    0 0 18px rgba(70, 210, 255, 0.28);
 }
 
 .menu-title-plate {
@@ -444,6 +467,10 @@
     position: absolute;
     inset: 12px;
     background: rgba(6, 10, 16, 0.88);
+  }
+  #main-menu[data-view='setup'] .menu-stage,
+  #main-menu[data-view='campaign'] .menu-stage {
+    inset: 0;
   }
   .codex-grid,
   .faction-pick-row {
