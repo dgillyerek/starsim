@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Standalone Round 7 build wrapper for axiom_vector_wreck (v7c).
-Run with: /workspace/tools/blender-4.2.3-linux-x64/blender -b --python /workspace/starsim-99/wrecks/axiom_vector_wreck/final_v7/build_axiom_vector_wreck.py
-"""
-import sys
-from pathlib import Path
-OUT_GLB = str(Path(__file__).resolve().parent.parent / "assets" / "models" / "axiom_vector_wreck.glb")
-sys.argv = [sys.argv[0], "--"] + ['--unit', 'axiom_vector', '--raw-glb', '/workspace/starsim-99/wrecks/axiom_vector_wreck/v7_work/trellis_clean_s107.glb', '--out-glb', OUT_GLB, '--target-span', '2.917', '--slab-cut', '0.025', '--slab-grow', '0.048', '--scale-rgb', '0.95,0.95,0.96']
-sys.path.insert(0, "/workspace/starsim-99/wrecks")
-import process_trellis_r7
-if __name__ == "__main__":
-    process_trellis_r7.main()
+"""Reproducible Round 11 build script for axiom_vector_wreck (locked-camera local edit + BVH depth-tested plate reprojection)."""
+import subprocess, sys, os
+
+BLENDER = "/workspace/tools/blender-4.2.3-linux-x64/blender"
+SCRIPT = "/workspace/starsim-99/wrecks/reproject_and_edit_r11.py"
+OUT_GLB = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "assets", "models", "axiom_vector_wreck.glb")
+
+cmd = [BLENDER, "-b", "--python-exit-code", "1", "--python", SCRIPT, "--", "--out-glb", OUT_GLB] + ['--unit', 'axiom_vector', '--in-glb', '/workspace/starsim-99/wrecks/axiom_vector_wreck/final_v7/axiom_vector_wreck.glb', '--local-warp', '[{"px": 640, "py": 230, "rad_px": 190, "dsx": 0.05, "dsy": 0.14}, {"px": 500, "py": 700, "rad_px": 160, "dsx": 0.04, "dsy": -0.05}, {"px": 380, "py": 820, "rad_px": 110, "dsx": 0.03, "dsy": 0.05}]', '--blend', '0.88', '--gain', '1.18']
+subprocess.run(cmd, check=True)
+print("Built:", OUT_GLB)
