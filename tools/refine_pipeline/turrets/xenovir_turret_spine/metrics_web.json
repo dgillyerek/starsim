@@ -1,0 +1,44 @@
+{
+  "asset": "xenovir_turret_spine",
+  "glb": "/workspace/starsim-99/turrets/round_r1/xenovir_turret_spine/xenovir_turret_spine_web.glb",
+  "hero": {
+    "iou": 0.776,
+    "l1_all": 18.51,
+    "l1_fg": 27.09,
+    "ssim": 0.7285,
+    "concept_bbox": [
+      149,
+      106,
+      874,
+      937
+    ],
+    "render_bbox": [
+      181,
+      110,
+      829,
+      919
+    ],
+    "concept_area": 254945,
+    "render_area": 242824,
+    "headline_grade": 90.73,
+    "harsh_grade": 80.3
+  },
+  "turnaround": {},
+  "rig": {
+    "bytes": 1490372,
+    "tris": 13999,
+    "nodes": [
+      "TurretPitch",
+      "TurretYaw",
+      "Base"
+    ],
+    "animations": [
+      "Attack",
+      "Idle"
+    ],
+    "materials": [
+      "Xenovir_Spine_Mat"
+    ]
+  },
+  "ingame_mask_components": {}
+}

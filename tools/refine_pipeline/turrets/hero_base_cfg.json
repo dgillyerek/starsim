@@ -1,0 +1,59 @@
+{
+  "glbPath": "/repo/assets/models/xenovir_turret_spine.glb",
+  "background": {
+    "radial": true,
+    "innerColor": "#313a44",
+    "midColor": "#273038",
+    "outerColor": "#222a32"
+  },
+  "renderer": {
+    "exposure": 1.04,
+    "toneMapping": "ACESFilmic"
+  },
+  "bloom": {
+    "enabled": true,
+    "strength": 0.3,
+    "radius": 0.5,
+    "threshold": 0.78
+  },
+  "lighting": {
+    "envIntensity": 0.82,
+    "hemiSky": "#d0dce8",
+    "hemiGround": "#232028",
+    "hemiIntensity": 0.58,
+    "keyColor": "#fff2f6",
+    "keyIntensity": 2.2,
+    "keyPos": [
+      3.4,
+      5.4,
+      3
+    ],
+    "fillColor": "#b8c8dc",
+    "fillIntensity": 0.95,
+    "fillPos": [
+      -3.2,
+      2.6,
+      2.8
+    ],
+    "rimColor": "#d8c4f0",
+    "rimIntensity": 1.1,
+    "rimPos": [
+      -2.8,
+      4,
+      -3.2
+    ]
+  },
+  "groundShadow": true,
+  "groundShadowOpacity": 0.42,
+  "camera": {
+    "fov": 24.0,
+    "azimuthDeg": 42.2,
+    "elevationDeg": 15.65,
+    "distance": 7.692,
+    "target": [
+      0.06,
+      1.05,
+      0.027
+    ]
+  }
+}
