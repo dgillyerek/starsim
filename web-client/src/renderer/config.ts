@@ -267,7 +267,7 @@ export const BUILDING_GLB_HEIGHT: Record<string, number> = {
   xenovir_spine: 2.38,
   vanguard_depot: 0.946,
   axiom_capacitor: 1.582,
-  xenovir_node: 1.425,
+  xenovir_node: 1.529,
 };
 
 export function buildingHpOffset(kind: number, faction: number, radius: number): number {
