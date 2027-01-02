@@ -2,9 +2,8 @@
 """Optimize web-client/public/assets GLB files in-place without touching master assets/.
 
 Operations:
-1. sector09.glb: deduplicate/strip embedded image payloads not referenced by HeroEnv_
-   materials (replacing them with a single shared 1x1 PNG so all glTF indices remain valid),
-   and cap HeroEnv_ textures at 1024px.
+1. sector09.glb: cap embedded textures at 1024px without stripping env_* / Mat_*
+   material textures (e.g. Relay Core, Hangar Bunkers, Radar Dishes, orb_plasma).
 2. web-client/public/assets/models/**/*.glb: resize oversized embedded textures
    (1024px max for units/buildings, 512px max for mites/cargo/stage variants/wrecks) and repack
    the binary glTF 2.0 BIN chunk with 4-byte alignment.
@@ -276,7 +275,7 @@ def main() -> None:
     total_saved = 0
 
     if SECTOR09_GLB.exists():
-        b, a, r, s = optimize_glb(SECTOR09_GLB, max_dim=1024, keep_only_prefix="HeroEnv_")
+        b, a, r, s = optimize_glb(SECTOR09_GLB, max_dim=1024)
         total_saved += b - a
         print(
             f"sector09.glb: {b/1e6:.2f} MB -> {a/1e6:.2f} MB "
