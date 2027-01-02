@@ -373,13 +373,13 @@ add_cyl("WeldCable_01", Vector((-0.06, -0.78, 0.016)), Vector((0.34, -0.76, 0.01
 add_cyl("WeldCable_02", Vector(( 0.34, -0.76, 0.016)), Vector((0.68, -0.48, 0.016)), 0.012, 0.012, M_CABLE, verts=8)
 
 # Partial upper-silo construction collar & amber weld-tack points (stage coherence with tall silo)
-silo_cx, silo_cy = -0.485, 0.082
+silo_cx, silo_cy = -0.455, 0.105
 for si, sdeg in enumerate((70.0, 145.0, 215.0, 290.0)):
     sa = math.radians(sdeg)
-    sx = silo_cx + math.cos(sa) * 0.215
-    sy = silo_cy + math.sin(sa) * 0.215
-    add_box(f"SiloMid_Bracket_{si}", (sx, sy, 0.96), (0.036, 0.036, 0.070), M_PRIMER)
+    sx = silo_cx + math.cos(sa) * 0.195
+    sy = silo_cy + math.sin(sa) * 0.195
+    add_box(f"SiloMid_Bracket_{si}", (sx, sy, 0.90), (0.036, 0.036, 0.070), M_PRIMER)
     if si in (0, 3):
-        add_box(f"SiloMid_WeldTack_{si}", (sx, sy, 0.98), (0.026, 0.026, 0.016), M_WELD)
+        add_box(f"SiloMid_WeldTack_{si}", (sx, sy, 0.92), (0.026, 0.026, 0.016), M_WELD)
 
 ground_and_export(OUT_GLB, max_tris=35000)

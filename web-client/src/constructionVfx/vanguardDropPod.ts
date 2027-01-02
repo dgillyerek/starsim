@@ -377,10 +377,10 @@ export function updateVanguardDropPodRig(
   const facingDir = st.facingDir ?? params.facingDir ?? 1;
 
   // Measured tall cylindrical silo center & rim on vanguard_t12_drop_armory.glb (scale 1).
-  const chuteX = -0.485 * bldgRadius * facingDir;
-  const chuteZ = -0.082 * bldgRadius * facingDir;
-  const chuteTopY = 1.01 * bldgRadius;
-  const chuteDockY = 0.78 * bldgRadius;
+  const chuteX = -0.455 * bldgRadius * facingDir;
+  const chuteZ = -0.105 * bldgRadius * facingDir;
+  const chuteTopY = 0.945 * bldgRadius;
+  const chuteDockY = 0.73 * bldgRadius;
   const bayX = 0.36 * bldgRadius * facingDir;
   const bayY = 0.40 * bldgRadius;
   const doorZ = DROP_ARMORY_DOOR_Z * bldgRadius * facingDir;
