@@ -1428,3 +1428,225 @@ use crate::*;
             );
         }
     }
+
+    #[test]
+    fn test_enemy_unit_blocks_building_placement() {
+        let mut sim = Simulation::new(0, 2, 1301);
+        sim.economies[0].alloy = 500;
+        sim.economies[0].flux = 200;
+        let site_x = Fx::from_int(-40);
+        let site_y = Fx::from_int(18);
+        let enemy_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 1 && !u.kind.is_harvester())
+            .expect("enemy unit")
+            .id;
+        {
+            let enemy = sim.units.iter_mut().find(|u| u.id == enemy_id).unwrap();
+            enemy.x = site_x;
+            enemy.y = site_y;
+            enemy.prev_x = site_x;
+            enemy.prev_y = site_y;
+            enemy.order = Order::Idle;
+        }
+        let before_buildings = sim.buildings.len();
+        let before_alloy = sim.economies[0].alloy;
+        assert!(
+            !sim.cmd_build(0, BuildingKind::VanguardSupplyDepot as u8, site_x, site_y),
+            "idle enemy unit on site must block building placement"
+        );
+        assert_eq!(sim.buildings.len(), before_buildings);
+        assert_eq!(sim.economies[0].alloy, before_alloy);
+
+        // Moving enemy unit also blocks placement.
+        sim.units.iter_mut().find(|u| u.id == enemy_id).unwrap().order = Order::Move {
+            x: Fx::from_int(-20),
+            y: Fx::from_int(18),
+        };
+        assert!(
+            !sim.cmd_build(0, BuildingKind::VanguardSupplyDepot as u8, site_x, site_y),
+            "moving enemy unit on site must block building placement"
+        );
+        assert_eq!(sim.buildings.len(), before_buildings);
+        assert_eq!(sim.economies[0].alloy, before_alloy);
+    }
+
+    #[test]
+    fn test_friendly_hold_position_unit_blocks_building_placement() {
+        let mut sim = Simulation::new(0, 2, 1302);
+        sim.economies[0].alloy = 500;
+        sim.economies[0].flux = 200;
+        let site_x = Fx::from_int(-40);
+        let site_y = Fx::from_int(18);
+        let unit_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && !u.kind.is_harvester())
+            .expect("player combat unit")
+            .id;
+        {
+            let u = sim.units.iter_mut().find(|u| u.id == unit_id).unwrap();
+            u.x = site_x;
+            u.y = site_y;
+            u.prev_x = site_x;
+            u.prev_y = site_y;
+            u.order = Order::HoldPosition;
+        }
+        let before_buildings = sim.buildings.len();
+        assert!(
+            !sim.cmd_build(0, BuildingKind::VanguardSupplyDepot as u8, site_x, site_y),
+            "friendly unit on HoldPosition must block building placement"
+        );
+        assert_eq!(sim.buildings.len(), before_buildings);
+    }
+
+    #[test]
+    fn test_friendly_idle_unit_displaced_by_building_placement() {
+        let mut sim = Simulation::new(0, 2, 1303);
+        sim.economies[0].alloy = 500;
+        sim.economies[0].flux = 200;
+        let site_x = Fx::from_int(-40);
+        let site_y = Fx::from_int(18);
+        let unit_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && !u.kind.is_harvester())
+            .expect("player combat unit")
+            .id;
+        {
+            let u = sim.units.iter_mut().find(|u| u.id == unit_id).unwrap();
+            u.x = site_x;
+            u.y = site_y;
+            u.prev_x = site_x;
+            u.prev_y = site_y;
+            u.order = Order::Idle;
+        }
+        assert!(
+            sim.cmd_build(0, BuildingKind::VanguardSupplyDepot as u8, site_x, site_y),
+            "friendly idle unit should allow placement and step aside"
+        );
+        let b = sim.buildings.last().unwrap();
+        let bx = b.x;
+        let by = b.y;
+        let br = b.radius;
+        let bid = b.id;
+
+        wait_until_unit_emerged(&mut sim, unit_id);
+        let u = sim.units.iter().find(|u| u.id == unit_id).unwrap();
+        let ur = u.kind.stats().radius;
+        assert!(
+            !Fx::within_dist(u.x.sub(bx), u.y.sub(by), br.add(ur).sub(Fx::from_ratio(8, 100))),
+            "displaced idle unit should end outside building footprint (dist={} vs min={})",
+            Fx::len(u.x.sub(bx), u.y.sub(by)).to_f32(),
+            br.add(ur).to_f32()
+        );
+        assert_eq!(u.exiting_building_id, None);
+        assert!(matches!(u.order, Order::Idle), "expected Idle after displacement, got {:?}", u.order);
+        let _ = bid;
+    }
+
+    #[test]
+    fn test_friendly_moving_unit_exits_and_resumes_order() {
+        let mut sim = Simulation::new(0, 2, 1304);
+        sim.economies[0].alloy = 500;
+        sim.economies[0].flux = 200;
+        let site_x = Fx::from_int(-40);
+        let site_y = Fx::from_int(18);
+        let dest_x = Fx::from_int(-25);
+        let dest_y = Fx::from_int(18);
+        let unit_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && !u.kind.is_harvester())
+            .expect("player combat unit")
+            .id;
+        {
+            let u = sim.units.iter_mut().find(|u| u.id == unit_id).unwrap();
+            u.x = site_x;
+            u.y = site_y;
+            u.prev_x = site_x;
+            u.prev_y = site_y;
+            u.order = Order::Move {
+                x: dest_x,
+                y: dest_y,
+            };
+        }
+        assert!(
+            sim.cmd_build(0, BuildingKind::VanguardSupplyDepot as u8, site_x, site_y),
+            "friendly moving unit should allow placement"
+        );
+        let b = sim.buildings.last().unwrap();
+        let bx = b.x;
+        let by = b.y;
+        let br = b.radius;
+
+        wait_until_unit_emerged(&mut sim, unit_id);
+        let u = sim.units.iter().find(|u| u.id == unit_id).unwrap();
+        let ur = u.kind.stats().radius;
+        assert!(
+            !Fx::within_dist(u.x.sub(bx), u.y.sub(by), br.add(ur).sub(Fx::from_ratio(8, 100))),
+            "displaced moving unit should clear building footprint"
+        );
+        assert!(
+            matches!(u.order, Order::Move { x, y } if x == dest_x && y == dest_y),
+            "expected unit to resume Move to ({}, {}), got {:?}",
+            dest_x.to_f32(),
+            dest_y.to_f32(),
+            u.order
+        );
+    }
+
+    #[test]
+    fn test_builder_standing_on_site_exits_and_completes_construction() {
+        let mut sim = Simulation::new(0, 2, 1305);
+        sim.economies[0].alloy = 500;
+        sim.economies[0].flux = 200;
+        let site_x = Fx::from_int(-40);
+        let site_y = Fx::from_int(18);
+        let worker_id = sim
+            .units
+            .iter()
+            .find(|u| u.alive && u.team == 0 && u.kind.is_harvester())
+            .expect("player harvester")
+            .id;
+        {
+            let w = sim.units.iter_mut().find(|u| u.id == worker_id).unwrap();
+            w.x = site_x;
+            w.y = site_y;
+            w.prev_x = site_x;
+            w.prev_y = site_y;
+            w.order = Order::Idle;
+        }
+        assert!(
+            sim.cmd_build_with_workers(
+                0,
+                BuildingKind::VanguardSupplyDepot as u8,
+                site_x,
+                site_y,
+                &[worker_id],
+            ),
+            "builder standing on site should be allowed to place building"
+        );
+        let bid = sim.buildings.last().unwrap().id;
+        let total = sim.buildings.last().unwrap().construct_total_ticks;
+        let bx = sim.buildings.last().unwrap().x;
+        let by = sim.buildings.last().unwrap().y;
+        let br = sim.buildings.last().unwrap().radius;
+
+        for _ in 0..(total + 400) {
+            sim.step();
+            let b = sim.buildings.iter().find(|b| b.id == bid).unwrap();
+            if b.is_complete() {
+                break;
+            }
+        }
+        let b = sim.buildings.iter().find(|b| b.id == bid).unwrap();
+        assert!(b.is_complete(), "builder should exit footprint and complete construction");
+        let w = sim.units.iter().find(|u| u.id == worker_id).unwrap();
+        let wr = w.kind.stats().radius;
+        assert!(
+            !Fx::within_dist(w.x.sub(bx), w.y.sub(by), br.add(wr).sub(Fx::from_ratio(8, 100))),
+            "builder should remain outside completed building footprint"
+        );
+    }

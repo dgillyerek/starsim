@@ -102,6 +102,7 @@ export function isPlacementValid(
   y: number,
   radius: number,
   terrainHeight: (x: number, y: number) => number,
+  team = 0,
 ): boolean {
   if (isCliffBlocked(x, y)) return false;
   if (terrainHeight(x, y) < -1.4) return false;
@@ -118,6 +119,10 @@ export function isPlacementValid(
   for (const o of renderer.lastObstacles) {
     const minD = radius + o.radius + 0.4;
     if (Math.hypot(o.x - x, o.y - y) < minD) return false;
+  }
+  for (const u of renderer.lastRenderedUnits.values()) {
+    const minD = radius + u.radius;
+    if (Math.hypot(u.x - x, u.y - y) <= minD && (u.team !== team || u.onHold)) return false;
   }
   return true;
 }

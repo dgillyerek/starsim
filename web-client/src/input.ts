@@ -34,7 +34,6 @@ export class RtsInput {
   private dragStart: { x: number; y: number } | null = null;
   private isBoxDragging = false;
   private isPanDragging = false;
-  private placementGhostDirty = false;
   private panLast = { x: 0, y: 0 };
   private keysDown = new Set<string>();
   private mouseClient = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
@@ -503,7 +502,6 @@ export class RtsInput {
       }
 
       if (this.placingBuildingKind !== null) {
-        this.placementGhostDirty = true;
       }
       this.refreshCursor();
 
@@ -667,8 +665,7 @@ export class RtsInput {
     if (dx !== 0 || dz !== 0) {
       this.renderer.panCamera(dx, dz);
     }
-    if (this.placementGhostDirty && this.placingBuildingKind !== null) {
-      this.placementGhostDirty = false;
+    if (this.placingBuildingKind !== null) {
       this.updatePlacementGhost(this.mouseClient.x, this.mouseClient.y);
     }
   }

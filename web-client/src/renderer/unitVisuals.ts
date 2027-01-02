@@ -564,6 +564,7 @@ export class UnitManager {
         abilityCdRatio,
         formMode,
         meshLinks,
+        onHold: orderFlag === 1,
       });
 
       if (kind === UnitKind.RazorMite && mitePool && miteCount < mitePool.capacity) {

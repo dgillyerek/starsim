@@ -53,6 +53,7 @@ export interface RenderedUnitInfo {
   abilityCdRatio: number;
   formMode: number;
   meshLinks: number;
+  onHold: boolean;
 }
 
 export interface RenderedObstacleInfo {

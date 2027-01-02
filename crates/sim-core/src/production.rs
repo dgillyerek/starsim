@@ -3,9 +3,9 @@ use crate::economy::{find_building_idx_by_id, find_node_idx_by_id};
 use crate::fixed::Fx;
 use crate::terrain::{is_cliff_blocked, terrain_height};
 use crate::types::{
-    Building, BuildingKind, Faction, Order, SimEvent, SimEventKind, TeamEconomy, UnitKind,
-    ARENA_HALF_H, ARENA_HALF_W, CANCEL_BUILD_REFUND_PCT, CONSTRUCT_START_HP_PCT, SUPPLY_MAX,
-    TRAIN_QUEUE_CAP,
+    AttackPhase, Building, BuildingKind, Faction, Order, SimEvent, SimEventKind, TeamEconomy,
+    UnitKind, ARENA_HALF_H, ARENA_HALF_W, CANCEL_BUILD_REFUND_PCT, CONSTRUCT_START_HP_PCT,
+    SUPPLY_MAX, TRAIN_QUEUE_CAP,
 };
 use crate::Simulation;
 
@@ -54,7 +54,9 @@ impl Simulation {
                     let u = &self.units[ui];
                     u.alive
                         && u.team == team
-                        && matches!(u.order, Order::Build { building_id } if building_id == bid)
+                        && (matches!(u.order, Order::Build { building_id } if building_id == bid)
+                            || (u.exiting_building_id == Some(bid)
+                                && matches!(u.pending_exit_order, Order::Build { building_id } if building_id == bid)))
                 })
             });
             if builder_ok.is_none() {
@@ -62,6 +64,9 @@ impl Simulation {
                 continue;
             }
             let ui = builder_ok.unwrap();
+            if self.units[ui].exiting_building_id == Some(bid) {
+                continue;
+            }
             let ur = self.units[ui].kind.stats().radius;
             let arrive = br.add(ur).add(Fx::from_ratio(55, 100));
             if !Fx::within_dist(self.units[ui].x.sub(bx), self.units[ui].y.sub(by), arrive) {
@@ -234,7 +239,7 @@ impl Simulation {
         true
     }
 
-    pub(crate) fn placement_blocked(&self, x: Fx, y: Fx, radius: Fx) -> bool {
+    pub(crate) fn placement_blocked(&self, team: u8, x: Fx, y: Fx, radius: Fx) -> bool {
         if is_cliff_blocked(x, y) {
             return true;
         }
@@ -268,7 +273,84 @@ impl Simulation {
                 return true;
             }
         }
+        for u in &self.units {
+            if !u.alive {
+                continue;
+            }
+            let min_d = radius.add(u.kind.stats().radius);
+            if Fx::within_dist(u.x.sub(x), u.y.sub(y), min_d)
+                && (self.is_enemy(team, u.team) || matches!(u.order, Order::HoldPosition))
+            {
+                return true;
+            }
+        }
         false
+    }
+
+    fn displace_units_for_building(&mut self, building_id: u32) {
+        let Some(bi) = find_building_idx_by_id(&self.buildings, building_id) else {
+            return;
+        };
+        let bx = self.buildings[bi].x;
+        let by = self.buildings[bi].y;
+        let br = self.buildings[bi].radius;
+        let bteam = self.buildings[bi].team;
+        let u_len = self.units.len();
+        for i in 0..u_len {
+            if !self.units[i].alive
+                || self.is_enemy(bteam, self.units[i].team)
+                || matches!(self.units[i].order, Order::HoldPosition)
+            {
+                continue;
+            }
+            let ur = self.units[i].kind.stats().radius;
+            if !Fx::within_dist(self.units[i].x.sub(bx), self.units[i].y.sub(by), br.add(ur)) {
+                continue;
+            }
+            let (exit_x, exit_y) = crate::building_exits::choose_displacement_exit(
+                self.units[i].x,
+                self.units[i].y,
+                self.units[i].id,
+                ur,
+                &self.buildings[bi],
+                &self.buildings,
+                &self.obstacles,
+                &self.resources,
+                &self.map,
+            );
+            let pending = if self.units[i].is_exiting_building() {
+                self.units[i].pending_exit_order
+            } else {
+                match self.units[i].order {
+                    Order::Idle => Order::Idle,
+                    Order::Move { x, y }
+                        if Fx::within_dist(x.sub(bx), y.sub(by), br.add(ur)) =>
+                    {
+                        Order::Idle
+                    }
+                    Order::AttackMove { x, y }
+                        if Fx::within_dist(x.sub(bx), y.sub(by), br.add(ur)) =>
+                    {
+                        Order::Idle
+                    }
+                    other => other,
+                }
+            };
+            let u = &mut self.units[i];
+            u.exiting_building_id = Some(building_id);
+            u.exit_target_x = exit_x;
+            u.exit_target_y = exit_y;
+            u.exit_wait_ticks = 0;
+            // Subtract 1 to avoid the spawn_turn_hold stall check in steering.rs.
+            u.exit_ticks_left = crate::economy::BUILDING_EXIT_TIMEOUT_TICKS.saturating_sub(1);
+            u.pending_exit_order = pending;
+            u.pending_auto_gather = false;
+            u.order = Order::Move {
+                x: exit_x,
+                y: exit_y,
+            };
+            u.attack_phase = AttackPhase::Ready;
+        }
     }
 
     fn drop_armory_stairs_blocked(&self, team: u8, x: Fx, y: Fx, radius: Fx) -> bool {
@@ -325,7 +407,7 @@ impl Simulation {
         let stats = kind.stats(faction);
         let cx = x.clamp(ARENA_HALF_W.neg(), ARENA_HALF_W);
         let cy = y.clamp(ARENA_HALF_H.neg(), ARENA_HALF_H);
-        if self.placement_blocked(cx, cy, stats.radius) {
+        if self.placement_blocked(team, cx, cy, stats.radius) {
             return false;
         }
         if kind == BuildingKind::DropArmory && self.drop_armory_stairs_blocked(team, cx, cy, stats.radius) {
@@ -379,6 +461,7 @@ impl Simulation {
         });
         self.map.stamp_building(cx, cy, stats.radius, true);
         self.assign_build_order(worker_idx, bid, false);
+        self.displace_units_for_building(bid);
         self.events.push(SimEvent {
             kind: SimEventKind::BuildingPlaced,
             team,

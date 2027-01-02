@@ -242,6 +242,65 @@ pub fn choose_building_exit(
     (spawn_x, spawn_y, exit_x, exit_y, chosen)
 }
 
+/// Choose a clear point just outside a newly placed building footprint for a unit
+/// standing inside it to walk out to.
+pub(crate) fn choose_displacement_exit(
+    unit_x: Fx,
+    unit_y: Fx,
+    unit_id: u32,
+    unit_radius: Fx,
+    building: &Building,
+    buildings: &[Building],
+    obstacles: &[Obstacle],
+    resources: &[ResourceNode],
+    map: &MapData,
+) -> (Fx, Fx) {
+    let dx = unit_x.sub(building.x);
+    let dy = unit_y.sub(building.y);
+    let base_angle = if dx.0.abs() > 4 || dy.0.abs() > 4 {
+        Fx::angle_from_vec(dx, dy)
+    } else {
+        ((unit_id as i32).wrapping_mul(512)) & Fx::ANGLE_MASK
+    };
+    let base_dist = building.radius.add(unit_radius).add(Fx::from_ratio(45, 100));
+    const ANGLE_OFFSETS: [i32; 16] = [
+        0, 256, -256, 512, -512, 768, -768, 1024, -1024, 1280, -1280, 1536, -1536, 1792, -1792,
+        2048,
+    ];
+    for dist in [base_dist, base_dist.add(Fx::from_ratio(80, 100))] {
+        for offset in ANGLE_OFFSETS {
+            let ang = (base_angle + offset) & Fx::ANGLE_MASK;
+            let (sy, cx_dir) = Fx::sin_cos(ang);
+            let cx = building.x.add(cx_dir.mul(dist));
+            let cy = building.y.add(sy.mul(dist));
+            if exit_point_clear(
+                cx,
+                cy,
+                unit_radius,
+                building.id,
+                buildings,
+                obstacles,
+                resources,
+                map,
+            ) {
+                return (cx, cy);
+            }
+        }
+    }
+    let lim_x = ARENA_HALF_W.sub(unit_radius);
+    let lim_y = ARENA_HALF_H.sub(unit_radius);
+    let (sy, cx_dir) = Fx::sin_cos(base_angle);
+    let fx = building
+        .x
+        .add(cx_dir.mul(base_dist))
+        .clamp(lim_x.neg(), lim_x);
+    let fy = building
+        .y
+        .add(sy.mul(base_dist))
+        .clamp(lim_y.neg(), lim_y);
+    (fx, fy)
+}
+
 fn unit_cleared_parent(unit: &Unit, building: &Building) -> bool {
     let unit_r = unit.kind.stats().radius;
     // Drop Armory stairs extend past the body radius, so emergence ends at the stair lip.
@@ -373,14 +432,18 @@ pub fn step_building_exits(
         units[i].exiting_building_id = None;
         units[i].exit_ticks_left = 0;
         if resume {
-            if !units[i].order_queue.is_empty() {
+            if !matches!(units[i].pending_exit_order, Order::Idle) || units[i].pending_auto_gather {
+                apply_pending_exit_behavior(units, i, resources);
+                units[i].pending_exit_order = Order::Idle;
+                units[i].pending_auto_gather = false;
+            } else if !units[i].order_queue.is_empty() {
                 units[i].order = units[i].order_queue.remove(0);
                 units[i].pending_exit_order = Order::Idle;
                 units[i].pending_auto_gather = false;
             } else {
-                apply_pending_exit_behavior(units, i, resources);
-                units[i].pending_exit_order = Order::Idle;
-                units[i].pending_auto_gather = false;
+                units[i].order = Order::Idle;
+                units[i].leash_x = units[i].x;
+                units[i].leash_y = units[i].y;
             }
         } else {
             units[i].pending_exit_order = Order::Idle;
