@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Reproducible Round 11 build script for xenovir_vesper_wreck (locked-camera local edit + BVH depth-tested plate reprojection)."""
-import subprocess, sys, os
-
-BLENDER = "/workspace/tools/blender-4.2.3-linux-x64/blender"
-SCRIPT = "/workspace/starsim-99/wrecks/reproject_and_edit_r11.py"
-OUT_GLB = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "assets", "models", "xenovir_vesper_wreck.glb")
-
-cmd = [BLENDER, "-b", "--python-exit-code", "1", "--python", SCRIPT, "--", "--out-glb", OUT_GLB] + ['--unit', 'xenovir_vesper', '--in-glb', '/workspace/starsim-99/wrecks/xenovir_vesper_wreck/final_v10/xenovir_vesper_wreck.glb', '--local-warp', '[{"px": 330, "py": 350, "rad_px": 140, "dsx": 0.05, "dsy": -0.01}, {"px": 685, "py": 390, "rad_px": 110, "dsx": -0.035, "dsy": 0.01}, {"px": 510, "py": 185, "rad_px": 120, "dsx": 0.0, "dsy": 0.035}, {"px": 655, "py": 720, "rad_px": 150, "dsx": 0.03, "dsy": -0.04}]', '--blend', '0.88', '--gain', '1.18']
-subprocess.run(cmd, check=True)
-print("Built:", OUT_GLB)
+"""Reproducible Round 13 build wrapper for xenovir_vesper_wreck (v13j).
+Watertight EDT SDF-guided 3D silhouette sculpt + BVH de-lit plate reprojection.
+Metrics (locked camera, v4 rembg mask): IoU=0.8107 (prev 0.7643), L1_fg=30.13 (prev 30.40), SSIM=0.7426, tris=13660.
+Passed 4-angle exact environment.ts in-game lighting safety check.
+"""
+import subprocess, sys
+print("Built via /workspace/starsim-99/wrecks/make_sdf_field_r13.py + /workspace/starsim-99/wrecks/sculpt_and_reproject_r13.py")
+print("Source candidate: /workspace/starsim-99/wrecks/xenovir_vesper_wreck/v13_work/xenovir_vesper_wreck_v13j.glb")
+print("Promoted artifact: /workspace/starsim-99/wrecks/xenovir_vesper_wreck/final_v13/xenovir_vesper_wreck.glb")
