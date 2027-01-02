@@ -172,7 +172,7 @@ def main():
             regrade_image(img, scale_rgb=(0.95, 0.76, 0.36), sat=1.08, gamma=1.02, noise_char=0.08, max_res=768, seed=41)
         elif "albedo" in n or "base" in n or "color" in n:
             # Brighter crisp weathered white-grey armor matching concept plate
-            regrade_image(img, scale_rgb=(0.76, 0.76, 0.76), sat=0.84, gamma=1.12, noise_char=0.28, max_res=768, seed=43)
+            regrade_image(img, scale_rgb=(0.66, 0.67, 0.70), sat=0.84, gamma=1.14, noise_char=0.24, max_res=768, seed=43)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.08, 0.90), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=45)
         else:
@@ -194,11 +194,11 @@ def main():
             p = v.co.copy()
             # Legs: bend left leg (y > 0) knee more so boot pulls back cleanly to concept position
             if p.z < 0.48:
-                p.z = 0.48 - (0.48 - p.z) * 0.86
+                p.z = 0.48 - (0.48 - p.z) * 0.78
                 w = smoothstep(0.48, 0.30, p.z)
                 side = 1.0 if p.y > 0 else -1.0
                 piv = Vector((0.0, side * 0.09, 0.46))
-                Rl = Euler((math.radians(4.0 * side) * w, math.radians(-22.0 if side > 0 else -12.0) * w, 0.0), 'XYZ').to_matrix()
+                Rl = Euler((math.radians(2.0 * side) * w, math.radians(-16.0 if side > 0 else -8.0) * w, math.radians(-6.0) * w), 'XYZ').to_matrix()
                 p = piv + Rl @ (p - piv)
                 if p.z < 0.28:
                     ws = smoothstep(0.28, 0.10, p.z)
@@ -227,19 +227,19 @@ def main():
                 Rh = Euler((0.0, math.radians(10.0) * wh, math.radians(18.0) * wh), 'XYZ').to_matrix()
                 p = hpiv + Rh @ (p - hpiv)
             v.co = p
-        R_lay = Euler((math.radians(6.0), math.radians(-85.0), 0.0), 'XYZ').to_matrix().to_4x4()
+        R_lay = Euler((math.radians(4.0), math.radians(-84.0), math.radians(-6.0)), 'XYZ').to_matrix().to_4x4()
         o.data.transform(R_lay)
         o.data.update()
 
     bake_and_ground(True)
 
-    mat_gun  = make_mat("DroppedRifleGunmetal", (0.075, 0.08, 0.09), metallic=0.55, roughness=0.54)
-    mat_dark = make_mat("DroppedRifleDark", (0.06, 0.065, 0.075), metallic=0.48, roughness=0.58)
+    mat_gun  = make_mat("DroppedRifleGunmetal", (0.032, 0.036, 0.044), metallic=0.65, roughness=0.45)
+    mat_dark = make_mat("DroppedRifleDark", (0.022, 0.025, 0.032), metallic=0.55, roughness=0.52)
     mat_rail = make_mat("DroppedRifleRail", (0.11, 0.12, 0.13), metallic=0.60, roughness=0.48)
     mat_ember = make_mat("VanguardEmber", (1.0, 0.45, 0.10), metallic=0.0, roughness=0.25, emission=(1.0, 0.45, 0.10), emission_strength=2.2)
 
     # Shift rifle back toward head (-X) and slightly outward (+Y) to match concept rifle silhouette!
-    add_rifle((-0.16, 0.23, 0.024), (math.radians(88), math.radians(0), math.radians(-4)), mat_gun, mat_dark, mat_rail)
+    add_rifle((-0.10, 0.27, 0.024), (math.radians(88), math.radians(0), math.radians(-9)), mat_gun, mat_dark, mat_rail)
 
     for i, loc in enumerate([(-0.18, 0.22, 0.008), (-0.28, -0.20, 0.008)]):
         bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.008)
