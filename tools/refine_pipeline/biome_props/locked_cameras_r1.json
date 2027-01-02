@@ -1,0 +1,98 @@
+{
+  "env_preserve_dome_and_gate": {
+    "biome": "preserve",
+    "prev_grade": 88,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_preserve_dome_and_gate.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_preserve_dome_and_gate/work/concept_mask_rembg.png",
+    "bg_hex": "#25282d",
+    "az": 55.0,
+    "el": 28.0,
+    "dist": 37.32714608362299,
+    "fov": 28.0,
+    "target": [
+      0.8948938653689998,
+      1.9227818190684292,
+      0.34196547656126147
+    ]
+  },
+  "env_preserve_axiom_spire": {
+    "biome": "preserve",
+    "prev_grade": 88,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_preserve_axiom_spire.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_preserve_axiom_spire/work/concept_mask_rembg.png",
+    "bg_hex": "#25282d",
+    "az": 90.0,
+    "el": 24.3,
+    "dist": 35.61663733405103,
+    "fov": 28.0,
+    "target": [
+      0.35676847551241464,
+      6.563038206543815,
+      -0.004330042056831192
+    ]
+  },
+  "env_trench_chitin_ribs": {
+    "biome": "trench",
+    "prev_grade": 90,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_trench_chitin_ribs.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_trench_chitin_ribs/work/concept_mask_rembg.png",
+    "bg_hex": "#24262b",
+    "az": 326.25,
+    "el": 26.5,
+    "dist": 32.48063588717654,
+    "fov": 28.0,
+    "target": [
+      -0.9193716217264521,
+      3.910147712536315,
+      0.08287933626795592
+    ]
+  },
+  "env_mars_launch_gantry": {
+    "biome": "mars",
+    "prev_grade": 91,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_mars_launch_gantry.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_mars_launch_gantry/work/concept_mask_rembg.png",
+    "bg_hex": "#26292e",
+    "az": 80.0,
+    "el": 29.2,
+    "dist": 34.21425598187017,
+    "fov": 28.0,
+    "target": [
+      0.8004566707445615,
+      4.632120904048772,
+      0.4313997032214049
+    ]
+  },
+  "env_trench_spore_pillar": {
+    "biome": "trench",
+    "prev_grade": 91,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_trench_spore_pillar.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_trench_spore_pillar/work/concept_mask_rembg.png",
+    "bg_hex": "#24282d",
+    "az": 90.0,
+    "el": 23.5,
+    "dist": 31.059130554144506,
+    "fov": 28.0,
+    "target": [
+      0.3027818822554456,
+      5.0992105235080265,
+      -0.055734986254574494
+    ]
+  },
+  "env_mars_airlock_dome": {
+    "biome": "mars",
+    "prev_grade": 92,
+    "concept_crop": "/workspace/starsim-99/repo/assets/concept/env/env_mars_airlock_dome.jpg",
+    "concept_mask": "/workspace/starsim-99/biome_props/round_r1/env_mars_airlock_dome/work/concept_mask_rembg.png",
+    "bg_hex": "#26292e",
+    "az": 90.0,
+    "el": 31.5,
+    "dist": 29.34743725020124,
+    "fov": 28.0,
+    "target": [
+      0.8950140201506778,
+      1.5218879674373935,
+      0.005894253681990683
+    ]
+  }
+}
