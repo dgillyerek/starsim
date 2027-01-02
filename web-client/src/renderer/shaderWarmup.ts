@@ -173,6 +173,15 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  // Vesper v10 wrecks ship BLEND tentacles that stay translucent at rest and fade
+  // by material opacity rather than the opaque-body fade program.
+  const wreckTentacle = new THREE.MeshStandardMaterial({
+    color: 0x14212b,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
 
   const materials: THREE.Material[] = [
     createPlateSkyMaterial(plateTex),
@@ -255,6 +264,7 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     wreckFade,
     wreckIchor,
     wreckPuddle,
+    wreckTentacle,
     createWorldMarkerRingMaterial(0x4ce8ff, true),
     createWorldMarkerRingMaterial(0xff4a3a, false),
     createWorldMarkerRingMaterial(0xffc14a, false),
