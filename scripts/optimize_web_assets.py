@@ -5,8 +5,8 @@ Operations:
 1. sector09.glb: cap embedded textures at 1024px without stripping env_* / Mat_*
    material textures (e.g. Relay Core, Hangar Bunkers, Radar Dishes, orb_plasma).
 2. web-client/public/assets/models/**/*.glb: resize oversized embedded textures
-   (1024px max for units/buildings, 512px max for mites/cargo/stage variants/wrecks) and repack
-   the binary glTF 2.0 BIN chunk with 4-byte alignment.
+   (1024px max for units/buildings, 512px max for mites/cargo/stage variants/wrecks), re-encode
+   opaque PNG textures as JPEG, and repack the binary glTF 2.0 BIN chunk with 4-byte alignment.
 """
 
 from __future__ import annotations
@@ -120,27 +120,42 @@ def collect_material_images(gltf: dict, prefix: str | None) -> Set[int]:
     return used_imgs
 
 
+def image_has_useful_alpha(img: Image.Image) -> bool:
+    if img.mode in ("RGBA", "LA"):
+        return img.getchannel("A").getextrema()[0] < 255
+    if img.mode == "P" and "transparency" in img.info:
+        return img.convert("RGBA").getchannel("A").getextrema()[0] < 255
+    return "transparency" in img.info
+
+
 def resize_image_bytes(data: bytes, mime: str, max_dim: int) -> tuple[bytes, str, bool]:
     try:
         with Image.open(io.BytesIO(data)) as img:
             w, h = img.size
-            if max(w, h) <= max_dim:
+            needs_resize = max(w, h) > max_dim
+            # Opaque PNG was kept as PNG whenever the source mime was not JPEG,
+            # including textures already at or under the size cap.
+            convert_opaque_png = mime == "image/png" and not image_has_useful_alpha(img)
+            if not needs_resize and not convert_opaque_png:
                 return data, mime, False
-            scale = max_dim / float(max(w, h))
-            nw = max(1, int(round(w * scale)))
-            nh = max(1, int(round(h * scale)))
-            resized = img.resize((nw, nh), Image.Resampling.LANCZOS)
+            work = img
+            if needs_resize:
+                scale = max_dim / float(max(w, h))
+                nw = max(1, int(round(w * scale)))
+                nh = max(1, int(round(h * scale)))
+                work = img.resize((nw, nh), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
-            if mime == "image/jpeg":
-                if resized.mode not in ("RGB", "L"):
-                    resized = resized.convert("RGB")
-                resized.save(buf, format="JPEG", quality=85, optimize=True)
+            if mime == "image/jpeg" or convert_opaque_png:
+                if work.mode not in ("RGB", "L"):
+                    work = work.convert("RGB")
+                work.save(buf, format="JPEG", quality=85, optimize=True)
+                out_mime = "image/jpeg"
             else:
-                resized.save(buf, format="PNG", optimize=True)
-                mime = "image/png"
+                work.save(buf, format="PNG", optimize=True)
+                out_mime = "image/png"
             out = buf.getvalue()
             if len(out) < len(data):
-                return out, mime, True
+                return out, out_mime, True
             return data, mime, False
     except Exception:
         return data, mime, False
