@@ -13,6 +13,8 @@ export interface UnitConstructionRigOptions {
   embedded?: boolean;
   /** Building radius in world units; used to seat Chrysalis Pit gestation VFX inside the real crater. */
   bayRadius?: number;
+  /** Optional animation clips so previews match the live unit's Idle t=0 skeletal pose. */
+  animations?: THREE.AnimationClip[];
 }
 
 export interface UnitConstructionUpdateParams {

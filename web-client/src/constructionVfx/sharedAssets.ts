@@ -3,6 +3,16 @@ import type { SharedCache } from './types';
 
 let _cache: SharedCache | null = null;
 
+export function poseModelAtIdleStart(model: THREE.Object3D, animations?: THREE.AnimationClip[]): void {
+  if (!animations || animations.length === 0) return;
+  const idleClip = animations.find((c) => c.name.toLowerCase().includes('idle')) ?? animations[0];
+  if (!idleClip) return;
+  const mixer = new THREE.AnimationMixer(model);
+  mixer.clipAction(idleClip).play();
+  mixer.setTime(0);
+  model.updateMatrixWorld(true);
+}
+
 function createCanvasTex(size: number, draw: (ctx: CanvasRenderingContext2D, s: number) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;

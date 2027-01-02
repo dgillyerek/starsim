@@ -188,7 +188,7 @@ export const MODEL_PATHS: Record<number, string> = {
 
 
 export const BUILDING_TRAIN_BAYS: Record<string, TrainBayConfig> = {
-  vanguard_gantry: { offset: [0.0, 0.138, 0.0], scaleMul: 0.96, style: 'gantry' },
+  vanguard_gantry: { offset: [0.0, 0.138, 0.0], scaleMul: 1.0, style: 'gantry' },
   vanguard_armory: { offset: [0.0, 0.0, 0.0], scaleMul: 1.0, style: 'drop_pod' },
   vanguard_hq: { offset: [0.76, 0.08, 0.0], scaleMul: 0.85, style: 'gantry' },
   axiom_forge: { offset: [0.0, 0.28, 0.0], scaleMul: 0.96, style: 'hologram', embedded: true },

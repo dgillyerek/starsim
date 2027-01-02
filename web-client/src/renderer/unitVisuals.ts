@@ -318,7 +318,7 @@ export class UnitManager {
       }
       if (actions.idle) {
         actions.idle.play();
-        actions.idle.time = Math.random() * idleClip.duration;
+        actions.idle.time = 0;
         activeActionName = 'idle';
       }
     }

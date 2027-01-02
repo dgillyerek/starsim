@@ -8,6 +8,7 @@ import type {
   UnitConstructionUpdateParams,
   VanguardArmRig,
 } from './types';
+import { poseModelAtIdleStart } from './sharedAssets';
 import {
   createProgressArcShader,
   createRectProgressStripShader,
@@ -69,7 +70,7 @@ export interface BuildRigContext {
 }
 
 export function buildVanguardGantryRig(ctx: BuildRigContext): void {
-  const { root, options, state, cache, targetW, modelHeight, baseModelY, solidModel, scale: s, localGeos, localMats } = ctx;
+  const { root, options, state, cache, targetW, modelHeight, solidModel, scale: s, localGeos, localMats } = ctx;
   const { prefab } = options;
   const upperClipPlane = state.upperClipPlane;
   let upperModel = ctx.upperModel;
@@ -88,8 +89,9 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
 
     upperModel = SkeletonUtils.clone(prefab);
     upperModel.scale.setScalar(s);
-    upperModel.position.y = baseModelY;
+    upperModel.position.copy(solidModel.position);
     upperModel.rotation.y = solidModel.rotation.y;
+    poseModelAtIdleStart(upperModel, options.animations);
     upperModel.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -540,7 +542,7 @@ export function updateVanguardGantryRig(
   const { progress, elapsedSec, dt, worldBaseY } = params;
   const p = THREE.MathUtils.clamp(progress, 0, 1);
     const padR = Math.max(0.88, rig.targetW * 1.15);
-    const seamLocalY = p * rig.modelHeight;
+    const seamLocalY = p * (rig.modelHeight + 0.08);
     const seamWorldY = worldBaseY + seamLocalY;
 
     st.clipPlane.normal.set(0, -1, 0);

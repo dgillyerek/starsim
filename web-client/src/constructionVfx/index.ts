@@ -7,8 +7,7 @@ import type {
   UnitConstructionRigOptions,
   UnitConstructionUpdateParams,
 } from './types';
-import { getSharedCache } from './sharedAssets';
-import { applyVanguardFinishedArmorTint } from './shaders';
+import { getSharedCache, poseModelAtIdleStart } from './sharedAssets';
 import { buildVanguardGantryRig, updateVanguardGantryRig } from './vanguardGantry';
 import { buildVanguardDropPodRig, updateVanguardDropPodRig } from './vanguardDropPod';
 import { buildAxiomHologramRig, updateAxiomHologramRig } from './axiomHologram';
@@ -94,6 +93,7 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
     solidModel.position.x = dropPodCenterX;
     solidModel.position.z = dropPodCenterZ;
   }
+  poseModelAtIdleStart(solidModel, options.animations);
   solidModel.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
@@ -102,9 +102,7 @@ export function createUnitConstructionRig(options: UnitConstructionRigOptions): 
       const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const cloned = srcMats.map((m) => {
         const cm = m.clone();
-        if (style === 'gantry') {
-          applyVanguardFinishedArmorTint(cm, clipPlane);
-        } else if (style === 'hologram') {
+        if (style === 'gantry' || style === 'hologram') {
           cm.clippingPlanes = [clipPlane];
           cm.clipShadows = true;
         }

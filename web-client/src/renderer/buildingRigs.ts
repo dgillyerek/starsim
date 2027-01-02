@@ -69,8 +69,10 @@ export function updateVanguardGantryRig(
   progress: number,
   elapsedSec: number,
   dt: number,
+  holdLiftLocal = 0,
+  bayOccupied = false,
 ): VanguardGantryRigState {
-  const desiredLift = active ? targetLiftLocal : 0.0;
+  const desiredLift = Math.max(active ? targetLiftLocal : 0.0, holdLiftLocal);
   const diff = desiredLift - rig.liftY;
   const step = dt > 0 ? dt * GANTRY_LIFT_SPEED : Math.abs(diff);
   if (Math.abs(diff) <= step) {
@@ -95,7 +97,7 @@ export function updateVanguardGantryRig(
   }
   rig.lastTrainProgress = active ? progress : 0;
 
-  const platformReady = active && rig.liftY >= targetLiftLocal - 0.02;
+  const platformReady = active && !bayOccupied && rig.liftY >= targetLiftLocal - 0.02;
   if (platformReady && rig.constructionStartProgress < 0) {
     rig.constructionStartProgress = progress;
   }

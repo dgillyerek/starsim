@@ -277,10 +277,23 @@ pub fn step_movement(
         if intents[i].active && !locked_in_attack && (desired_vx.0 != 0 || desired_vy.0 != 0) {
             let target_angle = Fx::angle_from_vec(desired_vx, desired_vy);
             let diff = Fx::angle_diff(u.facing, target_angle);
-            let step = diff.clamp(-stats.turn_per_tick, stats.turn_per_tick);
-            u.facing = (u.facing + step) & Fx::ANGLE_MASK;
+            let spawn_turn_hold = u.is_exiting_building()
+                && u.exit_ticks_left == crate::economy::BUILDING_EXIT_TIMEOUT_TICKS
+                && diff.abs() > 16;
+            if !spawn_turn_hold {
+                let turn_rate = if u.is_exiting_building() {
+                    stats.turn_per_tick.min(110)
+                } else {
+                    stats.turn_per_tick
+                };
+                let step = diff.clamp(-turn_rate, turn_rate);
+                u.facing = (u.facing + step) & Fx::ANGLE_MASK;
+            }
+            let remaining_diff = Fx::angle_diff(u.facing, target_angle);
             // While exiting a production bay (e.g. Strider Gantry or Singularity Forge), wait or turn in place before moving out.
-            if u.is_exiting_building() && (waiting_in_bay || diff.abs() > 384) {
+            if u.is_exiting_building()
+                && (waiting_in_bay || spawn_turn_hold || remaining_diff.abs() > 512)
+            {
                 desired_vx = Fx::ZERO;
                 desired_vy = Fx::ZERO;
             }

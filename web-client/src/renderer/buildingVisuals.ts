@@ -153,6 +153,7 @@ export class BuildingManager {
       buildingKey: buildingModelKey(faction, bldgKind) ?? undefined,
       embedded: bay.embedded,
       bayRadius,
+      animations: this.assets.modelAnimations.get(unitKind),
     });
   }
 
@@ -245,6 +246,42 @@ export class BuildingManager {
         }
       }
 
+      let exitingLiftLocal = 0;
+      let bayOccupied = false;
+      const occupyR = bldgRadius * 0.85;
+      const occupyRSq = occupyR * occupyR;
+      for (const u of this.lastUnits.values()) {
+        if (u.team !== team) continue;
+        if (
+          u.kind !== UnitKind.Valkyrie &&
+          u.kind !== UnitKind.Vulcan &&
+          u.kind !== UnitKind.Argus
+        ) {
+          continue;
+        }
+        const clearR = bldgRadius + u.radius * 0.45;
+        const dx = u.x - bldgX;
+        const dy = u.y - bldgY;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > clearR * clearR) continue;
+        if (dSq < occupyRSq) {
+          bayOccupied = true;
+        }
+        const targetW = UNIT_TARGET_WIDTH[u.kind] ?? 0.9;
+        const bounds = this.assets.modelBounds.get(u.kind);
+        let uHeight = targetW;
+        if (bounds) {
+          const horiz = Math.max(bounds.size.x, bounds.size.z);
+          if (horiz > 0.01 && bounds.size.y > 0.01) {
+            uHeight = (targetW / horiz) * bounds.size.y;
+          }
+        }
+        exitingLiftLocal = Math.max(
+          exitingLiftLocal,
+          computeGantryTargetLiftLocal(uHeight, bldgRadius),
+        );
+      }
+
       const gantryState = runVanguardGantryRig(
         vis.gantryRig,
         isActivelyTraining,
@@ -253,6 +290,8 @@ export class BuildingManager {
         trainProgress,
         elapsedSec,
         dt,
+        exitingLiftLocal,
+        bayOccupied,
       );
 
       if (!isActivelyTraining) {
@@ -296,8 +335,6 @@ export class BuildingManager {
           this.vfx.spawnSmokePuff(sx, sy, sz, col, startScale, endScale, dur, rise);
         },
       });
-      void bldgX;
-      void bldgY;
       return;
     }
 
@@ -1084,7 +1121,10 @@ export class BuildingManager {
       const d = Math.hypot(x - b.x, y - b.y);
       if (d >= b.radius) continue;
       const t = d / Math.max(0.001, b.radius);
-      lift = Math.max(lift, bay.offset[1] * (1 - t));
+      const rampT = b.kind === BuildingKind.StriderGantry
+        ? THREE.MathUtils.clamp((t - 0.35) / 0.65, 0, 1)
+        : t;
+      lift = Math.max(lift, bay.offset[1] * b.radius * (1 - rampT));
     }
     return pitLift < 0 ? pitLift : lift;
   }
