@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getPlateAtlases } from './plateAtlases';
 
 export const PLATE_TEXTURE_PATHS = {
   muzzleWarm: '/assets/vfx/plates/muzzle_warm.png',
@@ -79,9 +80,11 @@ export class PlateTextureCache {
             );
           }),
       ),
-    ).then(() => {
-      this.ready = true;
-    });
+    )
+      .then(() => getPlateAtlases().load())
+      .then(() => {
+        this.ready = true;
+      });
     return this.pending;
   }
 

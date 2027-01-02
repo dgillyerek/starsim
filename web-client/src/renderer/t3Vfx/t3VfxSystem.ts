@@ -22,6 +22,7 @@ import {
 } from './textures';
 import { getPlateTextures, type PlateTextureKey } from '../plateVfx/plateTextures';
 import { PlateFxPool } from '../plateVfx/plateFxPool';
+import { getPlateAtlases, type PlateAtlasId } from '../plateVfx/plateAtlases';
 
 interface TimedFx {
   root: THREE.Object3D;
@@ -123,6 +124,7 @@ export class T3VfxSystem {
   private readonly sparkTex: THREE.CanvasTexture;
   private plasmaAtlas?: THREE.Texture;
   private readonly plateTex = getPlateTextures();
+  private readonly plateAtlases = getPlateAtlases();
   private platePool!: PlateFxPool;
   private readonly shellMat: THREE.MeshStandardMaterial;
   private readonly shellRearMat: THREE.MeshBasicMaterial;
@@ -189,6 +191,30 @@ export class T3VfxSystem {
     pooled.sprite.position.set(x, y, z);
     pooled.sprite.scale.setScalar(scale);
     this.addFx(pooled.sprite, life, [pooled.mat]);
+  }
+
+  private spawnAtlasBillboard(
+    atlas: PlateAtlasId,
+    frame: string,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    life: number,
+    additive = true,
+  ): boolean {
+    const map = this.plateAtlases.get(atlas, frame);
+    if (!map) return false;
+    const pooled = this.platePool.acquireSprite(map, additive);
+    if (!pooled) return false;
+    pooled.mat.color.setRGB(1.7, 1.7, 1.7);
+    pooled.mat.opacity = 1;
+    pooled.mat.toneMapped = false;
+    pooled.mat.userData.baseOpacity = 1;
+    pooled.sprite.position.set(x, y, z);
+    pooled.sprite.scale.setScalar(scale);
+    this.addFx(pooled.sprite, life, [pooled.mat], { fade: false });
+    return true;
   }
 
   private spawnPlateDecal(key: PlateTextureKey, x: number, z: number, y: number, radius: number, life: number): void {
@@ -302,6 +328,7 @@ export class T3VfxSystem {
     this.spawnFireVolume(x, z + 0.95, y, 2.85, 0.72);
     this.spawnPlateDecal('vulcanImpact', x, z, y, 3.8, 1.4);
     this.spawnPlateBillboard('vulcanFire', x, z + 1.15, y, 3.35, 0.7);
+    this.spawnAtlasBillboard('vanguard_t3', 'vulcanFire', x, z + 1.25, y, 4.4, 0.85);
     this.spawnPlateBillboard('fireBurst', x, z + 0.95, y, 2.85, 0.55);
     this.spawnSmokeVolume(x + 0.08, z + 2.15, y - 0.05, 0.85, 2.15, 2.2);
     this.spawnPlateBillboard('vulcanSmoke', x, z + 2.15, y, 2.15, 1.4, false);

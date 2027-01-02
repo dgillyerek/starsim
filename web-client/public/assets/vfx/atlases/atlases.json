@@ -1,0 +1,338 @@
+{
+  "vanguard": {
+    "atlas": "/assets/vfx/atlases/vanguard.png",
+    "size": 1024,
+    "frames": {
+      "rangerMuzzle": [
+        0,
+        0,
+        192,
+        192
+      ],
+      "aegisMuzzle": [
+        192,
+        0,
+        192,
+        192
+      ],
+      "aegisShield": [
+        384,
+        0,
+        320,
+        320
+      ],
+      "aegisSpread0": [
+        704,
+        0,
+        256,
+        192
+      ],
+      "rangerTracer0": [
+        0,
+        320,
+        256,
+        96
+      ],
+      "rangerTracer1": [
+        256,
+        320,
+        256,
+        96
+      ],
+      "rangerTracer2": [
+        512,
+        320,
+        256,
+        96
+      ],
+      "rangerTracer3": [
+        768,
+        320,
+        256,
+        96
+      ],
+      "aegisSpread1": [
+        0,
+        416,
+        192,
+        96
+      ],
+      "aegisSpread2": [
+        192,
+        416,
+        192,
+        96
+      ],
+      "aegisSpread3": [
+        384,
+        416,
+        192,
+        96
+      ],
+      "valkBeam0": [
+        576,
+        416,
+        320,
+        128
+      ],
+      "valkBeam1": [
+        0,
+        544,
+        320,
+        128
+      ],
+      "valkBeam2": [
+        320,
+        544,
+        320,
+        128
+      ],
+      "valkBeam3": [
+        640,
+        544,
+        320,
+        128
+      ]
+    }
+  },
+  "axiom_t3": {
+    "atlas": "/assets/vfx/atlases/axiom_t3.png",
+    "size": 1024,
+    "frames": {
+      "sanctuaryDome": [
+        0,
+        0,
+        320,
+        320
+      ],
+      "obeliskImpact": [
+        320,
+        0,
+        256,
+        256
+      ],
+      "weaverRings": [
+        576,
+        0,
+        384,
+        192
+      ],
+      "weaverBlade": [
+        0,
+        320,
+        192,
+        192
+      ],
+      "obeliskBeam0": [
+        192,
+        320,
+        320,
+        160
+      ],
+      "obeliskBeam1": [
+        512,
+        320,
+        320,
+        160
+      ],
+      "obeliskBeam2": [
+        0,
+        512,
+        320,
+        160
+      ],
+      "obeliskBeam3": [
+        320,
+        512,
+        320,
+        160
+      ],
+      "weaverArc0": [
+        640,
+        512,
+        192,
+        96
+      ],
+      "weaverArc1": [
+        832,
+        512,
+        192,
+        96
+      ],
+      "weaverArc2": [
+        0,
+        672,
+        192,
+        96
+      ]
+    }
+  },
+  "turrets": {
+    "atlas": "/assets/vfx/atlases/turrets.png",
+    "size": 1024,
+    "frames": {
+      "bastionMuzzle": [
+        0,
+        0,
+        192,
+        192
+      ],
+      "bastionImpact": [
+        192,
+        0,
+        256,
+        256
+      ],
+      "sentinelImpact": [
+        448,
+        0,
+        256,
+        256
+      ],
+      "spineImpact": [
+        704,
+        0,
+        256,
+        256
+      ],
+      "spinePlasma": [
+        0,
+        256,
+        256,
+        256
+      ],
+      "bastionBeam0": [
+        256,
+        256,
+        320,
+        128
+      ],
+      "bastionBeam1": [
+        576,
+        256,
+        320,
+        128
+      ],
+      "bastionBeam2": [
+        0,
+        512,
+        320,
+        128
+      ],
+      "bastionBeam3": [
+        320,
+        512,
+        320,
+        128
+      ],
+      "sentinelBeam0": [
+        640,
+        512,
+        320,
+        160
+      ],
+      "sentinelBeam1": [
+        0,
+        672,
+        320,
+        160
+      ],
+      "sentinelBeam2": [
+        320,
+        672,
+        320,
+        160
+      ],
+      "sentinelBeam3": [
+        640,
+        672,
+        320,
+        160
+      ],
+      "spineShot0": [
+        0,
+        832,
+        192,
+        96
+      ],
+      "spineShot1": [
+        192,
+        832,
+        192,
+        96
+      ],
+      "spineShot2": [
+        384,
+        832,
+        192,
+        96
+      ]
+    }
+  },
+  "vanguard_t3": {
+    "atlas": "/assets/vfx/atlases/vanguard_t3.png",
+    "size": 1024,
+    "frames": {
+      "argusDome": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "argusMuzzle": [
+        384,
+        0,
+        192,
+        192
+      ],
+      "vulcanMuzzle": [
+        576,
+        0,
+        192,
+        192
+      ],
+      "vulcanSmoke": [
+        768,
+        0,
+        256,
+        256
+      ],
+      "vulcanFire": [
+        0,
+        384,
+        256,
+        256
+      ],
+      "vulcanImpact": [
+        256,
+        384,
+        320,
+        320
+      ],
+      "vulcanTracer0": [
+        576,
+        384,
+        256,
+        96
+      ],
+      "vulcanTracer1": [
+        0,
+        704,
+        256,
+        96
+      ],
+      "vulcanTracer2": [
+        256,
+        704,
+        256,
+        96
+      ],
+      "vulcanTracer3": [
+        512,
+        704,
+        256,
+        96
+      ]
+    }
+  }
+}
