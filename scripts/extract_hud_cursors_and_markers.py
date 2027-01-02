@@ -36,8 +36,8 @@ MARKER_WINDOWS = {
     "ping_move": (1040, 360, 1300, 690),
 }
 
-CURSOR_1X = 64
-CURSOR_2X = 128
+CURSOR_1X = 32
+CURSOR_2X = 64
 
 
 def sample_bg(im: Image.Image) -> tuple[float, float, float]:

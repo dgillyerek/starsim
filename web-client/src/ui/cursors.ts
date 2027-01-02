@@ -6,12 +6,12 @@ interface CursorSpec {
 }
 
 const CURSOR_SPECS: Record<GameCursorKind, CursorSpec> = {
-  select: { hotspot: [8, 4], hotspot2x: [17, 8] },
-  attack: { hotspot: [32, 32], hotspot2x: [64, 64] },
-  move: { hotspot: [31, 32], hotspot2x: [63, 64] },
-  harvest: { hotspot: [32, 33], hotspot2x: [63, 66] },
-  patrol: { hotspot: [58, 18], hotspot2x: [117, 37] },
-  forbid: { hotspot: [31, 32], hotspot2x: [63, 63] },
+  select: { hotspot: [4, 2], hotspot2x: [8, 4] },
+  attack: { hotspot: [16, 16], hotspot2x: [32, 32] },
+  move: { hotspot: [16, 16], hotspot2x: [32, 32] },
+  harvest: { hotspot: [16, 16], hotspot2x: [32, 32] },
+  patrol: { hotspot: [29, 10], hotspot2x: [58, 18] },
+  forbid: { hotspot: [15, 16], hotspot2x: [31, 31] },
 };
 
 const FALLBACK: Record<GameCursorKind, string> = {
@@ -25,12 +25,24 @@ const FALLBACK: Record<GameCursorKind, string> = {
 
 let overrideKind: GameCursorKind | null = null;
 let lastApplied = '';
+let cachedImageSetSupport: boolean | null = null;
 
-export function cursorCss(kind: GameCursorKind, hidpi = window.devicePixelRatio >= 1.5): string {
+function supportsCursorImageSet(): boolean {
+  if (cachedImageSetSupport !== null) return cachedImageSetSupport;
+  cachedImageSetSupport =
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('cursor', 'image-set(url("/a.png") 1x, url("/b.png") 2x) 0 0, default');
+  return cachedImageSetSupport;
+}
+
+export function cursorCss(kind: GameCursorKind, useImageSet = supportsCursorImageSet()): string {
   const spec = CURSOR_SPECS[kind];
-  const file = hidpi ? `${kind}@2x.png` : `${kind}.png`;
-  const [hx, hy] = hidpi ? spec.hotspot2x : spec.hotspot;
-  return `url("/assets/ui/cursors/${file}") ${hx} ${hy}, ${FALLBACK[kind]}`;
+  const [hx, hy] = spec.hotspot;
+  if (useImageSet) {
+    return `image-set(url("/assets/ui/cursors/${kind}.png") 1x, url("/assets/ui/cursors/${kind}@2x.png") 2x) ${hx} ${hy}, ${FALLBACK[kind]}`;
+  }
+  return `url("/assets/ui/cursors/${kind}.png") ${hx} ${hy}, ${FALLBACK[kind]}`;
 }
 
 export function applyGameCursor(el: HTMLElement, kind: GameCursorKind): void {

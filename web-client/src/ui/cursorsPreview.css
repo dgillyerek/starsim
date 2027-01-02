@@ -80,8 +80,8 @@ body.cursors-preview {
 
 .cp-cursor-art {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 32px;
+  height: 32px;
   background:
     linear-gradient(45deg, #2a313a 25%, transparent 25%) 0 0 / 12px 12px,
     linear-gradient(-45deg, #2a313a 25%, transparent 25%) 0 0 / 12px 12px,
@@ -89,8 +89,8 @@ body.cursors-preview {
 }
 
 .cp-cursor-art.hidpi {
-  width: 128px;
-  height: 128px;
+  width: 64px;
+  height: 64px;
 }
 
 .cp-cursor-art img {

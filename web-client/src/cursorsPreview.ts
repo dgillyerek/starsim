@@ -107,7 +107,7 @@ function makeCursorPreview(kind: GameCursorKind, hidpi: boolean): HTMLElement {
   img.src = cursorAssetUrl(kind, hidpi);
   img.alt = `${kind}${hidpi ? ' 2x' : ' 1x'}`;
   const [hx, hy] = cursorHotspot(kind, hidpi);
-  const size = hidpi ? 128 : 64;
+  const size = hidpi ? 64 : 32;
   const mark = el('span', 'cp-hotspot');
   mark.style.left = `${(hx / size) * 100}%`;
   mark.style.top = `${(hy / size) * 100}%`;

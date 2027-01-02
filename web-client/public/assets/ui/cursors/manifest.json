@@ -8,80 +8,80 @@
     "select": {
       "name": "select",
       "hotspot": [
+        4,
+        2
+      ],
+      "hotspot2x": [
         8,
         4
       ],
-      "hotspot2x": [
-        17,
-        8
-      ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     },
     "attack": {
       "name": "attack",
       "hotspot": [
+        16,
+        16
+      ],
+      "hotspot2x": [
         32,
         32
       ],
-      "hotspot2x": [
-        64,
-        64
-      ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     },
     "move": {
       "name": "move",
       "hotspot": [
-        31,
-        32
+        16,
+        16
       ],
       "hotspot2x": [
-        63,
-        64
+        32,
+        32
       ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     },
     "harvest": {
       "name": "harvest",
       "hotspot": [
-        32,
-        33
+        16,
+        16
       ],
       "hotspot2x": [
-        63,
-        66
+        32,
+        32
       ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     },
     "patrol": {
       "name": "patrol",
       "hotspot": [
+        29,
+        10
+      ],
+      "hotspot2x": [
         58,
         18
       ],
-      "hotspot2x": [
-        117,
-        37
-      ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     },
     "forbid": {
       "name": "forbid",
       "hotspot": [
-        31,
-        32
+        15,
+        16
       ],
       "hotspot2x": [
-        63,
-        63
+        31,
+        31
       ],
-      "size": 64,
-      "size2x": 128
+      "size": 32,
+      "size2x": 64
     }
   }
 }
