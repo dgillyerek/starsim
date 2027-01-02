@@ -147,6 +147,13 @@ export function createShaderKeepAliveGroup(): THREE.Group {
     opacity: 0.55,
     depthWrite: false,
   });
+  wreckFade.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphamap_fragment>',
+      '#include <alphamap_fragment>\n\tdiffuseColor.a = opacity;',
+    );
+  };
+  wreckFade.customProgramCacheKey = () => 'wreck-body-fade-opacity';
   const wreckIchor = new THREE.MeshBasicMaterial({
     color: 0x6a28c8,
     transparent: true,
