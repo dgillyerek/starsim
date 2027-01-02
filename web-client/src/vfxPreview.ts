@@ -12,6 +12,7 @@ import { MODEL_PATHS } from './renderer/config';
 import { T12VfxSystem, STATUS_DOT, STATUS_PHALANX, STATUS_SLOW } from './renderer/t12Vfx';
 import { T3VfxSystem } from './renderer/t3Vfx';
 import { getPlateTextures } from './renderer/plateVfx/plateTextures';
+import { setPlateFxView } from './renderer/plateVfx/plateFxPool';
 
 const PLATE_W = 1344;
 const PLATE_H = 756;
@@ -852,6 +853,7 @@ async function stage(plate: PlateId): Promise<void> {
   placed.clear();
   await plateTextures.load();
   applyLook(plate);
+  setPlateFxView(camera.position.x, camera.position.y, camera.position.z);
   vfx.setPreviewBoost(plate === 'status');
   for (const actor of PLATE_STAGE[plate].actors) {
     if (actor.building) {
@@ -903,6 +905,7 @@ function frame(now: number): void {
     t3.clear();
     if (!maskOnly) firePlate(plate);
   }
+  setPlateFxView(camera.position.x, camera.position.y, camera.position.z);
   vfx.step(dt);
   t3.step(dt);
   if (maskOnly) {

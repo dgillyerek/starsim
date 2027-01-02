@@ -31,7 +31,8 @@ import {
   createThrusterMaterial,
 } from './shaders';
 import { getPlateTextures, type PlateTextureKey } from '../plateVfx/plateTextures';
-import { PlateFxPool } from '../plateVfx/plateFxPool';
+import { PlateFxPool, placeBeamQuad } from '../plateVfx/plateFxPool';
+import { getPlateAtlases, type PlateAtlasId } from '../plateVfx/plateAtlases';
 
 export const STATUS_SLOW = 1;
 export const STATUS_DOT = 2;
@@ -185,6 +186,7 @@ export class T12VfxSystem {
   private readonly bastionShellGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.26, 8);
   private readonly glowTex: THREE.CanvasTexture;
   private readonly plateTex = getPlateTextures();
+  private readonly plateAtlases = getPlateAtlases();
   private readonly smokeTex: THREE.CanvasTexture;
   private readonly plasmaTex: THREE.CanvasTexture;
   private readonly sparkTex: THREE.CanvasTexture;
@@ -219,7 +221,7 @@ export class T12VfxSystem {
     for (let i = 0; i < MAX_DEBRIS; i++) this.debris.push(this.makeDebris());
     for (let i = 0; i < MAX_LIVE_PROJ; i++) this.liveProjPool.push(this.makeLiveProjShell());
     for (let i = 0; i < MAX_STATUS; i++) this.statusRigs.push(this.makeStatusRig(i));
-    this.platePool = new PlateFxPool(this.planeGeo, 64, 32);
+    this.platePool = new PlateFxPool(this.planeGeo, 64, 32, 32);
     for (let i = 0; i < 8; i++) this.clawPool.push(this.makeClawSlot());
     for (let i = 0; i < 6; i++) this.shieldPool.push(this.makeShieldSlot());
     for (let i = 0; i < 72; i++) this.ribbonPool.push(this.makeRibbonSlot());
@@ -252,6 +254,55 @@ export class T12VfxSystem {
     pooled.sprite.scale.setScalar(scale);
     pooled.sprite.layers.set(plasma ? 1 : 0);
     this.addFx(pooled.sprite, life, [pooled.mat]);
+  }
+
+  private atlasMap(atlas: PlateAtlasId, frame: string): THREE.Texture | undefined {
+    return this.plateAtlases.get(atlas, frame);
+  }
+
+  private spawnAtlasBillboard(
+    atlas: PlateAtlasId,
+    frame: string,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    life: number,
+    additive = true,
+  ): boolean {
+    const map = this.atlasMap(atlas, frame);
+    if (!map) return false;
+    const pooled = this.platePool.acquireSprite(map, additive);
+    if (!pooled) return false;
+    pooled.mat.color.setRGB(1.85, 1.85, 1.85);
+    pooled.mat.opacity = 1;
+    pooled.mat.toneMapped = false;
+    pooled.mat.userData.baseOpacity = 1;
+    pooled.sprite.position.set(x, y, z);
+    pooled.sprite.scale.setScalar(scale);
+    this.addFx(pooled.sprite, life, [pooled.mat], { fade: false });
+    return true;
+  }
+
+  private spawnAtlasBeam(
+    atlas: PlateAtlasId,
+    frame: string,
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    width: number,
+    life: number,
+  ): boolean {
+    const map = this.atlasMap(atlas, frame);
+    if (!map) return false;
+    const pooled = this.platePool.acquireBeam(map);
+    if (!pooled) return false;
+    placeBeamQuad(pooled.mesh, x0, y0, z0, x1, y1, z1, width);
+    this.addFx(pooled.mesh, life, [pooled.mat], { fade: false });
+    return true;
   }
 
   private spawnPlateDecal(
@@ -345,7 +396,9 @@ export class T12VfxSystem {
     this.spawnPlateBillboard('muzzleWarm', muzzle.x, z + 0.72, muzzle.z, 1.35, 0.34);
     this.spawnPlateBillboard('smokePuff', muzzle.x - 0.15, z + 0.85, muzzle.z - 0.1, 0.95, 0.4, false);
     this.spawnParticle(muzzle.x, z + 0.72, muzzle.z, 0xfff4d0, 0.42, 0.72, 0.32, true);
-    this.spawnTracer(muzzle.x, z + 0.68, muzzle.z, tx, tz + 0.52, ty, 0xffb24a, 0.42);
+    if (!this.spawnAtlasBeam('vanguard', 'rangerTracer0', muzzle.x, z + 0.68, muzzle.z, tx, tz + 0.52, ty, 0.62, 0.42)) {
+      this.spawnTracer(muzzle.x, z + 0.68, muzzle.z, tx, tz + 0.52, ty, 0xffb24a, 0.42);
+    }
     this.spawnSparks(muzzle.x, z + 0.72, muzzle.z, 0xffc45a, 10);
     this.spawnSparks(tx, tz + 0.48, ty, 0xffc45a, 6);
     this.spawnLegThrusters(x, z, y, tx, ty);
@@ -432,11 +485,13 @@ export class T12VfxSystem {
 
   spawnSentinelShot(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
     const smuzzle = this.offsetAlong(x, y, tx, ty, 1.05);
-    this.spawnRailLance(smuzzle.x, z + 2.15, smuzzle.z, tx, tz + 0.08, ty, 0.55);
+    if (!this.spawnAtlasBeam('turrets', 'sentinelBeam0', smuzzle.x, z + 2.15, smuzzle.z, tx, tz + 0.08, ty, 1.35, 0.55)) {
+      this.spawnRailLance(smuzzle.x, z + 2.15, smuzzle.z, tx, tz + 0.08, ty, 0.55);
+      this.spawnPlateBillboard('sentinelBeam', (smuzzle.x + tx) * 0.5, z + 1.15, (smuzzle.z + ty) * 0.5, 3.15, 0.5);
+    }
     this.spawnCyanCrack(tx, tz, ty, 2.15, 1.05);
     this.spawnCyanStarburst(tx, tz, ty, 1.85, 0.75);
     this.spawnPlateDecal('sentinelImpact', tx, tz, ty, 2.25, 0.85);
-    this.spawnPlateBillboard('sentinelBeam', (smuzzle.x + tx) * 0.5, z + 1.15, (smuzzle.z + ty) * 0.5, 3.15, 0.5);
     this.spawnPlateBillboard('sentinelImpact', tx, tz + 0.22, ty, 1.35, 0.55);
     this.spawnMuzzle(x, z + 1.68, y, false, 0.8);
     this.spawnSparks(tx, tz + 0.22, ty, 0x7af6ff, 12);
@@ -513,6 +568,7 @@ export class T12VfxSystem {
   }
 
   spawnPhalanxPulse(x: number, z: number, y: number, radius: number): void {
+    this.spawnAtlasBillboard('vanguard', 'aegisShield', x + 0.72, z + 1.62, y + 0.18, Math.max(6.8, radius * 3.15), 0.95);
     const slot = this.acquireShield();
     if (!slot) return;
     slot.mat.uniforms.uOpacity.value = 0.7;

@@ -17,6 +17,7 @@ import { CameraController } from './camera';
 import { EnvironmentManager, plateSkyVerticalFov } from './environment';
 import { AssetLoader } from './assetLoader';
 import { VfxSystem } from './vfxSystem';
+import { setPlateFxView } from './plateVfx/plateFxPool';
 import { ResourceManager } from './resourceVisuals';
 import { BuildingManager } from './buildingVisuals';
 import { UnitManager } from './unitVisuals';
@@ -593,6 +594,7 @@ export class RtsRenderer {
     this.overlays.updateMeshLinkLines(linkData, linkCount);
     this.env.updateAtmosphere(dt, elapsedSec);
     this.assets.updateRelayCore(elapsedSec);
+    setPlateFxView(this.camera.position.x, this.camera.position.y, this.camera.position.z);
     this.vfx.stepVfx(dt, this.camera.quaternion);
     this.wrecks.update(dt, elapsedSec);
     if (!this.matchIntro?.active) this.cameraCtrl.decayScreenShake(dt);

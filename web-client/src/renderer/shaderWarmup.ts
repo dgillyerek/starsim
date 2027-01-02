@@ -318,6 +318,19 @@ export function createShaderKeepAliveGroup(): THREE.Group {
   const decalMesh = new THREE.Mesh(geo, plateDecal);
   decalMesh.frustumCulled = false;
   group.add(decalMesh);
+  // Atlas beam quads use a mapped MeshBasic program. Keep one alive so the
+  // first stretched beam does not hitch.
+  const plateBeam = new THREE.MeshBasicMaterial({
+    map: plateTex,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const beamMesh = new THREE.Mesh(geo, plateBeam);
+  beamMesh.frustumCulled = false;
+  group.add(beamMesh);
 
   return group;
 }
