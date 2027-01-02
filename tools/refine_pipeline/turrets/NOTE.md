@@ -8,4 +8,6 @@ The Xenovir Spine web copy is the purpose-built 14k-tri `xenovir_turret_spine_we
 | --- | --- |
 | vanguard_turret_bastion | 99 |
 | axiom_turret_sentinel | 99 |
-| xenovir_turret_spine | 94 |
+| xenovir_turret_spine | 99 |
+
+R4: `xenovir_turret_spine` is graded 99. The web copy is the purpose-built 14k-tri `xenovir_turret_spine_web.glb`.
