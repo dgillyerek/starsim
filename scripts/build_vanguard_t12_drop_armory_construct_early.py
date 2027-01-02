@@ -300,4 +300,23 @@ for i, (bx, by, bz) in enumerate(beacon_locs):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.014, location=(bx, by, bz + 0.028))
     hc = bpy.context.active_object; hc.name = f"BeaconCore_{i}"; bpy.ops.object.shade_smooth(); hc.data.materials.append(M_HOT)
 
+# 7b. Partial Cylindrical Silo Frame (coherent with tall Drop Armory silo; zero holograms!)
+silo_cx, silo_cy = -0.485, 0.082
+silo_r = 0.188
+for rib_i, rz in enumerate((0.34, 0.58, 0.82)):
+    segs_arc = 10
+    a0, a1 = math.radians(62.0), math.radians(298.0)
+    for si in range(segs_arc):
+        ta = a0 + (si / float(segs_arc)) * (a1 - a0)
+        tb = a0 + ((si + 1) / float(segs_arc)) * (a1 - a0)
+        pa = (silo_cx + math.cos(ta) * silo_r, silo_cy + math.sin(ta) * silo_r, rz)
+        pb = (silo_cx + math.cos(tb) * silo_r, silo_cy + math.sin(tb) * silo_r, rz)
+        add_beam(f"SiloFrame_Arc_{rib_i}_{si}", pa, pb, 0.022 if rib_i < 2 else 0.018, M_STEEL if rib_i < 2 else M_TRIM)
+for pi, pdeg in enumerate((64.0, 138.0, 222.0, 296.0)):
+    pa = math.radians(pdeg)
+    px = silo_cx + math.cos(pa) * silo_r
+    py = silo_cy + math.sin(pa) * silo_r
+    add_beam(f"SiloFrame_Post_{pi}", (px, py, 0.12), (px, py, 0.92), 0.026, M_TRIM)
+    add_box(f"SiloFrame_Tack_{pi}", (px, py, 0.82), (0.028, 0.028, 0.012), M_TACK)
+
 ground_and_export(OUT_GLB, max_tris=30000)

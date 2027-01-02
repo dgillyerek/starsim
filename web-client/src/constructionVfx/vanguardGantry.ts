@@ -459,7 +459,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
     state.weldSeamRing = weldSeamRing;
 
     // Directional amber sparks
-    const sparkCount = 72;
+    const sparkCount = 144;
     const sparkPos = new Float32Array(sparkCount * 3);
     const sparkSeeds = new Float32Array(sparkCount * 4);
     for (let i = 0; i < sparkCount; i++) {
@@ -509,7 +509,7 @@ export function buildVanguardGantryRig(ctx: BuildRigContext): void {
 
     }
 
-    const steamCount = 20;
+    const steamCount = 32;
     const steamSprites: THREE.Sprite[] = [];
     const steamSeeds = new Float32Array(steamCount * 3);
     for (let i = 0; i < steamCount; i++) {
@@ -655,12 +655,12 @@ export function updateVanguardGantryRig(
 
     if (weldingActive && params.spawnSpark) {
       st.sparkTimer += dt;
-      if (st.sparkTimer >= 0.07) {
+      if (st.sparkTimer >= 0.05) {
         st.sparkTimer = 0;
         if (st.arms) {
           for (const arm of st.arms) {
             arm.torchTip.getWorldPosition(_scratchTipWorld);
-            params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 10);
+            params.spawnSpark(_scratchTipWorld.x, _scratchTipWorld.y, _scratchTipWorld.z, 0xffaa33, 18);
           }
         }
       }

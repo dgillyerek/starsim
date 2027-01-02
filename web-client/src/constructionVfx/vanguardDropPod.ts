@@ -225,13 +225,15 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
   const bayGlow = new THREE.Sprite(bayGlowMat);
   root.add(bayGlow);
 
-  const steamCount = 18;
+  // Multi-cloud billowing steam: 36 puffs across 6 distinct directional silo vents
+  // (upper-left rim, upper-right rim, mid-left clamp, mid-right clamp, rear exhaust, front-top rim)
+  const steamCount = 36;
   const dropPodSteam: THREE.Sprite[] = [];
   const dropPodSteamSeeds = new Float32Array(steamCount * 3);
   for (let i = 0; i < steamCount; i++) {
     const sm = new THREE.SpriteMaterial({
       map: cache.steamTex,
-      color: 0xf4f1ea,
+      color: i % 3 === 0 ? 0xdde1e7 : 0xf4f2ec,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -241,9 +243,10 @@ export function buildVanguardDropPodRig(ctx: BuildRigContext): void {
     sp.visible = false;
     root.add(sp);
     dropPodSteam.push(sp);
-    dropPodSteamSeeds[i * 3 + 0] = (i / steamCount) * Math.PI * 2;
-    dropPodSteamSeeds[i * 3 + 1] = i / steamCount;
-    dropPodSteamSeeds[i * 3 + 2] = 0.08 + (i % 3) * 0.03;
+    // [0] = vent index (0..5), [1] = staggered phase, [2] = per-puff size/drift jitter
+    dropPodSteamSeeds[i * 3 + 0] = i % 6;
+    dropPodSteamSeeds[i * 3 + 1] = (Math.floor(i / 6) + (i % 6) * 0.17) / 6.0;
+    dropPodSteamSeeds[i * 3 + 2] = 0.82 + (i % 4) * 0.14;
   }
 
   const scorchCount = 16;
@@ -315,6 +318,17 @@ function updateDropPodScorch(
   }
 }
 
+// 6 directional silo steam vents matching the multi-cloud billow on the concept plate:
+// [ox, oy, oz, vx, vy, vz] in bldgRadius units relative to (chuteX, dockY, chuteZ)
+const SILO_STEAM_VENTS: readonly (readonly [number, number, number, number, number, number])[] = [
+  [-0.08, 0.24,  0.18, -0.34, 0.82,  0.52], // 0: upper-left rim billow
+  [-0.06, 0.24, -0.18, -0.26, 0.86, -0.50], // 1: upper-right rim billow
+  [ 0.04, 0.02,  0.22, -0.18, 0.42,  0.66], // 2: mid-left C-clamp lateral jet
+  [ 0.06, 0.04, -0.22,  0.14, 0.46, -0.62], // 3: mid-right C-clamp lateral jet
+  [-0.20, 0.22,  0.12, -0.46, 0.78,  0.24], // 4: rear exhaust louver plume
+  [ 0.14, 0.20,  0.00,  0.30, 0.72,  0.10], // 5: front-upper chute rim wisp
+];
+
 function updateDropPodSteam(
   st: UnitConstructionRig['_state'],
   chuteX: number,
@@ -332,17 +346,23 @@ function updateDropPodSteam(
       continue;
     }
     sp.visible = true;
-    const ang = st.dropPodSteamSeeds[i * 3 + 0];
-    const phase = (st.dropPodSteamSeeds[i * 3 + 1] + elapsedSec * 0.48) % 1.0;
-    const rad = st.dropPodSteamSeeds[i * 3 + 2] * bldgRadius;
+    const ventIdx = Math.floor(st.dropPodSteamSeeds[i * 3 + 0]) % SILO_STEAM_VENTS.length;
+    const v = SILO_STEAM_VENTS[ventIdx];
+    const jitter = st.dropPodSteamSeeds[i * 3 + 2];
+    const speed = 0.42 + (ventIdx % 3) * 0.08;
+    const phase = (st.dropPodSteamSeeds[i * 3 + 1] + elapsedSec * speed) % 1.0;
+    const curl = Math.sin(phase * Math.PI * 1.5 + i * 1.7) * 0.07 * phase;
+    // Lateral jets curve upward as steam rises
+    const liftCurve = phase + 0.35 * phase * phase;
     sp.position.set(
-      chuteX + Math.cos(ang) * rad * (0.45 + phase * 0.85),
-      dockY + 0.28 * bldgRadius + phase * 0.78 * bldgRadius,
-      chuteZ + Math.sin(ang) * rad * (0.45 + phase * 0.85),
+      chuteX + (v[0] + v[3] * phase * jitter + curl) * bldgRadius,
+      dockY + (v[1] + v[4] * liftCurve * jitter) * bldgRadius,
+      chuteZ + (v[2] + v[5] * phase * jitter - curl * 0.8) * bldgRadius,
     );
-    const sc = (0.22 + phase * 0.40) * bldgRadius;
+    const sc = (0.18 + phase * 0.48) * jitter * bldgRadius;
     sp.scale.setScalar(sc);
-    (sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.78 * steamFactor;
+    const env = Math.sin(Math.pow(phase, 0.72) * Math.PI);
+    (sp.material as THREE.SpriteMaterial).opacity = env * 0.74 * steamFactor;
   }
 }
 
@@ -356,11 +376,11 @@ export function updateVanguardDropPodRig(
   const bldgRadius = Math.max(0.2, st.bayRadius ?? params.bayRadius ?? 2.10);
   const facingDir = st.facingDir ?? params.facingDir ?? 1;
 
-  // Measured receiving-chute center on vanguard_t12_drop_armory.glb (scale 1).
-  const chuteX = -0.525 * bldgRadius * facingDir;
-  const chuteZ = 0.065 * bldgRadius * facingDir;
-  const chuteTopY = 0.92 * bldgRadius;
-  const chuteDockY = 0.70 * bldgRadius;
+  // Measured tall cylindrical silo center & rim on vanguard_t12_drop_armory.glb (scale 1).
+  const chuteX = -0.485 * bldgRadius * facingDir;
+  const chuteZ = -0.082 * bldgRadius * facingDir;
+  const chuteTopY = 1.01 * bldgRadius;
+  const chuteDockY = 0.78 * bldgRadius;
   const bayX = 0.36 * bldgRadius * facingDir;
   const bayY = 0.40 * bldgRadius;
   const doorZ = DROP_ARMORY_DOOR_Z * bldgRadius * facingDir;
@@ -464,9 +484,13 @@ export function updateVanguardDropPodRig(
 
     st.sparkTimer -= dt;
     if (st.sparkTimer <= 0) {
-      st.sparkTimer = 0.05;
-      const sparkAt = spawnWorld(chuteX, podY - 0.22 * bldgRadius, chuteZ);
-      params.spawnSparkBurst?.(sparkAt.x, sparkAt.y, sparkAt.z, 0xffb24c, 3, 2.6, 10, 0.35);
+      st.sparkTimer = 0.032;
+      const sparkAt = spawnWorld(chuteX, podY - 0.20 * bldgRadius, chuteZ);
+      params.spawnSparkBurst?.(sparkAt.x, sparkAt.y, sparkAt.z, 0xffb444, 8, 3.2, 11, 0.42);
+      if (tDrop > 0.45) {
+        const rimAt = spawnWorld(chuteX, chuteTopY * 0.94, chuteZ);
+        params.spawnSparkBurst?.(rimAt.x, rimAt.y, rimAt.z, 0xffe296, 5, 2.8, 12, 0.30);
+      }
     }
 
     if (bayGlow) {
@@ -477,25 +501,29 @@ export function updateVanguardDropPodRig(
     const tCool = THREE.MathUtils.clamp((p - 0.74) / 0.16, 0, 1);
     if (!st.podImpactFired) {
       st.podImpactFired = true;
-      const impact = spawnWorld(chuteX, 0.14 * bldgRadius, chuteZ);
-      params.spawnFlash?.(impact.x, impact.y, impact.z, 0xffdfa8, 0.35 * bldgRadius, 1.15 * bldgRadius, 0.18);
-      params.spawnSparkBurst?.(impact.x, impact.y, impact.z, 0xffaa38, 12, 3.4, 14, 0.65);
-      for (let i = 0; i < 4; i++) {
-        const ang = (i / 4) * Math.PI * 2 + 0.4;
+      const impactRim = spawnWorld(chuteX, chuteTopY * 0.94, chuteZ);
+      const impactMid = spawnWorld(chuteX, chuteDockY, chuteZ);
+      params.spawnFlash?.(impactRim.x, impactRim.y, impactRim.z, 0xffdfa8, 0.38 * bldgRadius, 1.25 * bldgRadius, 0.22);
+      // Dense primary amber spark shower + bright hot-core sparks from silo rim & clamps
+      params.spawnSparkBurst?.(impactRim.x, impactRim.y, impactRim.z, 0xffa832, 32, 4.2, 13, 0.72);
+      params.spawnSparkBurst?.(impactMid.x, impactMid.y, impactMid.z, 0xfff0b8, 16, 3.4, 14, 0.48);
+      // 8 multi-cloud billowing steam puffs venting from upper rim & side clamp gaps
+      for (let i = 0; i < 8; i++) {
+        const v = SILO_STEAM_VENTS[i % SILO_STEAM_VENTS.length];
         const puff = spawnWorld(
-          chuteX + Math.cos(ang) * 0.16 * bldgRadius,
-          0.19 * bldgRadius,
-          chuteZ + Math.sin(ang) * 0.16 * bldgRadius,
+          chuteX + (v[0] + v[3] * 0.28) * bldgRadius,
+          chuteDockY + (v[1] + v[4] * 0.18) * bldgRadius,
+          chuteZ + (v[2] + v[5] * 0.28) * bldgRadius,
         );
         params.spawnSmoke?.(
           puff.x,
           puff.y,
           puff.z,
-          0xf0eee8,
-          0.24 * bldgRadius,
-          0.78 * bldgRadius,
-          0.95,
-          0.42,
+          i % 2 === 0 ? 0xf2f0ea : 0xdce0e6,
+          0.22 * bldgRadius,
+          0.86 * bldgRadius,
+          1.10,
+          0.48,
         );
       }
     }
@@ -513,18 +541,29 @@ export function updateVanguardDropPodRig(
 
     st.sparkTimer -= dt;
     if (st.sparkTimer <= 0) {
-      st.sparkTimer = 0.22;
-      const smokeAt = spawnWorld(chuteX, chuteTopY * 0.92, chuteZ);
+      st.sparkTimer = 0.11;
+      const ventIdx = Math.floor(elapsedSec * 9.0) % SILO_STEAM_VENTS.length;
+      const v = SILO_STEAM_VENTS[ventIdx];
+      const smokeAt = spawnWorld(
+        chuteX + (v[0] + v[3] * 0.22) * bldgRadius,
+        chuteDockY + (v[1] + v[4] * 0.15) * bldgRadius,
+        chuteZ + (v[2] + v[5] * 0.22) * bldgRadius,
+      );
       params.spawnSmoke?.(
         smokeAt.x,
         smokeAt.y,
         smokeAt.z,
-        0xf2f0ea,
-        0.16 * bldgRadius,
-        0.52 * bldgRadius,
-        0.75,
-        0.28,
+        ventIdx % 2 === 0 ? 0xf2f0ea : 0xdde1e7,
+        0.18 * bldgRadius,
+        0.64 * bldgRadius,
+        0.85,
+        0.34,
       );
+      if (tCool < 0.55) {
+        const side = ventIdx % 2 === 0 ? 1 : -1;
+        const clampAt = spawnWorld(chuteX + 0.14 * bldgRadius * facingDir, chuteDockY + 0.06 * bldgRadius, chuteZ + side * 0.18 * bldgRadius);
+        params.spawnSparkBurst?.(clampAt.x, clampAt.y, clampAt.z, 0xffb242, 7, 2.8, 12, 0.38);
+      }
     }
 
     if (bayGlow) {
