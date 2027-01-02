@@ -231,7 +231,7 @@ def main():
         if "emissive" in n:
             regrade_image(img, scale_rgb=(0.35, 0.70, 0.88), sat=1.00, gamma=1.24, noise_char=0.25, max_res=768, seed=21)
         elif "albedo" in n or "base" in n or "color" in n:
-            regrade_image(img, scale_rgb=(0.82, 0.83, 0.86), sat=0.86, gamma=1.08, noise_char=0.26, max_res=768, seed=23)
+            regrade_image(img, scale_rgb=(0.64, 0.66, 0.70), sat=0.84, gamma=1.14, noise_char=0.22, max_res=768, seed=23)
         elif "orm" in n or "rough" in n:
             regrade_image(img, scale_rgb=(1.0, 1.08, 0.92), sat=1.0, gamma=1.0, noise_char=0.0, max_res=768, seed=25)
         else:
@@ -261,7 +261,7 @@ def main():
     mat_crys  = make_mat("WeaverCrystal", (0.20, 0.58, 0.80), metallic=0.10, roughness=0.24, emission=(0.16, 0.55, 0.80), emission_strength=0.35)
 
     # Compact broken gold gimbal arc tucked right beside lower-right base
-    add_broken_ring_arc((0.06, 0.04, 0.024), (0.0, 0.0, math.radians(40)), 0.44, 0.028, 95.0, mat_gold)
+    add_broken_ring_arc((0.01, 0.02, 0.024), (0.0, 0.0, math.radians(28)), 0.39, 0.028, 92.0, mat_gold)
 
     for i, (loc, rad, mat) in enumerate([
         ((0.40, -0.32, 0.016), 0.048, mat_shard),
@@ -279,7 +279,7 @@ def main():
     bake_and_ground(False)
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_apply=True, export_animations=False, export_skins=False, export_yup=True)
-    print(f"BUILT axiom_weaver_wreck v2b tris={tris}")
+    print(f"BUILT axiom_weaver_wreck v6b tris={tris}")
 
 if __name__ == "__main__":
     main()

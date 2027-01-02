@@ -29,11 +29,22 @@ interface SharedMatState {
 export function isWreckPuddleMesh(mesh: THREE.Mesh): boolean {
   if (/ichor|puddle/i.test(mesh.name)) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((mat) => {
-    if (!mat) return false;
-    if (/ichor|puddle/i.test(mat.name)) return true;
-    return mat.transparent === true;
-  });
+  return mats.some((mat) => !!mat && /ichor|puddle/i.test(mat.name));
+}
+
+/** TRELLIS wreck albedos keep a near-opaque alpha channel. Fade must ignore it. */
+export function configureWreckBodyFadeMaterial(mat: THREE.Material): void {
+  mat.transparent = true;
+  mat.depthWrite = false;
+  mat.alphaTest = 0;
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphamap_fragment>',
+      '#include <alphamap_fragment>\n\tdiffuseColor.a = opacity;',
+    );
+  };
+  mat.customProgramCacheKey = () => 'wreck-body-fade-opacity';
+  mat.needsUpdate = true;
 }
 
 export function configureWreckPuddleMaterial(mat: THREE.Material): void {
@@ -340,17 +351,25 @@ export class WreckPool {
       if (Array.isArray(mesh.material)) {
         mesh.material = mesh.material.map((mat) => {
           const cloned = mat.clone();
-          cloned.transparent = true;
-          cloned.depthWrite = false;
-          if (isWreckPuddleMesh(mesh) || mat.transparent) configureWreckPuddleMaterial(cloned);
+          if (isWreckPuddleMesh(mesh) || mat.transparent) {
+            cloned.transparent = true;
+            cloned.depthWrite = false;
+            configureWreckPuddleMaterial(cloned);
+          } else {
+            configureWreckBodyFadeMaterial(cloned);
+          }
           fadeMats.push(cloned);
           return cloned;
         });
       } else {
         const cloned = mesh.material.clone();
-        cloned.transparent = true;
-        cloned.depthWrite = false;
-        if (isWreckPuddleMesh(mesh) || mesh.material.transparent) configureWreckPuddleMaterial(cloned);
+        if (isWreckPuddleMesh(mesh) || mesh.material.transparent) {
+          cloned.transparent = true;
+          cloned.depthWrite = false;
+          configureWreckPuddleMaterial(cloned);
+        } else {
+          configureWreckBodyFadeMaterial(cloned);
+        }
         fadeMats.push(cloned);
         mesh.material = cloned;
       }

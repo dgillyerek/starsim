@@ -1174,6 +1174,17 @@ uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
         if (puddle) configureWreckPuddleMesh(m);
         for (const mat of mats) {
           this.calibrateLoadedPbrMaterial(mat, 1.22);
+          if (!puddle) {
+            // TRELLIS wrecks ship RGBA albedos. Keep the body opaque at rest so
+            // unused texel alpha cannot punch holes before the fade starts.
+            mat.transparent = false;
+            mat.opacity = 1;
+            mat.depthWrite = true;
+            mat.alphaTest = 0;
+            if (kind === UnitKind.NyxLasher || kind === UnitKind.MawLeviathan) {
+              this.brightenXenovirUnitMaterial(mat, kind);
+            }
+          }
           if (mat instanceof THREE.MeshStandardMaterial) {
             for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap]) {
               if (tex) {
