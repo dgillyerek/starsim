@@ -301,7 +301,7 @@ for i, (bx, by, bz) in enumerate(beacon_locs):
     hc = bpy.context.active_object; hc.name = f"BeaconCore_{i}"; bpy.ops.object.shade_smooth(); hc.data.materials.append(M_HOT)
 
 # 7b. Partial Cylindrical Silo Frame (coherent with tall Drop Armory silo; zero holograms!)
-silo_cx, silo_cy = -0.455, 0.105
+silo_cx, silo_cy = -0.448, 0.112
 silo_r = 0.172
 for rib_i, rz in enumerate((0.32, 0.54, 0.76)):
     segs_arc = 10

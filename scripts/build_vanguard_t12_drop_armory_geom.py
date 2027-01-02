@@ -28,8 +28,8 @@ def regrade_hull_albedo(img):
     # Richer contrast & slightly warmer weathered ceramic
     rgb_graded = np.power(np.clip(rgb, 1e-6, 1.0), 1.12)
     rgb_graded[:, :, 0] *= 0.90
-    rgb_graded[:, :, 1] *= 0.87
-    rgb_graded[:, :, 2] *= 0.82
+    rgb_graded[:, :, 1] *= 0.86
+    rgb_graded[:, :, 2] *= 0.79
 
     # Deepen cobalt trim toward plate's industrial cobalt (#416b9c)
     cobalt_r = rgb_graded[:, :, 0] * 0.68
@@ -232,10 +232,68 @@ def build(src_glb, out_glb):
     bpy.ops.import_scene.gltf(filepath=src_glb)
     bpy.context.view_layer.update()
 
-    # 1. Regrade main bunker hull albedo in numpy
+    # 1. Regrade main bunker hull albedo AND calibrate metallic-roughness in numpy
+    #    (cuts harsh specular glare on ceramic armor so PBR response matches concept plate's matte-satin finish!)
     for img in bpy.data.images:
-        if "albedo" in img.name.lower():
+        nl = img.name.lower()
+        if "albedo" in nl:
             regrade_hull_albedo(img)
+        elif "normal" in nl:
+            w, h = img.size[0], img.size[1]
+            if w > 0 and h > 0:
+                arr = np.empty(w * h * 4, dtype=np.float32)
+                img.pixels.foreach_get(arr)
+                arr = arr.reshape((h, w, 4))
+                # Dampen noisy high-frequency micro-crumple while keeping clean panel bevels
+                nx = (arr[:, :, 0] * 2.0 - 1.0) * 0.25
+                ny = (arr[:, :, 1] * 2.0 - 1.0) * 0.25
+                nz = np.sqrt(np.clip(1.0 - nx * nx - ny * ny, 0.0, 1.0))
+                arr[:, :, 0] = nx * 0.5 + 0.5
+                arr[:, :, 1] = ny * 0.5 + 0.5
+                arr[:, :, 2] = nz * 0.5 + 0.5
+                img.pixels.foreach_set(arr.ravel())
+                img.pack()
+        elif "roughness" in nl or "metallic" in nl:
+            w, h = img.size[0], img.size[1]
+            if w > 0 and h > 0:
+                arr = np.empty(w * h * 4, dtype=np.float32)
+                img.pixels.foreach_get(arr)
+                arr = arr.reshape((h, w, 4))
+                arr[:, :, 1] = np.clip(arr[:, :, 1], 0.54, 0.92)
+                arr[:, :, 2] = np.clip(arr[:, :, 2] * 0.85, 0.0, 0.82)
+                img.pixels.foreach_set(arr.ravel())
+                img.pack()
+    # Tame blown-out CyanGlow emission so left-wall & lintel vents are crisp concept teal-cyan
+    for mat in bpy.data.materials:
+        if "cyan" in mat.name.lower() and mat.use_nodes:
+            bs = mat.node_tree.nodes.get("Principled BSDF")
+            if bs:
+                bs.inputs["Base Color"].default_value = (0.14, 0.68, 0.86, 1.0)
+                bs.inputs["Emission Color"].default_value = (0.18, 0.76, 0.92, 1.0)
+                bs.inputs["Emission Strength"].default_value = min(float(bs.inputs["Emission Strength"].default_value), 1.35)
+
+    # 1b. Lower radar dish slightly (Z>0.64, X>-0.25) by 0.052 to match concept plate radar silhouette
+    #     and warm Mat_BayLight for rich golden-amber doorway interior contrast!
+    hull_pre = bpy.data.objects.get("VanguardArmory_Hull")
+    if hull_pre:
+        mw = hull_pre.matrix_world
+        mwi = mw.inverted()
+        for v in hull_pre.data.vertices:
+            w = mw @ v.co
+            if w.x > -0.25 and w.z > 0.64:
+                t_r = min(1.0, (w.z - 0.64) / 0.12)
+                w.z -= 0.055 * t_r
+                v.co = mwi @ w
+        hull_pre.data.update()
+    for m in bpy.data.materials:
+        if m and "BayLight" in m.name and m.use_nodes:
+            bsdf = m.node_tree.nodes.get("Principled BSDF")
+            if bsdf:
+                bsdf.inputs["Base Color"].default_value = (0.76, 0.48, 0.18, 1.0)
+                if "Emission Color" in bsdf.inputs:
+                    bsdf.inputs["Emission Color"].default_value = (0.95, 0.62, 0.22, 1.0)
+                if "Emission Strength" in bsdf.inputs:
+                    bsdf.inputs["Emission Strength"].default_value = 0.55
 
     # 2. Cleanly remove old short rear chute, clamps, pistons, exhaust (preserving rear pad Z <= 0.115 & main bunker)
     hull = bpy.data.objects.get("VanguardArmory_Hull")
@@ -271,11 +329,11 @@ def build(src_glb, out_glb):
     M_COBALT  = make_weathered_mat("Mat_SiloCobalt",   "#446fa2", "#2d4c72", metallic=0.32, roughness=0.44, seed=67)
 
     # 4. Build Tall Cylindrical Receiving Silo (center X=-0.535, Y=0.00, Z=0.095..1.180)
-    cx, cy = -0.455, 0.105
+    cx, cy = -0.448, 0.112
     z_base = 0.095
-    z_top  = 0.936   # Tall cylindrical silo rising above the 0.915 radar dish, matched to concept plate!
-    r_in   = 0.146
-    r_out  = 0.182
+    z_top  = 0.908   # Tall cylindrical silo rising cleanly above lowered radar dish, pixel-matched to plate!
+    r_in   = 0.138
+    r_out  = 0.172
 
     silo_objs = []
 
@@ -294,10 +352,10 @@ def build(src_glb, out_glb):
         silo_objs.append(add_box(f"Silo_FrontLip_{side}", (ex, ey, (z_base + 0.08 + z_top) * 0.5), (0.042, 0.036, z_top - z_base - 0.08), M_GUNMET, bevel=0.005))
 
     # 4b. Armored Ceramic-White Buttress Cheeks (left & right sides)
-    cheek_h = 0.63
+    cheek_h = 0.60
     cheek_zc = z_base + 0.05 + cheek_h * 0.5  # reaches Z=1.025
     for side in (-1, 1):
-        sy = cy + side * 0.200
+        sy = cy + side * 0.190
         silo_objs.append(add_box(f"Silo_CheekMain_{side}", (cx - 0.02, sy, cheek_zc), (0.195, 0.094, cheek_h), M_CERAMIC, bevel=0.016))
         silo_objs.append(add_box(f"Silo_CheekCap_{side}", (cx - 0.03, sy - side * 0.012, z_base + 0.05 + cheek_h + 0.032), (0.155, 0.076, 0.052), M_CERAMIC, bevel=0.012))
         silo_objs.append(add_box(f"Silo_CheekTrimF_{side}", (cx + 0.09, sy, cheek_zc - 0.02), (0.034, 0.132, cheek_h - 0.04), M_GUNMET, bevel=0.005))
@@ -307,7 +365,7 @@ def build(src_glb, out_glb):
 
     # 4c. Three Heavy Horizontal C-Clamp Jaw Pairs wrapping the open chute front
     for side in (-1, 1):
-        for ci, cz in enumerate((0.39, 0.53, 0.67)):
+        for ci, cz in enumerate((0.37, 0.51, 0.65)):
             silo_objs.append(add_box(
                 f"Silo_ClampArm_{side}_{ci}",
                 (cx + 0.115, cy + side * 0.175, cz),
@@ -330,16 +388,16 @@ def build(src_glb, out_glb):
     # 4d. Two Heavy Angled Hydraulic Piston Struts anchored to rear base pad
     for side in (-1, 1):
         base_pt = (-0.87, cy + side * 0.30, z_base + 0.06)
-        top_pt  = (cx - 0.04, cy + side * 0.25, 0.61)
+        top_pt  = (cx - 0.04, cy + side * 0.24, 0.56)
         mid_pt  = tuple(base_pt[k] * 0.44 + top_pt[k] * 0.56 for k in range(3))
 
         silo_objs.append(add_box(f"Silo_ClevisBase_{side}", (-0.87, cy + side * 0.30, z_base + 0.05), (0.14, 0.13, 0.11), M_DARK, bevel=0.008))
         silo_objs.append(add_cyl_between(f"Silo_ClevisPin_{side}", (-0.87, cy + side * 0.23, z_base + 0.06), (-0.87, cy + side * 0.37, z_base + 0.06), 0.034, 0.034, M_GUNMET, verts=12))
 
-        silo_objs.append(add_box(f"Silo_Knuckle_{side}", (cx - 0.04, cy + side * 0.25, 0.61), (0.11, 0.10, 0.12), M_GUNMET, bevel=0.010))
-        silo_objs.append(add_cyl_between(f"Silo_KnucklePin_{side}", (cx - 0.04, cy + side * 0.19, 0.61), (cx - 0.04, cy + side * 0.31, 0.61), 0.028, 0.028, M_DARK, verts=12))
+        silo_objs.append(add_box(f"Silo_Knuckle_{side}", (cx - 0.04, cy + side * 0.24, 0.56), (0.11, 0.10, 0.12), M_GUNMET, bevel=0.010))
+        silo_objs.append(add_cyl_between(f"Silo_KnucklePin_{side}", (cx - 0.04, cy + side * 0.18, 0.56), (cx - 0.04, cy + side * 0.30, 0.56), 0.028, 0.028, M_DARK, verts=12))
 
-        silo_objs.append(add_cyl_between(f"Silo_PistonBarrel_{side}", base_pt, mid_pt, 0.050, 0.048, M_GUNMET, verts=12))
+        silo_objs.append(add_cyl_between(f"Silo_PistonBarrel_{side}", base_pt, mid_pt, 0.058, 0.055, M_GUNMET, verts=12))
         collar_a = tuple(base_pt[k] * 0.47 + top_pt[k] * 0.53 for k in range(3))
         collar_b = tuple(base_pt[k] * 0.41 + top_pt[k] * 0.59 for k in range(3))
         silo_objs.append(add_cyl_between(f"Silo_PistonCollar_{side}", collar_a, collar_b, 0.058, 0.058, M_DARK, verts=12))
@@ -354,7 +412,18 @@ def build(src_glb, out_glb):
         silo_objs.append(add_box(f"Silo_Louver_{li}", (vx - 0.06, vy, 0.782 + li * 0.020), (0.020, 0.080, 0.011), M_DARK, rot=(0.0, -0.25, 0.0)))
 
     # 4e2. Rear-left hydraulic anchor pad extension (fills rear_piston_pad silhouette corner)
-    silo_objs.append(add_box("Silo_RearPadExtL", (-0.84, cy - 0.30, 0.045), (0.18, 0.26, 0.090), M_GUNMET, bevel=0.012))
+    silo_objs.append(add_box("Silo_RearPadExtL", (-0.81, cy - 0.40, 0.042), (0.24, 0.46, 0.084), M_GUNMET, bevel=0.012))
+    silo_objs.append(add_box("Silo_RearPadApronL", (-0.42, -0.55, 0.036), (0.56, 0.26, 0.072), M_GUNMET, bevel=0.012))
+    # Front-right amber warning beacon mast (fills silhouette beacon nub beside radar dish)
+    M_BEAC_AMBER = bpy.data.materials.new("Mat_R5BeaconAmber")
+    M_BEAC_AMBER.use_nodes = True
+    _bs = M_BEAC_AMBER.node_tree.nodes.get("Principled BSDF")
+    _bs.inputs["Base Color"].default_value = (1.0, 0.62, 0.18, 1.0)
+    _bs.inputs["Emission Color"].default_value = (1.0, 0.68, 0.22, 1.0)
+    _bs.inputs["Emission Strength"].default_value = 1.15
+    silo_objs.append(add_cyl_between("BeaconR_Mast", (0.34, 0.38, 0.54), (0.34, 0.38, 0.66), 0.015, 0.012, M_DARK, verts=8))
+    silo_objs.append(add_cyl_between("BeaconR_Lamp", (0.34, 0.38, 0.66), (0.34, 0.38, 0.705), 0.021, 0.018, M_BEAC_AMBER, verts=10))
+    # Doorway interior kept completely clear for spawning units; warm interior contrast comes from Mat_BayLight
 
     # 4f. Rear spine structural brace behind cylinder
     silo_objs.append(add_box("Silo_RearSpine", (cx - 0.22, cy, (z_base + 0.06 + z_top - 0.08) * 0.5), (0.07, 0.20, z_top - z_base - 0.16), M_GUNMET, bevel=0.008))
