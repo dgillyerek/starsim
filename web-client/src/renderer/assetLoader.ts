@@ -27,7 +27,7 @@ import {
 } from '../constructionVfx/dropArmoryStairs';
 import { BuildingKind } from '../simBridge';
 import { createShaderKeepAliveGroup } from './shaderWarmup';
-import { configureWreckPuddleMesh, isWreckPuddleMesh } from './wreckPool';
+import { configureWreckPuddleMesh, isWreckPuddleMesh, isWreckTranslucentMaterial } from './wreckPool';
 
 /** Authored Vanguard construction palette that must survive the cyan safety remap. */
 const VANGUARD_KEEP_PALETTE = /amber|ceramic|cobalt|primer|gunmetal|weld|beacon|hazard|baylight|bayglow|baywall/i;
@@ -1169,12 +1169,20 @@ uniform vec4 uPitB[${DROP_ARMORY_MAX_PITS}];`,
         const m = obj as THREE.Mesh;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         const puddle = isWreckPuddleMesh(m);
-        m.castShadow = !puddle;
-        m.receiveShadow = !puddle;
+        const translucent = mats.some((mat) => !!mat && isWreckTranslucentMaterial(mat));
+        m.castShadow = !puddle && !translucent;
+        m.receiveShadow = !puddle && !translucent;
         if (puddle) configureWreckPuddleMesh(m);
         for (const mat of mats) {
           this.calibrateLoadedPbrMaterial(mat, 1.22);
-          if (!puddle) {
+          if (puddle) {
+            mat.transparent = true;
+            mat.depthWrite = false;
+          } else if (isWreckTranslucentMaterial(mat)) {
+            // Keep authored BLEND parts such as Vesper tentacles translucent.
+            mat.transparent = true;
+            mat.depthWrite = false;
+          } else {
             // TRELLIS wrecks ship RGBA albedos. Keep the body opaque at rest so
             // unused texel alpha cannot punch holes before the fade starts.
             mat.transparent = false;
